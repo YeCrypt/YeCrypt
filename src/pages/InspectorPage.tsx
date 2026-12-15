@@ -1,0 +1,148 @@
+import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Binary, FileSearch, ShieldAlert, X } from "lucide-react";
+import { api, formatBytes } from "../lib/tauri";
+import { useTauriDrop } from "../hooks/useTauriDrop";
+import type { InspectReport } from "../types/crypto";
+
+export function InspectorPage() {
+  const [report, setReport] = useState<InspectReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const inspectPath = async (selected: string) => {
+    setError(null);
+    try {
+      setReport(await api.inspectTarget(selected));
+    } catch (err) {
+      setReport(null);
+      setError(String(err));
+    }
+  };
+
+  const isDragging = useTauriDrop((paths) => {
+    if (paths[0]) void inspectPath(paths[0]);
+  });
+
+  const handleInspect = async () => {
+    const selected = await open({
+      directory: false,
+      multiple: false,
+      title: "Select binary file to inspect",
+      filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin"] }],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    await inspectPath(selected);
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            YECR Binary Inspector
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            Inspect cryptographic headers, post-quantum parameters, and hex dump without decrypting any payload.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {report && (
+            <button
+              type="button"
+              onClick={() => {
+                setReport(null);
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+            >
+              <X className="h-4 w-4" />
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleInspect}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110"
+          >
+            <FileSearch className="h-4 w-4" />
+            Inspect Binary
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!report ? (
+        <div
+          className={`rounded-2xl border border-dashed p-14 text-center transition ${
+            isDragging
+              ? "border-cyan-400 bg-cyan-500/10"
+              : "border-zinc-800/80 bg-zinc-950/50"
+          }`}
+        >
+          <Binary className={`mx-auto h-10 w-10 ${isDragging ? "text-cyan-400" : "text-zinc-600"}`} />
+          <p className={`mt-3 text-sm ${isDragging ? "text-cyan-200" : "text-zinc-400"}`}>
+            {isDragging
+              ? "Drop .yec or .bin file to inspect..."
+              : "Drag & drop a .yec or .bin file here, or click Inspect Binary."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              ["Magic / Version", `${report.magic} v${report.version}`],
+              ["AEAD Cipher", report.cipher],
+              ["Key Mode", report.keyMode],
+              ["Source Type", report.sourceKind],
+              ["Total Size", formatBytes(report.fileSize)],
+              ["Header / Chunks", `${report.headerSize} B \u2022 ~${report.estimatedChunks} chunk(s)`],
+              ["Deflate Compression", report.compressed ? "Enabled" : "Disabled"],
+              ["KDF", report.kdfInfo ?? "Not used"],
+              ["Post-Quantum KEM", report.pqcInfo ?? "Not used"],
+            ].map(([k, v]) => (
+              <div
+                key={k}
+                className="rounded-xl border border-zinc-800/80 bg-[#09090d] p-4"
+              >
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500">{k}</p>
+                <p className="mt-1 text-sm font-medium text-zinc-100">{v}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Header Integrity (SHA3-256 AAD)
+            </p>
+            <p className="break-all font-mono text-xs text-cyan-300">{report.headerHashHex}</p>
+            {report.recipientFingerprintHex && (
+              <>
+                <p className="pt-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Recipient Key Fingerprint
+                </p>
+                <p className="break-all font-mono text-xs text-indigo-300">
+                  {report.recipientFingerprintHex}
+                </p>
+              </>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-zinc-800/80 bg-black p-5">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Header Hex Dump (First 128 Bytes)
+            </h3>
+            <pre className="overflow-x-auto font-mono text-xs leading-6 text-cyan-300/90">
+              {report.hexPreview.join("\n")}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

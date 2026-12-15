@@ -1,0 +1,36 @@
+[package]
+name = "yecrypt"
+version = "0.1.0"
+description = "Post-Quantum File & Folder Binary Encryptor"
+edition = "2021"
+
+[lib]
+name = "yecrypt_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ml-kem = { version = "0.3", features = ["zeroize"] }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.11"
+aes-gcm = "0.11"
+argon2 = "0.6"
+hkdf = "0.13"
+sha3 = "0.12"
+rand = "0.10"
+rand_core = "0.10"
+zeroize = { version = "1", features = ["derive"] }
+tar = "0.4"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+hex = "0.4"
+base64 = "0.23"
+walkdir = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+chrono = { version = "0.4", features = ["serde"] }

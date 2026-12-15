@@ -1,0 +1,74 @@
+import { NavLink, Outlet } from "react-router";
+import {
+  Atom,
+  Binary,
+  KeyRound,
+  Lock,
+  Unlock,
+} from "lucide-react";
+import yecryptLogo from "../assets/yecrypt-logo.png";
+
+const navItems = [
+  { to: "/", label: "Encrypt", icon: Lock, end: true },
+  { to: "/decrypt", label: "Decrypt", icon: Unlock },
+  { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
+  { to: "/inspect", label: "Binary Inspector", icon: Binary },
+  { to: "/architecture", label: "Architecture", icon: Atom },
+];
+
+export function Layout() {
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
+      {/* Sidebar */}
+      <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
+        <div className="flex items-center justify-center border-b border-zinc-800/70 px-4 py-4">
+          <img
+            src={yecryptLogo}
+            alt="YeCrypt — Post-Quantum Vault"
+            className="h-auto w-full max-w-[164px] select-none object-contain"
+          />
+        </div>
+
+        <nav className="flex-1 space-y-1 px-3 py-4">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                    isActive
+                      ? "bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
+                      : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
+                  }`
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        <div className="m-3 rounded-xl border border-zinc-800/80 bg-black/80 p-3.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
+            <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+            <span>NIST FIPS 203 Ready</span>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+            ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305
+          </p>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-950/15 via-black to-black p-6 lg:p-8">
+        <div className="mx-auto max-w-5xl">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  );
+}

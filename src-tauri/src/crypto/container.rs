@@ -1,0 +1,923 @@
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
+
+use aes_gcm::{
+    aead::{Aead as _, KeyInit as _, Payload},
+    Aes256Gcm, Nonce as AesNonce,
+};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use flate2::{
+    read::DeflateDecoder,
+    write::DeflateEncoder,
+    Compression,
+};
+use rand::rngs::SysRng;
+use rand_core::{Rng as _, UnwrapErr};
+use sha3::{Digest, Sha3_256};
+use walkdir::WalkDir;
+
+use crate::crypto::kdf::{combine_keys, derive_argon2id};
+use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord};
+use crate::crypto::types::{
+    BinaryHeader, CipherSuite, CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest,
+    EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcHeaderParams,
+    SourceKind, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
+};
+use crate::error::{Result, YeCryptError};
+
+struct TempFileGuard(PathBuf);
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn make_temp_path(prefix: &str) -> PathBuf {
+    let mut rnd = [0u8; 8];
+    UnwrapErr(SysRng).fill_bytes(&mut rnd);
+    std::env::temp_dir().join(format!("yecrypt_{prefix}_{}.tmp", hex::encode(rnd)))
+}
+
+fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(2048);
+    buf.extend_from_slice(MAGIC);
+    buf.extend_from_slice(&header.version.to_le_bytes());
+    buf.push(header.cipher as u8);
+    buf.push(header.key_mode as u8);
+    buf.push(header.source_kind as u8);
+    buf.push(u8::from(header.compressed));
+    buf.extend_from_slice(&header.chunk_size.to_le_bytes());
+    buf.extend_from_slice(&header.base_nonce);
+
+    match &header.kdf {
+        Some(kdf) => {
+            buf.push(1);
+            buf.extend_from_slice(&kdf.salt);
+            buf.extend_from_slice(&kdf.m_cost_kib.to_le_bytes());
+            buf.extend_from_slice(&kdf.t_cost.to_le_bytes());
+            buf.extend_from_slice(&kdf.p_cost.to_le_bytes());
+        }
+        None => buf.push(0),
+    }
+
+    match &header.pqc {
+        Some(pqc) => {
+            buf.push(1);
+            let ct_len = pqc.ml_kem_ct.len() as u32;
+            buf.extend_from_slice(&ct_len.to_le_bytes());
+            buf.extend_from_slice(&pqc.ml_kem_ct);
+            buf.extend_from_slice(&pqc.ephemeral_x25519_pk);
+            buf.extend_from_slice(&pqc.recipient_fingerprint);
+        }
+        None => buf.push(0),
+    }
+
+    buf
+}
+
+fn read_exact_u8<R: Read>(r: &mut R) -> Result<u8> {
+    let mut b = [0u8; 1];
+    r.read_exact(&mut b).map_err(|_| {
+        YeCryptError::InvalidFormat("Truncated or invalid header".into())
+    })?;
+    Ok(b[0])
+}
+
+fn read_exact_u16<R: Read>(r: &mut R) -> Result<u16> {
+    let mut b = [0u8; 2];
+    r.read_exact(&mut b).map_err(|_| {
+        YeCryptError::InvalidFormat("Truncated or invalid header".into())
+    })?;
+    Ok(u16::from_le_bytes(b))
+}
+
+fn read_exact_u32<R: Read>(r: &mut R) -> Result<u32> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b).map_err(|_| {
+        YeCryptError::InvalidFormat("Truncated or invalid header".into())
+    })?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic).map_err(|_| {
+        YeCryptError::InvalidFormat("File too small to be a YeCrypt binary".into())
+    })?;
+    if &magic != MAGIC {
+        return Err(YeCryptError::InvalidFormat(
+            "Invalid magic signature (expected 'YECR')".into(),
+        ));
+    }
+
+    let version = read_exact_u16(reader)?;
+    if version != FORMAT_VERSION {
+        return Err(YeCryptError::InvalidFormat(format!(
+            "Unsupported format version: {version}"
+        )));
+    }
+
+    let cipher = CipherSuite::try_from(read_exact_u8(reader)?)?;
+    let key_mode = KeyMode::try_from(read_exact_u8(reader)?)?;
+    let source_kind = SourceKind::try_from(read_exact_u8(reader)?)?;
+    let compressed = read_exact_u8(reader)? != 0;
+    let chunk_size = read_exact_u32(reader)?;
+    if chunk_size == 0 || chunk_size > 16 * 1024 * 1024 {
+        return Err(YeCryptError::InvalidFormat("Invalid chunk size".into()));
+    }
+
+    let mut base_nonce = [0u8; 24];
+    reader.read_exact(&mut base_nonce).map_err(|_| {
+        YeCryptError::InvalidFormat("Missing base nonce in header".into())
+    })?;
+
+    let has_kdf = read_exact_u8(reader)? != 0;
+    let kdf = if has_kdf {
+        let mut salt = [0u8; 32];
+        reader.read_exact(&mut salt).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated KDF salt".into())
+        })?;
+        let m_cost_kib = read_exact_u32(reader)?;
+        let t_cost = read_exact_u32(reader)?;
+        let p_cost = read_exact_u32(reader)?;
+        Some(KdfHeaderParams {
+            salt,
+            m_cost_kib,
+            t_cost,
+            p_cost,
+        })
+    } else {
+        None
+    };
+
+    let has_pqc = read_exact_u8(reader)? != 0;
+    let pqc = if has_pqc {
+        let ct_len = read_exact_u32(reader)? as usize;
+        if ct_len != 1568 {
+            return Err(YeCryptError::InvalidFormat(format!(
+                "Invalid ML-KEM-1024 ciphertext length: {ct_len}"
+            )));
+        }
+        let mut ml_kem_ct = vec![0u8; ct_len];
+        reader.read_exact(&mut ml_kem_ct).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated ML-KEM-1024 ciphertext".into())
+        })?;
+        let mut ephemeral_x25519_pk = [0u8; 32];
+        reader.read_exact(&mut ephemeral_x25519_pk).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated ephemeral X25519 key".into())
+        })?;
+        let mut recipient_fingerprint = [0u8; 32];
+        reader.read_exact(&mut recipient_fingerprint).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated recipient fingerprint".into())
+        })?;
+        Some(PqcHeaderParams {
+            ml_kem_ct,
+            ephemeral_x25519_pk,
+            recipient_fingerprint,
+        })
+    } else {
+        None
+    };
+
+    let header = BinaryHeader {
+        version,
+        cipher,
+        key_mode,
+        source_kind,
+        compressed,
+        chunk_size,
+        base_nonce,
+        kdf,
+        pqc,
+    };
+    let raw_bytes = serialize_header(&header);
+    Ok((header, raw_bytes))
+}
+
+fn sha3_256_bytes(data: &[u8]) -> [u8; 32] {
+    let mut h = Sha3_256::new();
+    h.update(data);
+    let out = h.finalize();
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&out);
+    arr
+}
+
+fn build_aad(header_hash: &[u8; 32], chunk_index: u64, is_final: bool) -> [u8; 41] {
+    let mut aad = [0u8; 41];
+    aad[..32].copy_from_slice(header_hash);
+    aad[32..40].copy_from_slice(&chunk_index.to_le_bytes());
+    aad[40] = u8::from(is_final);
+    aad
+}
+
+fn derive_chunk_nonce_24(base_nonce: &[u8; 24], chunk_index: u64) -> [u8; 24] {
+    let mut n = *base_nonce;
+    let idx = chunk_index.to_le_bytes();
+    for i in 0..8 {
+        n[i] ^= idx[i];
+    }
+    n
+}
+
+fn encrypt_chunk(
+    cipher_suite: CipherSuite,
+    key: &[u8; 32],
+    base_nonce: &[u8; 24],
+    chunk_index: u64,
+    is_final: bool,
+    header_hash: &[u8; 32],
+    plaintext: &[u8],
+) -> Result<Vec<u8>> {
+    let nonce_24 = derive_chunk_nonce_24(base_nonce, chunk_index);
+    let aad = build_aad(header_hash, chunk_index, is_final);
+    let payload = Payload {
+        msg: plaintext,
+        aad: &aad,
+    };
+
+    match cipher_suite {
+        CipherSuite::XChaCha20Poly1305 => {
+            let cipher = XChaCha20Poly1305::new(key.into());
+            let nonce = XNonce::try_from(nonce_24.as_slice())
+                .map_err(|_| YeCryptError::AuthenticationFailed)?;
+            cipher
+                .encrypt(&nonce, payload)
+                .map_err(|_| YeCryptError::AuthenticationFailed)
+        }
+        CipherSuite::Aes256Gcm => {
+            let cipher = Aes256Gcm::new(key.into());
+            let nonce = AesNonce::try_from(&nonce_24[..12])
+                .map_err(|_| YeCryptError::AuthenticationFailed)?;
+            cipher
+                .encrypt(&nonce, payload)
+                .map_err(|_| YeCryptError::AuthenticationFailed)
+        }
+    }
+}
+
+fn decrypt_chunk(
+    cipher_suite: CipherSuite,
+    key: &[u8; 32],
+    base_nonce: &[u8; 24],
+    chunk_index: u64,
+    is_final: bool,
+    header_hash: &[u8; 32],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>> {
+    let nonce_24 = derive_chunk_nonce_24(base_nonce, chunk_index);
+    let aad = build_aad(header_hash, chunk_index, is_final);
+    let payload = Payload {
+        msg: ciphertext,
+        aad: &aad,
+    };
+
+    match cipher_suite {
+        CipherSuite::XChaCha20Poly1305 => {
+            let cipher = XChaCha20Poly1305::new(key.into());
+            let nonce = XNonce::try_from(nonce_24.as_slice())
+                .map_err(|_| YeCryptError::AuthenticationFailed)?;
+            cipher
+                .decrypt(&nonce, payload)
+                .map_err(|_| YeCryptError::AuthenticationFailed)
+        }
+        CipherSuite::Aes256Gcm => {
+            let cipher = Aes256Gcm::new(key.into());
+            let nonce = AesNonce::try_from(&nonce_24[..12])
+                .map_err(|_| YeCryptError::AuthenticationFailed)?;
+            cipher
+                .decrypt(&nonce, payload)
+                .map_err(|_| YeCryptError::AuthenticationFailed)
+        }
+    }
+}
+
+fn prepare_payload_stream<F>(
+    input_path: &Path,
+    compress: bool,
+    progress_cb: &mut F,
+) -> Result<(PathBuf, Option<TempFileGuard>, SourceKind, EncryptedMetadata)>
+where
+    F: FnMut(CryptoProgress),
+{
+    if !input_path.exists() {
+        return Err(YeCryptError::InvalidPath(input_path.display().to_string()));
+    }
+
+    let original_name = input_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| YeCryptError::InvalidPath("Invalid file or folder name".into()))?;
+
+    if input_path.is_file() {
+        let meta = fs::metadata(input_path)?;
+        let original_size = meta.len();
+        let metadata = EncryptedMetadata {
+            original_name,
+            original_size,
+            item_count: 1,
+            created_at: chrono::Utc::now().to_rfc3339(),
+        };
+
+        if !compress {
+            return Ok((input_path.to_path_buf(), None, SourceKind::SingleFile, metadata));
+        }
+
+        progress_cb(CryptoProgress {
+            stage: "Compressing file (Deflate)".into(),
+            percent: 15,
+            processed_bytes: 0,
+            total_bytes: original_size,
+        });
+
+        let temp_path = make_temp_path("comp_file");
+        let guard = TempFileGuard(temp_path.clone());
+        let mut src = BufReader::new(File::open(input_path)?);
+        let dst = BufWriter::new(File::create(&temp_path)?);
+        let mut encoder = DeflateEncoder::new(dst, Compression::fast());
+        std::io::copy(&mut src, &mut encoder)?;
+        encoder.finish()?.flush()?;
+
+        Ok((temp_path, Some(guard), SourceKind::SingleFile, metadata))
+    } else if input_path.is_dir() {
+        let mut total_bytes: u64 = 0;
+        let mut item_count: u64 = 0;
+        for entry in WalkDir::new(input_path).into_iter().filter_map(|e| e.ok()) {
+            item_count += 1;
+            if entry.file_type().is_file() {
+                total_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+
+        progress_cb(CryptoProgress {
+            stage: "Packing folder into TAR stream".into(),
+            percent: 15,
+            processed_bytes: 0,
+            total_bytes,
+        });
+
+        let temp_path = make_temp_path("pack_dir");
+        let guard = TempFileGuard(temp_path.clone());
+        let dst = BufWriter::new(File::create(&temp_path)?);
+
+        if compress {
+            let encoder = DeflateEncoder::new(dst, Compression::fast());
+            let mut builder = tar::Builder::new(encoder);
+            builder.append_dir_all(&original_name, input_path)?;
+            let encoder = builder.into_inner()?;
+            encoder.finish()?.flush()?;
+        } else {
+            let mut builder = tar::Builder::new(dst);
+            builder.append_dir_all(&original_name, input_path)?;
+            let mut w = builder.into_inner()?;
+            w.flush()?;
+        }
+
+        let metadata = EncryptedMetadata {
+            original_name,
+            original_size: total_bytes,
+            item_count,
+            created_at: chrono::Utc::now().to_rfc3339(),
+        };
+
+        Ok((temp_path, Some(guard), SourceKind::FolderArchive, metadata))
+    } else {
+        Err(YeCryptError::InvalidPath(
+            "Selected path is neither a file nor a folder".into(),
+        ))
+    }
+}
+
+pub fn encrypt_to_binary<F>(req: &EncryptRequest, mut progress_cb: F) -> Result<EncryptResult>
+where
+    F: FnMut(CryptoProgress),
+{
+    let started = Instant::now();
+    let input_path = Path::new(&req.input_path);
+    let output_path = Path::new(&req.output_path);
+
+    let (payload_path, _guard, source_kind, metadata) =
+        prepare_payload_stream(input_path, req.compress, &mut progress_cb)?;
+
+    progress_cb(CryptoProgress {
+        stage: "Deriving post-quantum keys".into(),
+        percent: 25,
+        processed_bytes: 0,
+        total_bytes: metadata.original_size,
+    });
+
+    let mut rng = UnwrapErr(SysRng);
+    let mut base_nonce = [0u8; 24];
+    rng.fill_bytes(&mut base_nonce);
+
+    let (kdf_header, passphrase_key) = match req.key_mode {
+        KeyMode::Passphrase | KeyMode::DualFactor => {
+            let pw = req.passphrase.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| {
+                YeCryptError::InvalidKey("Passphrase is required for this mode".into())
+            })?;
+            let mut salt = [0u8; 32];
+            rng.fill_bytes(&mut salt);
+            let (m_cost_kib, t_cost, p_cost) = req.kdf_preset.params();
+            let key = derive_argon2id(pw, &salt, m_cost_kib, t_cost, p_cost)?;
+            (
+                Some(KdfHeaderParams {
+                    salt,
+                    m_cost_kib,
+                    t_cost,
+                    p_cost,
+                }),
+                Some(key),
+            )
+        }
+        KeyMode::PqcHybrid => (None, None),
+    };
+
+    let (pqc_header, ml_kem_ss, x25519_ss) = match req.key_mode {
+        KeyMode::PqcHybrid | KeyMode::DualFactor => {
+            let pk_b64 = req
+                .recipient_public_key_b64
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| {
+                    YeCryptError::InvalidKey("ML-KEM-1024 public key is required".into())
+                })?;
+            let encap = hybrid_encapsulate(pk_b64)?;
+            (
+                Some(PqcHeaderParams {
+                    ml_kem_ct: encap.ml_kem_ct,
+                    ephemeral_x25519_pk: encap.ephemeral_x25519_pk,
+                    recipient_fingerprint: encap.recipient_fingerprint,
+                }),
+                Some(encap.ml_kem_ss),
+                Some(encap.x25519_ss),
+            )
+        }
+        KeyMode::Passphrase => (None, None, None),
+    };
+
+    let header = BinaryHeader {
+        version: FORMAT_VERSION,
+        cipher: req.cipher,
+        key_mode: req.key_mode,
+        source_kind,
+        compressed: req.compress,
+        chunk_size: DEFAULT_CHUNK_SIZE as u32,
+        base_nonce,
+        kdf: kdf_header,
+        pqc: pqc_header,
+    };
+
+    let header_bytes = serialize_header(&header);
+    let header_hash = sha3_256_bytes(&header_bytes);
+
+    let derived = combine_keys(
+        passphrase_key.as_deref(),
+        ml_kem_ss.as_deref(),
+        x25519_ss.as_deref(),
+        &header_hash,
+    )?;
+
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+
+    let mut out_writer = BufWriter::new(File::create(output_path)?);
+    out_writer.write_all(&header_bytes)?;
+
+    // Chunk 0: encrypted metadata
+    let meta_json = serde_json::to_vec(&metadata)
+        .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+    let meta_ct = encrypt_chunk(
+        header.cipher,
+        &derived.meta_key,
+        &header.base_nonce,
+        0,
+        false,
+        &header_hash,
+        &meta_json,
+    )?;
+    out_writer.write_all(&(meta_ct.len() as u32).to_le_bytes())?;
+    out_writer.write_all(&meta_ct)?;
+
+    // Payload chunks starting at chunk_index = 1
+    let payload_file_size = fs::metadata(&payload_path)?.len();
+    let mut reader = BufReader::new(File::open(&payload_path)?);
+    let mut chunk_buf = vec![0u8; header.chunk_size as usize];
+    let mut chunk_index: u64 = 1;
+    let mut processed: u64 = 0;
+
+    loop {
+        let mut read_total = 0;
+        while read_total < chunk_buf.len() {
+            let n = reader.read(&mut chunk_buf[read_total..])?;
+            if n == 0 {
+                break;
+            }
+            read_total += n;
+        }
+
+        // Peek if EOF reached
+        let mut peek = [0u8; 1];
+        let is_final = if read_total < chunk_buf.len() {
+            true
+        } else {
+            let p = reader.read(&mut peek)?;
+            if p == 0 {
+                true
+            } else {
+                reader.seek(SeekFrom::Current(-1))?;
+                false
+            }
+        };
+
+        let ct = encrypt_chunk(
+            header.cipher,
+            &derived.data_key,
+            &header.base_nonce,
+            chunk_index,
+            is_final,
+            &header_hash,
+            &chunk_buf[..read_total],
+        )?;
+
+        out_writer.write_all(&(ct.len() as u32).to_le_bytes())?;
+        out_writer.write_all(&ct)?;
+
+        processed += read_total as u64;
+        let pct = if payload_file_size > 0 {
+            30 + ((processed * 68) / payload_file_size).min(68) as u8
+        } else {
+            98
+        };
+        progress_cb(CryptoProgress {
+            stage: "Encrypting binary stream".into(),
+            percent: pct,
+            processed_bytes: processed,
+            total_bytes: payload_file_size,
+        });
+
+        chunk_index += 1;
+        if is_final {
+            break;
+        }
+    }
+
+    out_writer.flush()?;
+    let output_size = fs::metadata(output_path)?.len();
+
+    progress_cb(CryptoProgress {
+        stage: "Done".into(),
+        percent: 100,
+        processed_bytes: payload_file_size,
+        total_bytes: payload_file_size,
+    });
+
+    Ok(EncryptResult {
+        output_path: output_path.display().to_string(),
+        input_size: metadata.original_size,
+        output_size,
+        source_kind,
+        item_count: metadata.item_count,
+        duration_ms: started.elapsed().as_millis() as u64,
+        header_hash_hex: hex::encode(header_hash),
+    })
+}
+
+fn sanitize_archive_extract(tar_path: &Path, output_dir: &Path, compressed: bool) -> Result<PathBuf> {
+    fs::create_dir_all(output_dir)?;
+    let file = BufReader::new(File::open(tar_path)?);
+
+    let mut top_folder: Option<PathBuf> = None;
+
+    let mut unpack_from = |reader: &mut dyn Read| -> Result<()> {
+        let mut archive = tar::Archive::new(reader);
+        for entry_res in archive.entries()? {
+            let mut entry = entry_res?;
+            let rel_path = entry.path()?.into_owned();
+            // Prevent path traversal
+            if rel_path.is_absolute()
+                || rel_path
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+            {
+                return Err(YeCryptError::InvalidFormat(
+                    "Unsafe path detected inside archive".into(),
+                ));
+            }
+            if top_folder.is_none() {
+                if let Some(first) = rel_path.components().next() {
+                    top_folder = Some(output_dir.join(first.as_os_str()));
+                }
+            }
+            entry.unpack_in(output_dir)?;
+        }
+        Ok(())
+    };
+
+    if compressed {
+        let mut decoder = DeflateDecoder::new(file);
+        unpack_from(&mut decoder)?;
+    } else {
+        let mut r = file;
+        unpack_from(&mut r)?;
+    }
+
+    Ok(top_folder.unwrap_or_else(|| output_dir.to_path_buf()))
+}
+
+pub fn decrypt_from_binary<F>(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+    mut progress_cb: F,
+) -> Result<DecryptResult>
+where
+    F: FnMut(CryptoProgress),
+{
+    let started = Instant::now();
+    let input_path = Path::new(&req.input_path);
+    let output_dir = Path::new(&req.output_dir);
+
+    if !input_path.is_file() {
+        return Err(YeCryptError::InvalidPath(input_path.display().to_string()));
+    }
+
+    let total_file_size = fs::metadata(input_path)?.len();
+    let mut reader = BufReader::new(File::open(input_path)?);
+    let (header, header_bytes) = parse_header(&mut reader)?;
+    let header_hash = sha3_256_bytes(&header_bytes);
+
+    progress_cb(CryptoProgress {
+        stage: "Authenticating and deriving keys".into(),
+        percent: 15,
+        processed_bytes: 0,
+        total_bytes: total_file_size,
+    });
+
+    let passphrase_key = match header.key_mode {
+        KeyMode::Passphrase | KeyMode::DualFactor => {
+            let kdf = header.kdf.as_ref().ok_or_else(|| {
+                YeCryptError::InvalidFormat("Missing KDF parameters".into())
+            })?;
+            let pw = req.passphrase.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| {
+                YeCryptError::InvalidKey("Passphrase is required to decrypt this binary".into())
+            })?;
+            Some(derive_argon2id(
+                pw,
+                &kdf.salt,
+                kdf.m_cost_kib,
+                kdf.t_cost,
+                kdf.p_cost,
+            )?)
+        }
+        KeyMode::PqcHybrid => None,
+    };
+
+    let (ml_kem_ss, x25519_ss) = match header.key_mode {
+        KeyMode::PqcHybrid | KeyMode::DualFactor => {
+            let pqc = header.pqc.as_ref().ok_or_else(|| {
+                YeCryptError::InvalidFormat("Missing ML-KEM-1024 parameters".into())
+            })?;
+            let rec = key_record.ok_or_else(|| {
+                YeCryptError::InvalidKey(
+                    "ML-KEM-1024 private key is required for this binary".into(),
+                )
+            })?;
+            let (ml, x) = hybrid_decapsulate(
+                rec,
+                req.key_passphrase.as_deref(),
+                &pqc.ml_kem_ct,
+                &pqc.ephemeral_x25519_pk,
+            )?;
+            (Some(ml), Some(x))
+        }
+        KeyMode::Passphrase => (None, None),
+    };
+
+    let derived = combine_keys(
+        passphrase_key.as_deref(),
+        ml_kem_ss.as_deref(),
+        x25519_ss.as_deref(),
+        &header_hash,
+    )?;
+
+    // Read chunk 0 (encrypted metadata)
+    let meta_len = read_exact_u32(&mut reader)? as usize;
+    if meta_len > 1024 * 1024 {
+        return Err(YeCryptError::InvalidFormat("Invalid metadata block".into()));
+    }
+    let mut meta_ct = vec![0u8; meta_len];
+    reader.read_exact(&mut meta_ct).map_err(|_| {
+        YeCryptError::InvalidFormat("Truncated metadata".into())
+    })?;
+    let meta_plain = decrypt_chunk(
+        header.cipher,
+        &derived.meta_key,
+        &header.base_nonce,
+        0,
+        false,
+        &header_hash,
+        &meta_ct,
+    )?;
+    let metadata: EncryptedMetadata = serde_json::from_slice(&meta_plain)
+        .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+
+    // Decrypt payload chunks to a temp file first (ensures full authentication before final extraction)
+    let temp_plain_path = make_temp_path("dec_plain");
+    let _guard = TempFileGuard(temp_plain_path.clone());
+    let mut temp_writer = BufWriter::new(File::create(&temp_plain_path)?);
+
+    let mut chunk_index: u64 = 1;
+    let mut bytes_read: u64 = header_bytes.len() as u64 + 4 + meta_len as u64;
+    let mut len_buf = [0u8; 4];
+
+    loop {
+        match reader.read_exact(&mut len_buf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                return Err(YeCryptError::AuthenticationFailed);
+            }
+            Err(e) => return Err(YeCryptError::Io(e)),
+        }
+
+        let ct_len = u32::from_le_bytes(len_buf) as usize;
+        if ct_len > (header.chunk_size as usize) + 64 {
+            return Err(YeCryptError::InvalidFormat("Chunk exceeds limit".into()));
+        }
+        let mut ct = vec![0u8; ct_len];
+        reader.read_exact(&mut ct).map_err(|_| YeCryptError::AuthenticationFailed)?;
+
+        // Check if we are at EOF
+        let mut peek = [0u8; 1];
+        let is_final = match reader.read(&mut peek) {
+            Ok(0) => true,
+            Ok(_) => {
+                reader.seek(SeekFrom::Current(-1))?;
+                false
+            }
+            Err(e) => return Err(YeCryptError::Io(e)),
+        };
+
+        let plain = decrypt_chunk(
+            header.cipher,
+            &derived.data_key,
+            &header.base_nonce,
+            chunk_index,
+            is_final,
+            &header_hash,
+            &ct,
+        )?;
+        temp_writer.write_all(&plain)?;
+
+        bytes_read += 4 + ct_len as u64;
+        let pct = if total_file_size > 0 {
+            20 + ((bytes_read * 65) / total_file_size).min(65) as u8
+        } else {
+            85
+        };
+        progress_cb(CryptoProgress {
+            stage: "Decrypting and verifying integrity".into(),
+            percent: pct,
+            processed_bytes: bytes_read,
+            total_bytes: total_file_size,
+        });
+
+        chunk_index += 1;
+        if is_final {
+            break;
+        }
+    }
+    temp_writer.flush()?;
+
+    progress_cb(CryptoProgress {
+        stage: "Restoring files".into(),
+        percent: 90,
+        processed_bytes: total_file_size,
+        total_bytes: total_file_size,
+    });
+
+    fs::create_dir_all(output_dir)?;
+    let restored_path = match header.source_kind {
+        SourceKind::SingleFile => {
+            let safe_name = Path::new(&metadata.original_name)
+                .file_name()
+                .ok_or_else(|| YeCryptError::InvalidFormat("Invalid file name".into()))?;
+            let target = output_dir.join(safe_name);
+            if header.compressed {
+                let src = BufReader::new(File::open(&temp_plain_path)?);
+                let mut decoder = DeflateDecoder::new(src);
+                let mut dst = BufWriter::new(File::create(&target)?);
+                std::io::copy(&mut decoder, &mut dst)?;
+                dst.flush()?;
+            } else {
+                fs::copy(&temp_plain_path, &target)?;
+            }
+            target
+        }
+        SourceKind::FolderArchive => {
+            sanitize_archive_extract(&temp_plain_path, output_dir, header.compressed)?
+        }
+    };
+
+    progress_cb(CryptoProgress {
+        stage: "Done".into(),
+        percent: 100,
+        processed_bytes: total_file_size,
+        total_bytes: total_file_size,
+    });
+
+    Ok(DecryptResult {
+        restored_path: restored_path.display().to_string(),
+        original_name: metadata.original_name,
+        original_size: metadata.original_size,
+        item_count: metadata.item_count,
+        source_kind: header.source_kind,
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
+    let path = Path::new(file_path);
+    if !path.is_file() {
+        return Err(YeCryptError::InvalidPath(file_path.to_string()));
+    }
+
+    let file_size = fs::metadata(path)?.len();
+    let mut reader = BufReader::new(File::open(path)?);
+    let (header, header_bytes) = parse_header(&mut reader)?;
+    let header_hash = sha3_256_bytes(&header_bytes);
+
+    let mut preview_bytes = vec![0u8; 128.min(file_size as usize)];
+    reader.seek(SeekFrom::Start(0))?;
+    reader.read_exact(&mut preview_bytes)?;
+
+    let hex_preview: Vec<String> = preview_bytes
+        .chunks(16)
+        .enumerate()
+        .map(|(i, chunk)| {
+            let hex_str: Vec<String> = chunk.iter().map(|b| format!("{b:02X}")).collect();
+            let ascii_str: String = chunk
+                .iter()
+                .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' })
+                .collect();
+            format!("{:04X}: {:<47}  |{}|", i * 16, hex_str.join(" "), ascii_str)
+        })
+        .collect();
+
+    let payload_size = file_size.saturating_sub(header_bytes.len() as u64);
+    let estimated_chunks = (payload_size / (header.chunk_size as u64)).max(1);
+
+    let kdf_info = header.kdf.as_ref().map(|k| {
+        format!(
+            "Argon2id (m={} MiB, t={}, p={})",
+            k.m_cost_kib / 1024,
+            k.t_cost,
+            k.p_cost
+        )
+    });
+
+    let pqc_info = header.pqc.as_ref().map(|p| {
+        format!(
+            "ML-KEM-1024 (FIPS 203, {} bytes CT) + X25519 Ephemeral",
+            p.ml_kem_ct.len()
+        )
+    });
+
+    let recipient_fingerprint_hex = header
+        .pqc
+        .as_ref()
+        .map(|p| hex::encode(p.recipient_fingerprint));
+
+    Ok(InspectReport {
+        file_path: file_path.to_string(),
+        file_size,
+        magic: String::from_utf8_lossy(MAGIC).to_string(),
+        version: header.version,
+        cipher: match header.cipher {
+            CipherSuite::XChaCha20Poly1305 => "XChaCha20-Poly1305 (256-bit AEAD)".into(),
+            CipherSuite::Aes256Gcm => "AES-256-GCM (256-bit AEAD)".into(),
+        },
+        key_mode: match header.key_mode {
+            KeyMode::Passphrase => "Passphrase (Argon2id + HKDF-SHA3-512)".into(),
+            KeyMode::PqcHybrid => "Post-Quantum Hybrid (ML-KEM-1024 + X25519)".into(),
+            KeyMode::DualFactor => "Dual-Factor (ML-KEM-1024 + X25519 + Argon2id)".into(),
+        },
+        source_kind: match header.source_kind {
+            SourceKind::SingleFile => "Single File".into(),
+            SourceKind::FolderArchive => "Packed Folder (TAR)".into(),
+        },
+        compressed: header.compressed,
+        chunk_size: header.chunk_size,
+        header_size: header_bytes.len(),
+        payload_size,
+        estimated_chunks,
+        kdf_info,
+        pqc_info,
+        recipient_fingerprint_hex,
+        header_hash_hex: hex::encode(header_hash),
+        hex_preview,
+    })
+}

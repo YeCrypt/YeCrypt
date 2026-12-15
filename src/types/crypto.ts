@@ -1,0 +1,88 @@
+export type CipherSuite = "XChaCha20Poly1305" | "Aes256Gcm";
+export type KeyMode = "Passphrase" | "PqcHybrid" | "DualFactor";
+export type KdfPreset = "Standard" | "High" | "Paranoid";
+export type SourceKind = "SingleFile" | "FolderArchive";
+
+export interface PathInfo {
+  path: string;
+  name: string;
+  isFile: boolean;
+  isDir: boolean;
+  size: number;
+  itemCount: number;
+}
+
+export interface EncryptRequest {
+  inputPath: string;
+  outputPath: string;
+  cipher: CipherSuite;
+  keyMode: KeyMode;
+  kdfPreset: KdfPreset;
+  compress: boolean;
+  passphrase: string | null;
+  recipientPublicKeyB64: string | null;
+}
+
+export interface DecryptRequest {
+  inputPath: string;
+  outputDir: string;
+  passphrase: string | null;
+  keyId: string | null;
+  keyPassphrase: string | null;
+}
+
+export interface EncryptResult {
+  outputPath: string;
+  inputSize: number;
+  outputSize: number;
+  sourceKind: SourceKind;
+  itemCount: number;
+  durationMs: number;
+  headerHashHex: string;
+}
+
+export interface DecryptResult {
+  restoredPath: string;
+  originalName: string;
+  originalSize: number;
+  itemCount: number;
+  sourceKind: SourceKind;
+  durationMs: number;
+}
+
+export interface InspectReport {
+  filePath: string;
+  fileSize: number;
+  magic: string;
+  version: number;
+  cipher: string;
+  keyMode: string;
+  sourceKind: string;
+  compressed: boolean;
+  chunkSize: number;
+  headerSize: number;
+  payloadSize: number;
+  estimatedChunks: number;
+  kdfInfo: string | null;
+  pqcInfo: string | null;
+  recipientFingerprintHex: string | null;
+  headerHashHex: string;
+  hexPreview: string[];
+}
+
+export interface KeyPairSummary {
+  id: string;
+  label: string;
+  algorithm: string;
+  fingerprintHex: string;
+  publicKeyB64: string;
+  createdAt: string;
+  hasPassphrase: boolean;
+}
+
+export interface CryptoProgress {
+  stage: string;
+  percent: number;
+  processedBytes: number;
+  totalBytes: number;
+}
