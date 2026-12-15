@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useTauriDrop } from "../hooks/useTauriDrop";
@@ -21,6 +22,8 @@ export function KeyVaultPage() {
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -34,6 +37,15 @@ export function KeyVaultPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!keyToDelete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleting) setKeyToDelete(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [keyToDelete, deleting]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,12 +114,18 @@ export function KeyVaultPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!keyToDelete) return;
+    setDeleting(true);
+    setError(null);
     try {
-      await api.deleteKey(id);
+      await api.deleteKey(keyToDelete.id);
+      setKeyToDelete(null);
       await load();
     } catch (err) {
       setError(String(err));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -242,7 +260,7 @@ export function KeyVaultPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDelete(k.id)}
+                    onClick={() => setKeyToDelete(k)}
                     className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
                     title="Delete key"
                   >
@@ -254,6 +272,78 @@ export function KeyVaultPage() {
           ))
         )}
       </div>
+
+      {keyToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!deleting) setKeyToDelete(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-key-title"
+            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#09090d] p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 id="delete-key-title" className="text-base font-semibold text-white">
+                    Delete Keypair
+                  </h3>
+                  <p className="text-xs text-zinc-400">This action cannot be undone.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setKeyToDelete(null)}
+                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 disabled:opacity-40"
+                title="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-zinc-800/80 bg-black/80 p-3.5 text-xs">
+              <p className="font-semibold text-white">{keyToDelete.label}</p>
+              <p className="mt-1 break-all font-mono text-[11px] text-cyan-300">
+                FP: {keyToDelete.fingerprintHex}
+              </p>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+              Any binaries encrypted with this public key cannot be decrypted without an exported
+              backup of this keypair.
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2.5 border-t border-zinc-800/60 pt-4">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setKeyToDelete(null)}
+                className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? "Deleting..." : "Delete Keypair"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
