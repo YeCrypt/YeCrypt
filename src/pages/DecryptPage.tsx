@@ -143,23 +143,13 @@ export function DecryptPage() {
       </header>
 
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-              1. Encrypted Binary File
-            </h3>
-            <p className="text-xs text-zinc-400">
-              The YECR header is automatically parsed to detect required cryptographic parameters.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSelectBinary}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
-          >
-            <FileKey2 className="h-4 w-4 text-cyan-400" />
-            Select Binary
-          </button>
+        <div>
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+            1. Encrypted Binary File
+          </h3>
+          <p className="text-xs text-zinc-400">
+            The YECR header is automatically parsed to detect required cryptographic parameters.
+          </p>
         </div>
 
         {report ? (
@@ -227,6 +217,17 @@ export function DecryptPage() {
           >
             <FolderOpen className="h-4 w-4 text-indigo-400" />
             Browse...
+          </button>
+        </div>
+
+        <div className="flex justify-end border-t border-zinc-800/60 pt-3">
+          <button
+            type="button"
+            onClick={handleSelectBinary}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
+          >
+            <FileKey2 className="h-4 w-4 text-cyan-400" />
+            Select Binary
           </button>
         </div>
       </section>

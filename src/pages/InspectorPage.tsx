@@ -36,38 +36,13 @@ export function InspectorPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">
-            YECR Binary Inspector
-          </h2>
-          <p className="mt-1 text-sm text-zinc-400">
-            Inspect cryptographic headers, post-quantum parameters, and hex dump without decrypting any payload.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {report && (
-            <button
-              type="button"
-              onClick={() => {
-                setReport(null);
-                setError(null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-            >
-              <X className="h-4 w-4" />
-              Clear
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleInspect}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110"
-          >
-            <FileSearch className="h-4 w-4" />
-            Inspect Binary
-          </button>
-        </div>
+      <header>
+        <h2 className="text-2xl font-bold tracking-tight text-white">
+          YECR Binary Inspector
+        </h2>
+        <p className="mt-1 text-sm text-zinc-400">
+          Inspect cryptographic headers, post-quantum parameters, and hex dump without decrypting any payload.
+        </p>
       </header>
 
       {error && (
@@ -143,6 +118,30 @@ export function InspectorPage() {
           </div>
         </div>
       )}
+
+      <div className="flex flex-wrap justify-end gap-2.5">
+        {report && (
+          <button
+            type="button"
+            onClick={() => {
+              setReport(null);
+              setError(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+          >
+            <X className="h-4 w-4" />
+            Clear
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleInspect}
+          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110"
+        >
+          <FileSearch className="h-4 w-4" />
+          Inspect Binary
+        </button>
+      </div>
     </div>
   );
 }

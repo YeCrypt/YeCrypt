@@ -113,23 +113,13 @@ export function KeyVaultPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">
-            Post-Quantum Key Vault
-          </h2>
-          <p className="mt-1 text-sm text-zinc-400">
-            Generate and manage hybrid ML-KEM-1024 (NIST FIPS 203) + X25519 keypairs with Argon2id protection.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleImport}
-          className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
-        >
-          <Upload className="h-4 w-4 text-cyan-400" />
-          Import Key
-        </button>
+      <header>
+        <h2 className="text-2xl font-bold tracking-tight text-white">
+          Post-Quantum Key Vault
+        </h2>
+        <p className="mt-1 text-sm text-zinc-400">
+          Generate and manage hybrid ML-KEM-1024 (NIST FIPS 203) + X25519 keypairs with Argon2id protection.
+        </p>
       </header>
 
       <form
@@ -165,7 +155,15 @@ export function KeyVaultPage() {
             />
           </div>
         </div>
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={handleImport}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
+          >
+            <Upload className="h-4 w-4 text-cyan-400" />
+            Import Key
+          </button>
           <button
             type="submit"
             disabled={busy}
@@ -195,12 +193,12 @@ export function KeyVaultPage() {
               key={k.id}
               className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-lg transition hover:border-zinc-800"
             >
-              <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-col gap-4">
                 <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
                     <KeyRound className="h-5 w-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <h4 className="font-semibold text-white">{k.label}</h4>
                       {k.hasPassphrase && (
@@ -210,13 +208,13 @@ export function KeyVaultPage() {
                       )}
                     </div>
                     <p className="text-xs text-zinc-400">{k.algorithm}</p>
-                    <p className="mt-1 font-mono text-[11px] text-cyan-300">
+                    <p className="mt-1 break-all font-mono text-[11px] text-cyan-300">
                       SHA3-256 Fingerprint: {k.fingerprintHex}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-3">
                   <button
                     type="button"
                     onClick={() => handleCopy(k)}

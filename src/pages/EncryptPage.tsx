@@ -265,46 +265,14 @@ export function EncryptPage() {
       </header>
 
       {/* Step 1: Source Queue */}
-      <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-              1. Source Queue ({targets.length} item{targets.length === 1 ? "" : "s"} &bull; {formatBytes(totalSize)})
-            </h3>
-            <p className="text-xs text-zinc-400">
-              Add multiple files or folders via buttons or drag &amp; drop. Each item produces a binary container.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {targets.length > 0 && !busy && (
-              <button
-                type="button"
-                onClick={clearAll}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear All
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleSelectTarget(false)}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 transition hover:border-cyan-500/50 hover:bg-zinc-900/80 disabled:opacity-40"
-            >
-              <FilePlus2 className="h-4 w-4 text-cyan-400" />
-              Add Files
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleSelectTarget(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 transition hover:border-indigo-500/50 hover:bg-zinc-900/80 disabled:opacity-40"
-            >
-              <FolderPlus className="h-4 w-4 text-indigo-400" />
-              Add Folder
-            </button>
-          </div>
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div>
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+            1. Source Queue ({targets.length} item{targets.length === 1 ? "" : "s"} &bull; {formatBytes(totalSize)})
+          </h3>
+          <p className="text-xs text-zinc-400">
+            Add multiple files or folders via buttons or drag &amp; drop. Each item produces a binary container.
+          </p>
         </div>
 
         {/* Dropzone / Queue List */}
@@ -444,6 +412,37 @@ export function EncryptPage() {
             </div>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-3">
+          {targets.length > 0 && !busy && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear All
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleSelectTarget(false)}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 transition hover:border-cyan-500/50 hover:bg-zinc-900/80 disabled:opacity-40"
+          >
+            <FilePlus2 className="h-4 w-4 text-cyan-400" />
+            Add Files
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleSelectTarget(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 transition hover:border-indigo-500/50 hover:bg-zinc-900/80 disabled:opacity-40"
+          >
+            <FolderPlus className="h-4 w-4 text-indigo-400" />
+            Add Folder
+          </button>
+        </div>
       </section>
 
       {/* Step 2: Cryptographic Profile */}
