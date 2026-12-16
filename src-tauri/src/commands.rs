@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
 use crate::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
+use crate::crypto::hasher::{compute_file_hashes, FileHashesReport};
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
 use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
@@ -108,6 +109,17 @@ pub async fn inspect_target(file_path: String) -> Result<InspectReport> {
 }
 
 #[tauri::command]
+pub async fn hash_file(app: AppHandle, file_path: String) -> Result<FileHashesReport> {
+    tokio::task::spawn_blocking(move || {
+        compute_file_hashes(&file_path, |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
 pub fn list_keys(vault: State<'_, KeyVault>) -> Result<Vec<KeyPairSummary>> {
     vault.list()
 }
@@ -150,4 +162,10 @@ pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPai
     let record: StoredKeyRecord = serde_json::from_str(&content)
         .map_err(|e| YeCryptError::InvalidKey(format!("Invalid key file: {e}")))?;
     vault.add(record)
+}
+
+#[tauri::command]
+pub fn export_checksums(dest_path: String, content: String) -> Result<()> {
+    fs::write(dest_path, content)?;
+    Ok(())
 }

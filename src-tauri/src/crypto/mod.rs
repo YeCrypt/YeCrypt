@@ -1,4 +1,5 @@
 pub mod container;
+pub mod hasher;
 pub mod kdf;
 pub mod pqc;
 pub mod types;
@@ -16,6 +17,28 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn compute_20_hashes_known_vectors() {
+        let dir = temp_dir("hashes");
+        let file = dir.join("abc.txt");
+        fs::write(&file, b"abc").unwrap();
+
+        let report = super::hasher::compute_file_hashes(&file.display().to_string(), |_| {}).unwrap();
+        assert_eq!(report.hashes.len(), 20);
+        assert_eq!(
+            report.hashes[0].digest,
+            "900150983cd24fb0d6963f7d28e17f72"
+        ); // MD5("abc")
+        assert_eq!(
+            report.hashes[3].digest,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        ); // SHA-256("abc")
+        assert_eq!(report.hashes[6].digest, "352441c2"); // CRC32("abc")
+        assert_eq!(report.hashes[8].digest, "024d0127"); // Adler32("abc")
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import type {
   DecryptResult,
   EncryptRequest,
   EncryptResult,
+  FileHashesReport,
   InspectReport,
   KeyPairSummary,
   PathInfo,
@@ -16,6 +17,9 @@ export const api = {
   encryptTarget: (req: EncryptRequest) => invoke<EncryptResult>("encrypt_target", { req }),
   decryptTarget: (req: DecryptRequest) => invoke<DecryptResult>("decrypt_target", { req }),
   inspectTarget: (filePath: string) => invoke<InspectReport>("inspect_target", { filePath }),
+  hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
+  exportChecksums: (destPath: string, content: string) =>
+    invoke<void>("export_checksums", { destPath, content }),
   listKeys: () => invoke<KeyPairSummary[]>("list_keys"),
   generateKey: (label: string, passphrase: string | null) =>
     invoke<KeyPairSummary>("generate_key", { label, passphrase }),

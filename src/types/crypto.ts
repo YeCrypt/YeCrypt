@@ -86,3 +86,18 @@ export interface CryptoProgress {
   processedBytes: number;
   totalBytes: number;
 }
+
+export interface HashEntry {
+  algorithm: string;
+  bits: number;
+  category: string;
+  digest: string;
+}
+
+export interface FileHashesReport {
+  filePath: string;
+  fileName: string;
+  fileSize: number;
+  durationMs: number;
+  hashes: HashEntry[];
+}

@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import {
   Atom,
   Binary,
+  Hash,
   KeyRound,
   Lock,
   Unlock,
@@ -13,6 +14,7 @@ const navItems = [
   { to: "/decrypt", label: "Decrypt", icon: Unlock },
   { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
   { to: "/inspect", label: "Binary Inspector", icon: Binary },
+  { to: "/hashes", label: "File Hashes", icon: Hash },
   { to: "/architecture", label: "Architecture", icon: Atom },
 ];
 
