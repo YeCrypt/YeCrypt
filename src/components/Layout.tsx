@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from "react-router";
+import type { LucideIcon } from "lucide-react";
 import {
   Binary,
   FileSignature,
@@ -16,20 +17,53 @@ import {
 } from "lucide-react";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 
-const navItems = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/encrypt", label: "Encrypt", icon: Lock },
-  { to: "/decrypt", label: "Decrypt", icon: Unlock },
-  { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
-  { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
-  { to: "/notes", label: "Secure Notes", icon: StickyNote },
-  { to: "/shamir", label: "Secret Sharing", icon: Split },
-  { to: "/signatures", label: "Signatures", icon: FileSignature },
-  { to: "/inspect", label: "Binary Inspector", icon: Binary },
-  { to: "/split", label: "Split / Merge", icon: Scissors },
-  { to: "/hashes", label: "File Hashes", icon: Hash },
-  { to: "/shredder", label: "Shredder", icon: Flame },
-  { to: "/settings", label: "Settings", icon: Settings },
+interface NavSection {
+  title: string | null;
+  divider?: boolean;
+  items: Array<{
+    to: string;
+    label: string;
+    icon: LucideIcon;
+    end?: boolean;
+  }>;
+}
+
+const navSections: NavSection[] = [
+  {
+    title: null,
+    items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard, end: true }],
+  },
+  {
+    title: "Core Crypto",
+    items: [
+      { to: "/encrypt", label: "Encrypt", icon: Lock },
+      { to: "/decrypt", label: "Decrypt", icon: Unlock },
+      { to: "/signatures", label: "Signatures", icon: FileSignature },
+    ],
+  },
+  {
+    title: "Vault & Secrets",
+    items: [
+      { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
+      { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
+      { to: "/notes", label: "Secure Notes", icon: StickyNote },
+      { to: "/shamir", label: "Secret Sharing", icon: Split },
+    ],
+  },
+  {
+    title: "Utilities",
+    items: [
+      { to: "/hashes", label: "File Hashes", icon: Hash },
+      { to: "/split", label: "Split / Merge", icon: Scissors },
+      { to: "/inspect", label: "Binary Inspector", icon: Binary },
+      { to: "/shredder", label: "Shredder", icon: Flame },
+    ],
+  },
+  {
+    title: null,
+    divider: true,
+    items: [{ to: "/settings", label: "Settings", icon: Settings }],
+  },
 ];
 
 interface LayoutProps {
@@ -50,27 +84,43 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           />
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-4">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
-                    isActive
-                      ? "bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
-                      : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+        <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
+          {navSections.map((section, idx) => (
+            <div
+              key={section.title ?? `section-${idx}`}
+              className={
+                section.divider ? "border-t border-zinc-800/70 pt-3" : ""
+              }
+            >
+              {section.title && (
+                <p className="mb-1 px-3.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  {section.title}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      className={({ isActive }) =>
+                        `flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
+                          isActive
+                            ? "bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
+                            : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         {lockEnabled && (
