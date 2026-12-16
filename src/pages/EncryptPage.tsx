@@ -52,6 +52,8 @@ export function EncryptPage() {
   const [compress, setCompress] = useState(true);
   const [shredOriginal, setShredOriginal] = useState(false);
   const [shredPasses, setShredPasses] = useState<number>(3);
+  const [selfDestroy, setSelfDestroy] = useState(false);
+  const [maxFailedAttempts, setMaxFailedAttempts] = useState<number>(3);
 
   const [passphrase, setPassphrase] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
@@ -276,6 +278,7 @@ export function EncryptPage() {
           keyfilePath: keyfilePath.trim() || null,
           shredOriginal,
           shredPasses,
+          maxFailedAttempts: selfDestroy ? maxFailedAttempts : 0,
         });
         setOutcomes((prev) => ({
           ...prev,
@@ -821,6 +824,45 @@ export function EncryptPage() {
                 <option value={1}>1-Pass (Fast Random)</option>
                 <option value={3}>3-Pass (Random + 0xFF + Zeros)</option>
                 <option value={7}>7-Pass (Paranoid Multi-Pass)</option>
+              </select>
+            )}
+          </div>
+        </div>
+        {/* Embedded Self-Destroy Policy */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            selfDestroy
+              ? "border-rose-500/50 bg-rose-500/5"
+              : "border-zinc-800/80 bg-black/60"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                checked={selfDestroy}
+                onChange={(e) => setSelfDestroy(e.target.checked)}
+                className="h-4 w-4 accent-rose-500"
+              />
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Self-Destroy Binary on Failed Decryption
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Embeds an authenticated policy in the `.yec` header: automatically shreds the binary after X consecutive wrong decryption attempts.
+                </p>
+              </div>
+            </label>
+
+            {selfDestroy && (
+              <select
+                value={maxFailedAttempts}
+                onChange={(e) => setMaxFailedAttempts(Number(e.target.value))}
+                className="rounded-xl border border-rose-500/40 bg-black px-3 py-1.5 text-xs font-medium text-rose-200 focus:border-rose-400 focus:outline-none"
+              >
+                <option value={3}>After 3 failures</option>
+                <option value={5}>After 5 failures</option>
+                <option value={10}>After 10 failures</option>
               </select>
             )}
           </div>

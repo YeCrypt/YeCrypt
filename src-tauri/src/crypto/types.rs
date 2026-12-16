@@ -120,6 +120,7 @@ pub struct BinaryHeader {
     pub source_kind: SourceKind,
     pub compressed: bool,
     pub has_keyfile: bool,
+    pub max_failed_attempts: u8,
     pub chunk_size: u32,
     pub base_nonce: [u8; 24],
     pub kdf: Option<KdfHeaderParams>,
@@ -143,6 +144,8 @@ pub struct EncryptRequest {
     pub shred_original: bool,
     #[serde(default = "default_shred_passes")]
     pub shred_passes: u8,
+    #[serde(default)]
+    pub max_failed_attempts: u8,
 }
 
 fn default_shred_passes() -> u8 {
@@ -202,6 +205,7 @@ pub struct InspectReport {
     pub kdf_info: Option<String>,
     pub pqc_info: Option<String>,
     pub has_keyfile: bool,
+    pub max_failed_attempts: u8,
     pub recipient_count: usize,
     pub recipient_fingerprints_hex: Vec<String>,
     pub header_hash_hex: String,

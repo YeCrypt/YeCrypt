@@ -271,6 +271,53 @@ impl MasterLockState {
     }
 }
 
+/// Persists per-binary failed decryption attempt counters keyed by header SHA3-256 hash.
+pub struct BinaryAttemptTracker {
+    file_path: PathBuf,
+    counts: Mutex<std::collections::HashMap<String, u8>>,
+}
+
+impl BinaryAttemptTracker {
+    pub fn load(app_data_dir: PathBuf) -> Result<Self> {
+        fs::create_dir_all(&app_data_dir)?;
+        let file_path = app_data_dir.join("binary_attempts.json");
+        let counts = if file_path.exists() {
+            let raw = fs::read_to_string(&file_path)?;
+            serde_json::from_str(&raw).unwrap_or_default()
+        } else {
+            std::collections::HashMap::new()
+        };
+        Ok(Self {
+            file_path,
+            counts: Mutex::new(counts),
+        })
+    }
+
+    fn save(&self, map: &std::collections::HashMap<String, u8>) {
+        if let Ok(json) = serde_json::to_string_pretty(map) {
+            let _ = fs::write(&self.file_path, json);
+        }
+    }
+
+    pub fn record_failure(&self, header_hash: &str) -> u8 {
+        if let Ok(mut guard) = self.counts.lock() {
+            let next = guard.get(header_hash).copied().unwrap_or(0).saturating_add(1);
+            guard.insert(header_hash.to_string(), next);
+            self.save(&guard);
+            return next;
+        }
+        1
+    }
+
+    pub fn clear(&self, header_hash: &str) {
+        if let Ok(mut guard) = self.counts.lock() {
+            if guard.remove(header_hash).is_some() {
+                self.save(&guard);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::MasterLockState;

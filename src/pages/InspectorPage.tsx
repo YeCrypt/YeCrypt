@@ -82,6 +82,12 @@ export function InspectorPage() {
               ["Post-Quantum KEM", report.pqcInfo ?? "Not used"],
               ["Physical Keyfile (3FA)", report.hasKeyfile ? "Required" : "None"],
               ["PQC Recipients", `${report.recipientCount}`],
+              [
+                "Self-Destroy Policy",
+                report.maxFailedAttempts > 0
+                  ? `Armed (max ${report.maxFailedAttempts} attempts)`
+                  : "Disabled",
+              ],
             ].map(([k, v]) => (
               <div
                 key={k}

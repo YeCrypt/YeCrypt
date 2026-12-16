@@ -25,7 +25,7 @@ use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
 use crate::error::{Result, YeCryptError};
-use crate::lock::{LockConfigPublic, MasterLockState, VerifyLockResult};
+use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
 use crate::vault::KeyVault;
 
@@ -118,6 +118,7 @@ pub async fn encrypt_target(app: AppHandle, req: EncryptRequest) -> Result<Encry
 pub async fn decrypt_target(
     app: AppHandle,
     vault: State<'_, KeyVault>,
+    tracker: State<'_, BinaryAttemptTracker>,
     req: DecryptRequest,
 ) -> Result<DecryptResult> {
     let key_record = match &req.key_id {
@@ -125,13 +126,49 @@ pub async fn decrypt_target(
         _ => None,
     };
 
-    tokio::task::spawn_blocking(move || {
+    let inspect_info = inspect_binary(&req.input_path).ok();
+    let input_path_clone = req.input_path.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
         decrypt_from_binary(&req, key_record.as_ref(), |progress| {
             let _ = app.emit("crypto://progress", progress);
         })
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+
+    if let Some(info) = inspect_info {
+        if info.max_failed_attempts > 0 {
+            match &res {
+                Ok(_) => tracker.clear(&info.header_hash_hex),
+                Err(err) => {
+                    let count = tracker.record_failure(&info.header_hash_hex);
+                    if count >= info.max_failed_attempts {
+                        let p = Path::new(&input_path_clone);
+                        if crate::crypto::splitter::strip_part_suffix(p).is_some() {
+                            if let Ok((_, parts)) = crate::crypto::splitter::discover_parts(p) {
+                                for part in parts {
+                                    let _ = shred_path(&part, 3);
+                                }
+                            }
+                        } else {
+                            let _ = shred_path(p, 3);
+                        }
+                        tracker.clear(&info.header_hash_hex);
+                        return Err(YeCryptError::InvalidPath(format!(
+                            "SELF-DESTROY TRIGGERED: Binary shredded after {count} failed attempts"
+                        )));
+                    }
+                    return Err(YeCryptError::InvalidKey(format!(
+                        "{err} (attempt {count}/{} before self-destroy)",
+                        info.max_failed_attempts
+                    )));
+                }
+            }
+        }
+    }
+
+    res
 }
 
 #[tauri::command]

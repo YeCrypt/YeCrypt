@@ -147,6 +147,7 @@ mod tests {
             keyfile_path: None,
             shred_original: false,
             shred_passes: 3,
+            max_failed_attempts: 0,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::SingleFile);
@@ -200,6 +201,7 @@ mod tests {
             keyfile_path: None,
             shred_original: false,
             shred_passes: 3,
+            max_failed_attempts: 0,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::FolderArchive);
@@ -254,6 +256,7 @@ mod tests {
             keyfile_path: Some(keyfile.display().to_string()),
             shred_original: false,
             shred_passes: 3,
+            max_failed_attempts: 0,
         };
         encrypt_to_binary(&enc_req, |_| {}).unwrap();
 
@@ -413,6 +416,7 @@ mod tests {
                 keyfile_path: None,
                 shred_original: false,
                 shred_passes: 3,
+                max_failed_attempts: 0,
             },
             |_| {},
         )

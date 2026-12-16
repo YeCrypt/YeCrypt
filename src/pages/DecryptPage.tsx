@@ -44,9 +44,6 @@ export function DecryptPage() {
   const [selectedKeyId, setSelectedKeyId] = useState("");
   const [keyPassphrase, setKeyPassphrase] = useState("");
   const [keyfilePath, setKeyfilePath] = useState("");
-  const [selfDestroyBinary, setSelfDestroyBinary] = useState(false);
-  const [maxAttempts, setMaxAttempts] = useState(3);
-  const [failedCounts, setFailedCounts] = useState<Record<string, number>>({});
 
   const [busy, setBusy] = useState(false);
   const [batchLabel, setBatchLabel] = useState("");
@@ -234,37 +231,17 @@ export function DecryptPage() {
           ...prev,
           [item.path]: { status: "done", result: res },
         }));
-        setFailedCounts((prev) => ({ ...prev, [item.path]: 0 }));
       } catch (err) {
-        const nextFails = (failedCounts[item.path] ?? 0) + 1;
-        setFailedCounts((prev) => ({ ...prev, [item.path]: nextFails }));
-
-        if (selfDestroyBinary && nextFails >= maxAttempts) {
-          try {
-            await api.shredTarget(item.path, 3);
-            setOutcomes((prev) => ({
-              ...prev,
-              [item.path]: {
-                status: "destroyed",
-                error: `Self-destroyed after ${nextFails} failed attempts (3-pass wipe).`,
-              },
-            }));
-          } catch (shredErr) {
-            setOutcomes((prev) => ({
-              ...prev,
-              [item.path]: {
-                status: "error",
-                error: `${String(err)} (self-destroy failed: ${String(shredErr)})`,
-              },
-            }));
-          }
-        } else {
-          const suffix = selfDestroyBinary
-            ? ` (attempt ${nextFails}/${maxAttempts} before self-destroy)`
-            : "";
+        const msg = String(err);
+        if (msg.includes("SELF-DESTROY TRIGGERED")) {
           setOutcomes((prev) => ({
             ...prev,
-            [item.path]: { status: "error", error: `${String(err)}${suffix}` },
+            [item.path]: { status: "destroyed", error: msg },
+          }));
+        } else {
+          setOutcomes((prev) => ({
+            ...prev,
+            [item.path]: { status: "error", error: msg },
           }));
         }
       }
@@ -334,6 +311,11 @@ export function DecryptPage() {
                         {/\.part\d+$/i.test(item.path) && (
                           <span className="ml-2 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                             AUTO-MERGE PARTS
+                          </span>
+                        )}
+                        {item.report.maxFailedAttempts > 0 && (
+                          <span className="ml-2 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                            SELF-DESTROY: MAX {item.report.maxFailedAttempts}
                           </span>
                         )}
                       </p>
@@ -520,41 +502,6 @@ export function DecryptPage() {
               </div>
             </div>
           )}
-
-          {/* Per-Binary Self-Destroy */}
-          <div
-            className={`rounded-xl border p-4 transition ${
-              selfDestroyBinary
-                ? "border-rose-500/50 bg-rose-500/5"
-                : "border-zinc-800/80 bg-black/60"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-white">
-                <input
-                  type="checkbox"
-                  checked={selfDestroyBinary}
-                  onChange={(e) => setSelfDestroyBinary(e.target.checked)}
-                  className="h-4 w-4 accent-rose-500"
-                />
-                <span>Self-Destroy Binary on Failed Attempts</span>
-              </label>
-              {selfDestroyBinary && (
-                <select
-                  value={maxAttempts}
-                  onChange={(e) => setMaxAttempts(Number(e.target.value))}
-                  className="rounded-lg border border-rose-500/40 bg-black px-2.5 py-1 text-xs text-rose-200"
-                >
-                  <option value={3}>After 3 failures</option>
-                  <option value={5}>After 5 failures</option>
-                  <option value={10}>After 10 failures</option>
-                </select>
-              )}
-            </div>
-            <p className="mt-1.5 text-[11px] text-zinc-400">
-              Permanently shreds the encrypted `.yec` / `.bin` file if decryption fails {maxAttempts} times consecutively.
-            </p>
-          </div>
         </section>
       )}
 

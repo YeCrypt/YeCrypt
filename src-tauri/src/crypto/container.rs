@@ -56,6 +56,7 @@ fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
     buf.push(header.source_kind as u8);
     buf.push(u8::from(header.compressed));
     buf.push(u8::from(header.has_keyfile));
+    buf.push(header.max_failed_attempts);
     buf.extend_from_slice(&header.chunk_size.to_le_bytes());
     buf.extend_from_slice(&header.base_nonce);
 
@@ -134,6 +135,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     let source_kind = SourceKind::try_from(read_exact_u8(reader)?)?;
     let compressed = read_exact_u8(reader)? != 0;
     let has_keyfile = read_exact_u8(reader)? != 0;
+    let max_failed_attempts = read_exact_u8(reader)?;
     let chunk_size = read_exact_u32(reader)?;
     if chunk_size == 0 || chunk_size > 16 * 1024 * 1024 {
         return Err(YeCryptError::InvalidFormat("Invalid chunk size".into()));
@@ -215,6 +217,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         source_kind,
         compressed,
         has_keyfile,
+        max_failed_attempts,
         chunk_size,
         base_nonce,
         kdf,
@@ -529,6 +532,7 @@ where
         source_kind,
         compressed: req.compress,
         has_keyfile,
+        max_failed_attempts: req.max_failed_attempts,
         chunk_size: DEFAULT_CHUNK_SIZE as u32,
         base_nonce,
         kdf: kdf_header,
@@ -1076,6 +1080,7 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
         kdf_info,
         pqc_info,
         has_keyfile: header.has_keyfile,
+        max_failed_attempts: header.max_failed_attempts,
         recipient_count: header.recipients.len(),
         recipient_fingerprints_hex,
         header_hash_hex: hex::encode(header_hash),

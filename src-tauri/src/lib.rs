@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 use commands::{LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
-use lock::MasterLockState;
+use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
 use tauri::Manager;
 use vault::KeyVault;
@@ -66,12 +66,15 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let master_lock = MasterLockState::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let attempt_tracker = BinaryAttemptTracker::load(app_data_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let notes_vault = NotesVault::load(app_data_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
             app.manage(vault);
             app.manage(signing_vault);
             app.manage(master_lock);
+            app.manage(attempt_tracker);
             app.manage(notes_vault);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())

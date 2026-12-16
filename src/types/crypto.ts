@@ -24,6 +24,7 @@ export interface EncryptRequest {
   keyfilePath: string | null;
   shredOriginal: boolean;
   shredPasses: number;
+  maxFailedAttempts: number;
 }
 
 export interface DecryptRequest {
@@ -71,6 +72,7 @@ export interface InspectReport {
   kdfInfo: string | null;
   pqcInfo: string | null;
   hasKeyfile: boolean;
+  maxFailedAttempts: number;
   recipientCount: number;
   recipientFingerprintsHex: string[];
   headerHashHex: string;
