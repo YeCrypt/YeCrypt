@@ -6,6 +6,7 @@ import {
   Copy,
   Cpu,
   Download,
+  FileCheck2,
   FileSearch,
   Hash,
   ShieldAlert,
@@ -13,7 +14,11 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useTauriDrop } from "../hooks/useTauriDrop";
-import type { CryptoProgress, FileHashesReport } from "../types/crypto";
+import type {
+  ChecksumVerifyReport,
+  CryptoProgress,
+  FileHashesReport,
+} from "../types/crypto";
 
 const ALL_ALGORITHMS = [
   "MD5",
@@ -40,6 +45,7 @@ const ALL_ALGORITHMS = [
 
 export function HashesPage() {
   const [report, setReport] = useState<FileHashesReport | null>(null);
+  const [verifyReport, setVerifyReport] = useState<ChecksumVerifyReport | null>(null);
   const [selectedAlgos, setSelectedAlgos] = useState<Set<string>>(
     () => new Set(ALL_ALGORITHMS)
   );
@@ -75,6 +81,7 @@ export function HashesPage() {
   const computeForPath = async (filePath: string) => {
     setError(null);
     setExportedPath(null);
+    setVerifyReport(null);
     setBusy(true);
     setProgress({
       stage: "Computing 20 file hashes",
@@ -93,8 +100,40 @@ export function HashesPage() {
     }
   };
 
+  const verifyManifestPath = async (manifestPath: string) => {
+    setError(null);
+    setExportedPath(null);
+    setReport(null);
+    setBusy(true);
+    setProgress({
+      stage: "Verifying checksum manifest",
+      percent: 0,
+      processedBytes: 0,
+      totalBytes: 0,
+    });
+    try {
+      const res = await api.verifyChecksums(manifestPath);
+      setVerifyReport(res);
+    } catch (err) {
+      setVerifyReport(null);
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const isManifestFile = (path: string) =>
+    /\.(sha256|sha512|sha384|sha224|sha1|md5|blake3|b3|sfv)$/i.test(path) ||
+    /\.checksums\.(txt|json)$/i.test(path);
+
   const isDragging = useTauriDrop((paths) => {
-    if (paths[0] && !busy) void computeForPath(paths[0]);
+    const first = paths[0];
+    if (!first || busy) return;
+    if (isManifestFile(first)) {
+      void verifyManifestPath(first);
+    } else {
+      void computeForPath(first);
+    }
   });
 
   const handleSelectFile = async () => {
@@ -105,6 +144,22 @@ export function HashesPage() {
     });
     if (!selected || Array.isArray(selected)) return;
     await computeForPath(selected);
+  };
+
+  const handleSelectManifest = async () => {
+    const selected = await open({
+      directory: false,
+      multiple: false,
+      title: "Select checksum file to verify (.sha256 / .sfv / .txt / .json)",
+      filters: [
+        {
+          name: "Checksum Manifest",
+          extensions: ["sha256", "sha512", "md5", "sha1", "blake3", "sfv", "txt", "json"],
+        },
+      ],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    await verifyManifestPath(selected);
   };
 
   const handleCopy = async (algo: string, digest: string) => {
@@ -272,7 +327,7 @@ export function HashesPage() {
         </div>
       )}
 
-      {!report ? (
+      {!report && !verifyReport ? (
         <div
           className={`rounded-2xl border border-dashed p-14 text-center transition ${
             isDragging
@@ -283,11 +338,82 @@ export function HashesPage() {
           <Hash className={`mx-auto h-10 w-10 ${isDragging ? "text-cyan-400" : "text-zinc-600"}`} />
           <p className={`mt-3 text-sm ${isDragging ? "text-cyan-200" : "text-zinc-400"}`}>
             {isDragging
-              ? "Drop file here to compute all 20 hashes..."
-              : "Drag & drop any file here, or click Select File below."}
+              ? "Drop file to hash, or drop a .sha256 / .sfv / .checksums.txt file to verify..."
+              : "Drag & drop any file to compute 20 hashes, or drop a .sha256 / .sfv / .checksums.txt manifest to verify a folder."}
           </p>
         </div>
-      ) : (
+      ) : verifyReport ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-white">
+                  Batch Checksum Verification
+                </p>
+                <p className="truncate font-mono text-xs text-zinc-500">
+                  {verifyReport.manifestPath}
+                </p>
+              </div>
+              <div className="flex gap-4 text-xs font-semibold">
+                <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-emerald-300">
+                  {verifyReport.passedCount} Passed
+                </span>
+                <span className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300">
+                  {verifyReport.failedCount} Mismatch
+                </span>
+                {verifyReport.missingCount > 0 && (
+                  <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300">
+                    {verifyReport.missingCount} Missing
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {verifyReport.results.map((r, idx) => (
+              <div
+                key={`${r.fileName}-${r.algorithm}-${idx}`}
+                className={`rounded-xl border px-4 py-3 text-xs ${
+                  r.status === "match"
+                    ? "border-emerald-500/40 bg-emerald-500/10"
+                    : r.status === "mismatch"
+                    ? "border-rose-500/40 bg-rose-500/10"
+                    : "border-amber-500/40 bg-amber-500/10"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-white">{r.fileName}</span>
+                    <span className="rounded-full bg-black/50 px-2 py-0.5 font-mono text-[10px] text-cyan-300">
+                      {r.algorithm}
+                    </span>
+                  </div>
+                  <span
+                    className={`font-semibold uppercase ${
+                      r.status === "match"
+                        ? "text-emerald-300"
+                        : r.status === "mismatch"
+                        ? "text-rose-300"
+                        : "text-amber-300"
+                    }`}
+                  >
+                    {r.status}
+                  </span>
+                </div>
+                <p className="mt-1 break-all font-mono text-[11px] text-zinc-300">
+                  Expected: {r.expectedDigest}
+                </p>
+                {r.status === "mismatch" && r.actualDigest && (
+                  <p className="mt-0.5 break-all font-mono text-[11px] text-rose-300">
+                    Actual:   {r.actualDigest}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : report ? (
         <div className="space-y-5">
           {/* File summary & Verify input */}
           <div className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
@@ -387,7 +513,7 @@ export function HashesPage() {
             })}
           </div>
         </div>
-      )}
+      ) : null}
 
       {exportedPath && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-300">
@@ -398,31 +524,41 @@ export function HashesPage() {
 
       {/* Bottom Action Bar */}
       <div className="flex flex-wrap justify-end gap-2.5">
-        {report && !busy && (
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setReport(null);
-                setExpectedHash("");
-                setExportedPath(null);
-                setError(null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-            >
-              <X className="h-4 w-4" />
-              Clear
-            </button>
-            <button
-              type="button"
-              onClick={handleExportChecksums}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
-            >
-              <Download className="h-4 w-4 text-cyan-400" />
-              Export Checksums
-            </button>
-          </>
+        {(report || verifyReport) && !busy && (
+          <button
+            type="button"
+            onClick={() => {
+              setReport(null);
+              setVerifyReport(null);
+              setExpectedHash("");
+              setExportedPath(null);
+              setError(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+          >
+            <X className="h-4 w-4" />
+            Clear
+          </button>
         )}
+        {report && !busy && (
+          <button
+            type="button"
+            onClick={handleExportChecksums}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
+          >
+            <Download className="h-4 w-4 text-cyan-400" />
+            Export Checksums
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleSelectManifest}
+          className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-indigo-500/50 disabled:opacity-40"
+        >
+          <FileCheck2 className="h-4 w-4 text-indigo-400" />
+          Verify Manifest
+        </button>
         <button
           type="button"
           disabled={busy}

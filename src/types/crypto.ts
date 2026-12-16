@@ -146,3 +146,22 @@ export interface WindowsIntegrationStatus {
   contextMenuInstalled: boolean;
   exePath: string;
 }
+
+export interface ChecksumVerifyEntry {
+  fileName: string;
+  algorithm: string;
+  expectedDigest: string;
+  actualDigest: string | null;
+  status: "match" | "mismatch" | "missing";
+}
+
+export interface ChecksumVerifyReport {
+  manifestPath: string;
+  baseDir: string;
+  totalEntries: number;
+  passedCount: number;
+  failedCount: number;
+  missingCount: number;
+  durationMs: number;
+  results: ChecksumVerifyEntry[];
+}

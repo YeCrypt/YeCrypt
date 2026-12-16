@@ -10,6 +10,7 @@ import { HashesPage } from "./pages/HashesPage";
 import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ShredderPage } from "./pages/ShredderPage";
 import type { LockConfigPublic } from "./types/crypto";
 
 function AppShell() {
@@ -80,6 +81,7 @@ function AppShell() {
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="hashes" element={<HashesPage />} />
+          <Route path="shredder" element={<ShredderPage />} />
           <Route path="architecture" element={<ArchitecturePage />} />
           <Route
             path="settings"

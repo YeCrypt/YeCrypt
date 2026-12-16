@@ -8,7 +8,9 @@ use walkdir::WalkDir;
 
 use crate::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
 use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, GeneratedSecret};
-use crate::crypto::hasher::{compute_file_hashes, FileHashesReport};
+use crate::crypto::hasher::{
+    compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
+};
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
 use crate::crypto::shredder::shred_path;
 use crate::crypto::types::{
@@ -190,6 +192,20 @@ pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPai
 pub fn export_checksums(dest_path: String, content: String) -> Result<()> {
     fs::write(dest_path, content)?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn verify_checksums(
+    app: AppHandle,
+    manifest_path: String,
+) -> Result<ChecksumVerifyReport> {
+    tokio::task::spawn_blocking(move || {
+        verify_checksum_manifest(&manifest_path, |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
 
 #[tauri::command]

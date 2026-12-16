@@ -98,6 +98,32 @@ mod tests {
     }
 
     #[test]
+    fn verify_checksum_manifest_batch() {
+        let dir = temp_dir("verify_manifest");
+        let f1 = dir.join("one.bin");
+        let f2 = dir.join("two.bin");
+        fs::write(&f1, b"abc").unwrap();
+        fs::write(&f2, b"tampered").unwrap();
+
+        let manifest = dir.join("batch.sha256");
+        let content = concat!(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  one.bin\n",
+            "0000000000000000000000000000000000000000000000000000000000000000  two.bin\n",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  missing.bin\n"
+        );
+        fs::write(&manifest, content).unwrap();
+
+        let rep = super::hasher::verify_checksum_manifest(&manifest.display().to_string(), |_| {})
+            .unwrap();
+        assert_eq!(rep.total_entries, 3);
+        assert_eq!(rep.passed_count, 1);
+        assert_eq!(rep.failed_count, 1);
+        assert_eq!(rep.missing_count, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn roundtrip_file_passphrase_xchacha() {
         let dir = temp_dir("file_pw");
         let src = dir.join("secret.txt");

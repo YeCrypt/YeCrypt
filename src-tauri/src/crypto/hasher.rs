@@ -37,6 +37,29 @@ pub struct FileHashesReport {
     pub hashes: Vec<HashEntry>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecksumVerifyEntry {
+    pub file_name: String,
+    pub algorithm: String,
+    pub expected_digest: String,
+    pub actual_digest: Option<String>,
+    pub status: String, // "match" | "mismatch" | "missing"
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecksumVerifyReport {
+    pub manifest_path: String,
+    pub base_dir: String,
+    pub total_entries: usize,
+    pub passed_count: usize,
+    pub failed_count: usize,
+    pub missing_count: usize,
+    pub duration_ms: u64,
+    pub results: Vec<ChecksumVerifyEntry>,
+}
+
 /// Computes all 20 cryptographic and non-cryptographic hashes of a file in a single streaming pass.
 pub fn compute_file_hashes<F>(file_path: &str, mut progress_cb: F) -> Result<FileHashesReport>
 where
@@ -255,5 +278,228 @@ where
         file_size,
         duration_ms: started.elapsed().as_millis() as u64,
         hashes,
+    })
+}
+
+fn infer_algo_from_ext(ext: &str) -> Option<&'static str> {
+    match ext {
+        "sha256" => Some("SHA-256"),
+        "sha512" => Some("SHA-512"),
+        "sha384" => Some("SHA-384"),
+        "sha224" => Some("SHA-224"),
+        "sha1" => Some("SHA-1"),
+        "md5" => Some("MD5"),
+        "blake3" | "b3" => Some("BLAKE3"),
+        "sfv" => Some("CRC32"),
+        _ => None,
+    }
+}
+
+/// Parses a checksum manifest (.sha256, .sha512, .md5, .sha1, .blake3, .sfv, .txt, .json)
+/// and verifies all referenced files relative to the manifest's directory.
+pub fn verify_checksum_manifest<F>(
+    manifest_path: &str,
+    mut progress_cb: F,
+) -> Result<ChecksumVerifyReport>
+where
+    F: FnMut(CryptoProgress),
+{
+    let started = Instant::now();
+    let mpath = Path::new(manifest_path);
+    if !mpath.is_file() {
+        return Err(YeCryptError::InvalidPath(manifest_path.to_string()));
+    }
+
+    let base_dir = mpath
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let ext = mpath
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let raw = fs::read_to_string(mpath)?;
+
+    // (file_name, expected_digest_lowercase, optional_explicit_algorithm)
+    let mut targets: Vec<(String, String, Option<String>)> = Vec::new();
+
+    if ext == "json" {
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| YeCryptError::Serialization(format!("Invalid JSON manifest: {e}")))?;
+        let fname = val["fileName"]
+            .as_str()
+            .ok_or_else(|| YeCryptError::InvalidFormat("Missing fileName in JSON manifest".into()))?;
+        if let Some(arr) = val["hashes"].as_array() {
+            for item in arr {
+                if let (Some(algo), Some(digest)) =
+                    (item["algorithm"].as_str(), item["digest"].as_str())
+                {
+                    targets.push((
+                        fname.to_string(),
+                        digest.trim().to_ascii_lowercase(),
+                        Some(algo.to_string()),
+                    ));
+                }
+            }
+        }
+    } else if ext == "sfv" {
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some((fname, crc)) = trimmed.rsplit_once(char::is_whitespace) {
+                let crc_clean = crc.trim().to_ascii_lowercase();
+                if crc_clean.len() == 8 && crc_clean.chars().all(|c| c.is_ascii_hexdigit()) {
+                    targets.push((
+                        fname.trim().to_string(),
+                        crc_clean,
+                        Some("CRC32".to_string()),
+                    ));
+                }
+            }
+        }
+    } else {
+        let default_algo = infer_algo_from_ext(&ext).map(|s| s.to_string());
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+
+            // Optional trailing "# ALGO" comment (YeCrypt manifest format)
+            let (body, explicit_algo) = if let Some((left, comment)) = trimmed.split_once('#') {
+                (left.trim(), Some(comment.trim().to_string()))
+            } else {
+                (trimmed, default_algo.clone())
+            };
+
+            let mut parts = body.splitn(2, char::is_whitespace);
+            if let (Some(digest), Some(rest)) = (parts.next(), parts.next()) {
+                let digest_clean = digest.trim().to_ascii_lowercase();
+                let fname_clean = rest.trim().trim_start_matches('*').to_string();
+                if !digest_clean.is_empty()
+                    && !fname_clean.is_empty()
+                    && digest_clean.chars().all(|c| c.is_ascii_hexdigit())
+                {
+                    targets.push((fname_clean, digest_clean, explicit_algo));
+                }
+            }
+        }
+    }
+
+    if targets.is_empty() {
+        return Err(YeCryptError::InvalidFormat(
+            "No valid checksum entries found in manifest".into(),
+        ));
+    }
+
+    // Cache computed hashes per unique file path
+    let mut cache: std::collections::HashMap<String, Option<FileHashesReport>> =
+        std::collections::HashMap::new();
+    let total = targets.len();
+    let mut results = Vec::with_capacity(total);
+    let mut passed_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut missing_count = 0usize;
+
+    for (idx, (fname, expected, explicit_algo)) in targets.into_iter().enumerate() {
+        let file_path = base_dir.join(&fname);
+        let key = file_path.display().to_string();
+
+        if !cache.contains_key(&key) {
+            let computed = if file_path.is_file() {
+                Some(compute_file_hashes(&key, |_| {})?)
+            } else {
+                None
+            };
+            cache.insert(key.clone(), computed);
+        }
+
+        let pct = (((idx + 1) * 100) / total).min(100) as u8;
+        progress_cb(CryptoProgress {
+            stage: format!("Verifying {fname}"),
+            percent: pct,
+            processed_bytes: (idx + 1) as u64,
+            total_bytes: total as u64,
+        });
+
+        match cache.get(&key).and_then(|o| o.as_ref()) {
+            None => {
+                missing_count += 1;
+                results.push(ChecksumVerifyEntry {
+                    file_name: fname,
+                    algorithm: explicit_algo.unwrap_or_else(|| "Unknown".into()),
+                    expected_digest: expected,
+                    actual_digest: None,
+                    status: "missing".into(),
+                });
+            }
+            Some(report) => {
+                let matched_entry = if let Some(ref algo) = explicit_algo {
+                    report
+                        .hashes
+                        .iter()
+                        .find(|h| h.algorithm.eq_ignore_ascii_case(algo))
+                } else {
+                    report
+                        .hashes
+                        .iter()
+                        .find(|h| h.digest.eq_ignore_ascii_case(&expected))
+                        .or_else(|| {
+                            report
+                                .hashes
+                                .iter()
+                                .find(|h| h.digest.len() == expected.len())
+                        })
+                };
+
+                match matched_entry {
+                    Some(entry) if entry.digest.eq_ignore_ascii_case(&expected) => {
+                        passed_count += 1;
+                        results.push(ChecksumVerifyEntry {
+                            file_name: fname,
+                            algorithm: entry.algorithm.clone(),
+                            expected_digest: expected,
+                            actual_digest: Some(entry.digest.clone()),
+                            status: "match".into(),
+                        });
+                    }
+                    Some(entry) => {
+                        failed_count += 1;
+                        results.push(ChecksumVerifyEntry {
+                            file_name: fname,
+                            algorithm: entry.algorithm.clone(),
+                            expected_digest: expected,
+                            actual_digest: Some(entry.digest.clone()),
+                            status: "mismatch".into(),
+                        });
+                    }
+                    None => {
+                        failed_count += 1;
+                        results.push(ChecksumVerifyEntry {
+                            file_name: fname,
+                            algorithm: explicit_algo.unwrap_or_else(|| "Unknown".into()),
+                            expected_digest: expected,
+                            actual_digest: None,
+                            status: "mismatch".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(ChecksumVerifyReport {
+        manifest_path: manifest_path.to_string(),
+        base_dir: base_dir.display().to_string(),
+        total_entries: total,
+        passed_count,
+        failed_count,
+        missing_count,
+        duration_ms: started.elapsed().as_millis() as u64,
+        results,
     })
 }

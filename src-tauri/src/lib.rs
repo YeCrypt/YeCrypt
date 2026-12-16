@@ -74,6 +74,7 @@ pub fn run() {
             commands::inspect_target,
             commands::hash_file,
             commands::export_checksums,
+            commands::verify_checksums,
             commands::shred_target,
             commands::generate_secret,
             commands::take_launch_action,

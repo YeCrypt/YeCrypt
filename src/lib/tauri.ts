@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  ChecksumVerifyReport,
   CryptoProgress,
   DecryptRequest,
   DecryptResult,
@@ -25,6 +26,8 @@ export const api = {
   hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>
     invoke<void>("export_checksums", { destPath, content }),
+  verifyChecksums: (manifestPath: string) =>
+    invoke<ChecksumVerifyReport>("verify_checksums", { manifestPath }),
   shredTarget: (path: string, passes: number) =>
     invoke<number>("shred_target", { path, passes }),
   generateSecret: (req: GenerateSecretRequest) =>
