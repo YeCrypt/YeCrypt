@@ -6,6 +6,7 @@ pub mod pqc;
 pub mod shamir;
 pub mod shredder;
 pub mod signatures;
+pub mod splitter;
 pub mod types;
 
 #[cfg(test)]
@@ -388,5 +389,59 @@ mod tests {
             shares[2].clone(),
         ])
         .is_err());
+    }
+
+    #[test]
+    fn split_and_auto_merge_decrypt_yec() {
+        let dir = temp_dir("split_merge");
+        let src = dir.join("big.txt");
+        let bin = dir.join("big.yec");
+        let out = dir.join("out");
+        let payload = vec![0x5Au8; 1_500_000];
+        fs::write(&src, &payload).unwrap();
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: src.display().to_string(),
+                output_path: bin.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: false,
+                passphrase: Some("split-secret".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 3,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let split_res = super::splitter::split_binary_file(&bin.display().to_string(), 1, |_| {}).unwrap();
+        assert_eq!(split_res.part_count, 2);
+        let _ = fs::remove_file(&bin);
+
+        // Inspecting part001 works seamlessly
+        let rep = inspect_binary(&split_res.part_paths[0]).unwrap();
+        assert_eq!(rep.magic, "YECR");
+
+        // Decrypting from part001 auto-merges all parts
+        let dec = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: split_res.part_paths[0].clone(),
+                output_dir: out.display().to_string(),
+                passphrase: Some("split-secret".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(fs::read(&dec.restored_path).unwrap(), payload);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

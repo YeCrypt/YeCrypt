@@ -127,7 +127,7 @@ struct ParsedShare {
 }
 
 fn parse_share(raw: &str) -> Result<ParsedShare> {
-    let parts: Vec<&str> = raw.trim().split('-').collect();
+    let parts: Vec<&str> = raw.trim().splitn(5, '-').collect();
     if parts.len() != 5 || parts[0] != SHARE_PREFIX {
         return Err(YeCryptError::InvalidFormat(
             "Invalid Shamir share format (expected YESSS1-K-N-I-...)".into(),

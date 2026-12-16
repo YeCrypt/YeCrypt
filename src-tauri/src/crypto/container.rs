@@ -26,6 +26,7 @@ use crate::crypto::pqc::{
     compute_fingerprint, hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord,
 };
 use crate::crypto::shredder::shred_path;
+use crate::crypto::splitter::{discover_parts, merge_part_files, strip_part_suffix};
 use crate::crypto::types::{
     BinaryHeader, CipherSuite, CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest,
     EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcRecipientSlot,
@@ -717,12 +718,23 @@ where
     F: FnMut(CryptoProgress),
 {
     let started = Instant::now();
-    let input_path = Path::new(&req.input_path);
+    let orig_input = Path::new(&req.input_path);
     let output_dir = Path::new(&req.output_dir);
 
-    if !input_path.is_file() {
-        return Err(YeCryptError::InvalidPath(input_path.display().to_string()));
+    if !orig_input.is_file() {
+        return Err(YeCryptError::InvalidPath(orig_input.display().to_string()));
     }
+
+    // Auto-merge `.part001..` shards if a split part was provided
+    let (_merged_guard, input_path_buf) = if strip_part_suffix(orig_input).is_some() {
+        let temp_merged = make_temp_path("merged_yec");
+        let guard = TempFileGuard(temp_merged.clone());
+        merge_part_files(orig_input, &temp_merged, |p| progress_cb(p))?;
+        (Some(guard), temp_merged)
+    } else {
+        (None, orig_input.to_path_buf())
+    };
+    let input_path = input_path_buf.as_path();
 
     let total_file_size = fs::metadata(input_path)?.len();
     let mut reader = BufReader::new(File::open(input_path)?);
@@ -972,13 +984,23 @@ where
 }
 
 pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
-    let path = Path::new(file_path);
-    if !path.is_file() {
+    let orig_path = Path::new(file_path);
+    if !orig_path.is_file() {
         return Err(YeCryptError::InvalidPath(file_path.to_string()));
     }
 
-    let file_size = fs::metadata(path)?.len();
-    let mut reader = BufReader::new(File::open(path)?);
+    let (read_path, file_size) = if strip_part_suffix(orig_path).is_some() {
+        let (_base, parts) = discover_parts(orig_path)?;
+        let total: u64 = parts
+            .iter()
+            .map(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+            .sum();
+        (parts[0].clone(), total)
+    } else {
+        (orig_path.to_path_buf(), fs::metadata(orig_path)?.len())
+    };
+
+    let mut reader = BufReader::new(File::open(&read_path)?);
     let (header, header_bytes) = parse_header(&mut reader)?;
     let header_hash = sha3_256_bytes(&header_bytes);
 
