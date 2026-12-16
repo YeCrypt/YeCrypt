@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
@@ -32,6 +33,7 @@ interface DecryptOutcome {
 }
 
 export function DecryptPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [queue, setQueue] = useState<QueuedBinary[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, DecryptOutcome>>({});
   const [outputDir, setOutputDir] = useState("");
@@ -57,6 +59,14 @@ export function DecryptPage() {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    const initialFile = searchParams.get("file");
+    if (initialFile) {
+      void addBinaryPaths([initialFile]);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const addBinaryPaths = async (paths: string[]) => {
     setError(null);

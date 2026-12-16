@@ -31,6 +31,14 @@
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["yec"],
+        "name": "YeCrypt Encrypted Binary",
+        "description": "YeCrypt Post-Quantum Encrypted Container",
+        "mimeType": "application/x-yecrypt"
+      }
     ]
   }
 }

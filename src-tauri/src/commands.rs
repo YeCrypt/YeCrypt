@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -14,7 +15,26 @@ use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
 use crate::error::{Result, YeCryptError};
+use crate::lock::{LockConfigPublic, MasterLockState};
 use crate::vault::KeyVault;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchAction {
+    pub action: String, // "encrypt" | "decrypt"
+    pub path: String,
+}
+
+pub struct PendingLaunch(pub Mutex<Option<LaunchAction>>);
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsIntegrationStatus {
+    pub supported: bool,
+    pub yec_associated: bool,
+    pub context_menu_installed: bool,
+    pub exe_path: String,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,6 +190,156 @@ pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPai
 pub fn export_checksums(dest_path: String, content: String) -> Result<()> {
     fs::write(dest_path, content)?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn take_launch_action(pending: State<'_, PendingLaunch>) -> Option<LaunchAction> {
+    pending.0.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
+pub fn get_lock_status(lock: State<'_, MasterLockState>) -> Result<LockConfigPublic> {
+    lock.status()
+}
+
+#[tauri::command]
+pub fn set_master_lock(
+    lock: State<'_, MasterLockState>,
+    passphrase: String,
+    timeout_minutes: u32,
+) -> Result<LockConfigPublic> {
+    lock.set_lock(&passphrase, timeout_minutes)
+}
+
+#[tauri::command]
+pub fn update_lock_timeout(
+    lock: State<'_, MasterLockState>,
+    timeout_minutes: u32,
+) -> Result<LockConfigPublic> {
+    lock.update_timeout(timeout_minutes)
+}
+
+#[tauri::command]
+pub fn disable_master_lock(
+    lock: State<'_, MasterLockState>,
+    passphrase: String,
+) -> Result<LockConfigPublic> {
+    lock.disable(&passphrase)
+}
+
+#[tauri::command]
+pub fn verify_master_lock(lock: State<'_, MasterLockState>, passphrase: String) -> Result<bool> {
+    lock.verify(&passphrase)
+}
+
+#[cfg(target_os = "windows")]
+fn reg_query_exists(key: &str) -> bool {
+    std::process::Command::new("reg")
+        .args(["query", key])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "windows")]
+fn reg_add(key: &str, value_name: Option<&str>, data: &str) -> Result<()> {
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["add", key]);
+    match value_name {
+        Some(n) => cmd.args(["/v", n]),
+        None => cmd.args(["/ve"]),
+    };
+    cmd.args(["/t", "REG_SZ", "/d", data, "/f"]);
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Err(YeCryptError::InvalidPath(format!(
+            "Failed to write registry key {key}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn reg_delete(key: &str) {
+    let _ = std::process::Command::new("reg")
+        .args(["delete", key, "/f"])
+        .output();
+}
+
+#[tauri::command]
+pub fn get_windows_integration_status() -> Result<WindowsIntegrationStatus> {
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+
+    #[cfg(target_os = "windows")]
+    {
+        let yec_associated = reg_query_exists(r"HKCU\Software\Classes\YeCrypt.EncryptedFile\shell\open\command");
+        let context_menu_installed =
+            reg_query_exists(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt")
+                && reg_query_exists(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
+        return Ok(WindowsIntegrationStatus {
+            supported: true,
+            yec_associated,
+            context_menu_installed,
+            exe_path: exe,
+        });
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    Ok(WindowsIntegrationStatus {
+        supported: false,
+        yec_associated: false,
+        context_menu_installed: false,
+        exe_path: exe,
+    })
+}
+
+#[tauri::command]
+pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe()?.display().to_string();
+        if enable {
+            // 1. .yec file association -> opens Decrypt tab with file loaded
+            reg_add(r"HKCU\Software\Classes\.yec", None, "YeCrypt.EncryptedFile")?;
+            reg_add(
+                r"HKCU\Software\Classes\YeCrypt.EncryptedFile",
+                None,
+                "YeCrypt Post-Quantum Encrypted Binary",
+            )?;
+            reg_add(
+                r"HKCU\Software\Classes\YeCrypt.EncryptedFile\DefaultIcon",
+                None,
+                &format!("\"{exe}\",0"),
+            )?;
+            reg_add(
+                r"HKCU\Software\Classes\YeCrypt.EncryptedFile\shell\open\command",
+                None,
+                &format!("\"{exe}\" \"%1\""),
+            )?;
+
+            // 2. Explorer context menu ("Encrypt with YeCrypt") for files and folders
+            for root in [
+                r"HKCU\Software\Classes\*\shell\YeCryptEncrypt",
+                r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt",
+            ] {
+                reg_add(root, None, "Encrypt with YeCrypt")?;
+                reg_add(root, Some("Icon"), &format!("\"{exe}\",0"))?;
+                reg_add(
+                    &format!(r"{root}\command"),
+                    None,
+                    &format!("\"{exe}\" --encrypt \"%1\""),
+                )?;
+            }
+        } else {
+            reg_delete(r"HKCU\Software\Classes\.yec");
+            reg_delete(r"HKCU\Software\Classes\YeCrypt.EncryptedFile");
+            reg_delete(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt");
+            reg_delete(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
+        }
+    }
+    get_windows_integration_status()
 }
 
 #[tauri::command]

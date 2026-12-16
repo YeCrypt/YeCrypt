@@ -5,6 +5,7 @@ import {
   Hash,
   KeyRound,
   Lock,
+  Settings,
   Unlock,
 } from "lucide-react";
 import yecryptLogo from "../assets/yecrypt-logo.png";
@@ -16,9 +17,15 @@ const navItems = [
   { to: "/inspect", label: "Binary Inspector", icon: Binary },
   { to: "/hashes", label: "File Hashes", icon: Hash },
   { to: "/architecture", label: "Architecture", icon: Atom },
+  { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Layout() {
+interface LayoutProps {
+  lockEnabled: boolean;
+  onLockNow: () => void;
+}
+
+export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
@@ -54,14 +61,26 @@ export function Layout() {
           })}
         </nav>
 
-        <div className="m-3 rounded-xl border border-zinc-800/80 bg-black/80 p-3.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
-            <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-            <span>NIST FIPS 203 Ready</span>
+        <div className="m-3 space-y-2.5">
+          {lockEnabled && (
+            <button
+              type="button"
+              onClick={onLockNow}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs font-semibold text-cyan-300 transition hover:border-cyan-500/40"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock Vault Now
+            </button>
+          )}
+          <div className="rounded-xl border border-zinc-800/80 bg-black/80 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+              <span>NIST FIPS 203 Ready</span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+              ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305
+            </p>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-            ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305
-          </p>
         </div>
       </aside>
 

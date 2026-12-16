@@ -11,7 +11,10 @@ import type {
   GeneratedSecret,
   InspectReport,
   KeyPairSummary,
+  LaunchAction,
+  LockConfigPublic,
   PathInfo,
+  WindowsIntegrationStatus,
 } from "../types/crypto";
 
 export const api = {
@@ -26,6 +29,20 @@ export const api = {
     invoke<number>("shred_target", { path, passes }),
   generateSecret: (req: GenerateSecretRequest) =>
     invoke<GeneratedSecret>("generate_secret", { req }),
+  takeLaunchAction: () => invoke<LaunchAction | null>("take_launch_action"),
+  getLockStatus: () => invoke<LockConfigPublic>("get_lock_status"),
+  setMasterLock: (passphrase: string, timeoutMinutes: number) =>
+    invoke<LockConfigPublic>("set_master_lock", { passphrase, timeoutMinutes }),
+  updateLockTimeout: (timeoutMinutes: number) =>
+    invoke<LockConfigPublic>("update_lock_timeout", { timeoutMinutes }),
+  disableMasterLock: (passphrase: string) =>
+    invoke<LockConfigPublic>("disable_master_lock", { passphrase }),
+  verifyMasterLock: (passphrase: string) =>
+    invoke<boolean>("verify_master_lock", { passphrase }),
+  getWindowsIntegrationStatus: () =>
+    invoke<WindowsIntegrationStatus>("get_windows_integration_status"),
+  setWindowsIntegration: (enable: boolean) =>
+    invoke<WindowsIntegrationStatus>("set_windows_integration", { enable }),
   listKeys: () => invoke<KeyPairSummary[]>("list_keys"),
   generateKey: (label: string, passphrase: string | null) =>
     invoke<KeyPairSummary>("generate_key", { label, passphrase }),

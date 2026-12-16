@@ -129,3 +129,20 @@ export interface GeneratedSecret {
   entropyBits: number;
   strength: string;
 }
+
+export interface LaunchAction {
+  action: "encrypt" | "decrypt";
+  path: string;
+}
+
+export interface LockConfigPublic {
+  enabled: boolean;
+  timeoutMinutes: number;
+}
+
+export interface WindowsIntegrationStatus {
+  supported: boolean;
+  yecAssociated: boolean;
+  contextMenuInstalled: boolean;
+  exePath: string;
+}

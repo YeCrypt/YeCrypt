@@ -1,10 +1,52 @@
 pub mod commands;
 pub mod crypto;
 pub mod error;
+pub mod lock;
 pub mod vault;
 
+use std::path::Path;
+use std::sync::Mutex;
+
+use commands::{LaunchAction, PendingLaunch};
+use lock::MasterLockState;
 use tauri::Manager;
 use vault::KeyVault;
+
+fn parse_launch_action() -> Option<LaunchAction> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return None;
+    }
+
+    if args.len() >= 2 && args[0] == "--encrypt" {
+        let target = &args[1];
+        if Path::new(target).exists() {
+            return Some(LaunchAction {
+                action: "encrypt".into(),
+                path: target.clone(),
+            });
+        }
+    }
+
+    for arg in &args {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let p = Path::new(arg);
+        if p.exists() {
+            let is_yec = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("yec"))
+                .unwrap_or(false);
+            return Some(LaunchAction {
+                action: if is_yec { "decrypt" } else { "encrypt" }.into(),
+                path: arg.clone(),
+            });
+        }
+    }
+    None
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -15,9 +57,14 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let vault = KeyVault::load(app_data_dir)
+            let vault = KeyVault::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let master_lock = MasterLockState::load(app_data_dir)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+
             app.manage(vault);
+            app.manage(master_lock);
+            app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -29,6 +76,14 @@ pub fn run() {
             commands::export_checksums,
             commands::shred_target,
             commands::generate_secret,
+            commands::take_launch_action,
+            commands::get_lock_status,
+            commands::set_master_lock,
+            commands::update_lock_timeout,
+            commands::disable_master_lock,
+            commands::verify_master_lock,
+            commands::get_windows_integration_status,
+            commands::set_windows_integration,
             commands::list_keys,
             commands::generate_key,
             commands::delete_key,

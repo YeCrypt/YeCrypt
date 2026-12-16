@@ -1,0 +1,306 @@
+import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Lock,
+  Monitor,
+  ShieldAlert,
+  ShieldCheck,
+  Unlock,
+} from "lucide-react";
+import { api } from "../lib/tauri";
+import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
+
+interface SettingsPageProps {
+  onLockChanged?: (cfg: LockConfigPublic) => void;
+  onLockNow?: () => void;
+}
+
+export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
+  const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
+    enabled: false,
+    timeoutMinutes: 5,
+  });
+  const [masterPass, setMasterPass] = useState("");
+  const [disablePass, setDisablePass] = useState("");
+  const [timeoutMin, setTimeoutMin] = useState(5);
+
+  const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getLockStatus().then((cfg) => {
+      setLockCfg(cfg);
+      setTimeoutMin(cfg.timeoutMinutes);
+    }).catch(() => {});
+    api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
+  }, []);
+
+  const handleEnableLock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const cfg = await api.setMasterLock(masterPass, timeoutMin);
+      setLockCfg(cfg);
+      setMasterPass("");
+      onLockChanged?.(cfg);
+      setMessage(`Master Lock enabled (auto-lock after ${cfg.timeoutMinutes} min).`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateTimeout = async (minutes: number) => {
+    setTimeoutMin(minutes);
+    if (!lockCfg.enabled) return;
+    try {
+      const cfg = await api.updateLockTimeout(minutes);
+      setLockCfg(cfg);
+      onLockChanged?.(cfg);
+      setMessage(`Auto-lock timeout updated to ${minutes} min.`);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const handleDisableLock = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const cfg = await api.disableMasterLock(disablePass);
+      setLockCfg(cfg);
+      setDisablePass("");
+      onLockChanged?.(cfg);
+      setMessage("Master Lock disabled.");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWindowsIntegration = async (enable: boolean) => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const status = await api.setWindowsIntegration(enable);
+      setWinStatus(status);
+      setMessage(
+        enable
+          ? "Windows .yec file association & Explorer context menu installed."
+          : "Windows integration removed."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h2 className="text-2xl font-bold tracking-tight text-white">
+          Security &amp; Desktop Settings
+        </h2>
+        <p className="mt-1 text-sm text-zinc-400">
+          Configure inactivity Master Lock and Windows Explorer integration (.yec association &amp; right-click menu).
+        </p>
+      </header>
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {message && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
+          <span>{message}</span>
+        </div>
+      )}
+
+      {/* Master Lock Section */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Master Lock &amp; Inactivity Auto-Lock
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Locks the YeCrypt interface after inactivity using an Argon2id-hashed Master Passphrase.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              lockCfg.enabled
+                ? "bg-emerald-500/15 text-emerald-300"
+                : "bg-zinc-900 text-zinc-400"
+            }`}
+          >
+            {lockCfg.enabled ? `Enabled (${lockCfg.timeoutMinutes}m)` : "Disabled"}
+          </span>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Inactivity Timeout
+            </label>
+            <select
+              value={timeoutMin}
+              onChange={(e) => void handleUpdateTimeout(Number(e.target.value))}
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
+            >
+              <option value={1}>1 minute</option>
+              <option value={5}>5 minutes</option>
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>60 minutes</option>
+            </select>
+          </div>
+
+          {!lockCfg.enabled ? (
+            <form onSubmit={handleEnableLock} className="space-y-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                  New Master Passphrase (min. 4 chars)
+                </label>
+                <input
+                  type="password"
+                  value={masterPass}
+                  onChange={(e) => setMasterPass(e.target.value)}
+                  placeholder="Enter Master Lock passphrase..."
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={busy || masterPass.length < 4}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Enable Master Lock
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                  Enter Master Passphrase to Disable
+                </label>
+                <input
+                  type="password"
+                  value={disablePass}
+                  onChange={(e) => setDisablePass(e.target.value)}
+                  placeholder="Current Master Passphrase..."
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {onLockNow && (
+                  <button
+                    type="button"
+                    onClick={onLockNow}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:border-cyan-500/40"
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    Lock Now
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy || !disablePass}
+                  onClick={handleDisableLock}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
+                >
+                  <Unlock className="h-3.5 w-3.5" />
+                  Disable Lock
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Windows Explorer Integration */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
+            <Monitor className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Windows Explorer Integration
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Registers per-user (no admin required) `.yec` double-click association and &ldquo;Encrypt with YeCrypt&rdquo; right-click menu.
+            </p>
+          </div>
+        </div>
+
+        {winStatus && (
+          <div className="grid gap-3 rounded-xl border border-zinc-800/80 bg-black/70 p-4 text-xs sm:grid-cols-2">
+            <div>
+              <p className="text-zinc-500">.yec File Association</p>
+              <p
+                className={`mt-1 font-semibold ${
+                  winStatus.yecAssociated ? "text-emerald-400" : "text-zinc-400"
+                }`}
+              >
+                {winStatus.yecAssociated ? "Installed (opens Decrypt)" : "Not installed"}
+              </p>
+            </div>
+            <div>
+              <p className="text-zinc-500">Explorer Context Menu</p>
+              <p
+                className={`mt-1 font-semibold ${
+                  winStatus.contextMenuInstalled ? "text-emerald-400" : "text-zinc-400"
+                }`}
+              >
+                {winStatus.contextMenuInstalled
+                  ? "Installed (Files & Folders)"
+                  : "Not installed"}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
+          <button
+            type="button"
+            disabled={busy || !winStatus?.supported}
+            onClick={() => void handleWindowsIntegration(false)}
+            className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-40"
+          >
+            Remove Integration
+          </button>
+          <button
+            type="button"
+            disabled={busy || !winStatus?.supported}
+            onClick={() => void handleWindowsIntegration(true)}
+            className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            Install Windows Integration
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

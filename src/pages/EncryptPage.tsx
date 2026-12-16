@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
@@ -40,6 +41,7 @@ interface ItemOutcome {
 }
 
 export function EncryptPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [targets, setTargets] = useState<PathInfo[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, ItemOutcome>>({});
   const [customSingleOutput, setCustomSingleOutput] = useState("");
@@ -84,6 +86,14 @@ export function EncryptPage() {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    const initialTarget = searchParams.get("target");
+    if (initialTarget) {
+      void addTargetPaths([initialTarget]);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const addTargetPaths = async (paths: string[]) => {
     setError(null);
