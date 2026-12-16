@@ -38,11 +38,11 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
       <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
-        <div className="flex items-center justify-center border-b border-zinc-800/70 px-4 py-4">
+        <div className="flex items-center justify-center border-b border-zinc-800/70 px-4 py-3.5">
           <img
             src={yecryptLogo}
             alt="YeCrypt — Post-Quantum Vault"
-            className="h-auto w-full max-w-[164px] select-none object-contain"
+            className="h-auto w-full max-w-[128px] select-none object-contain"
           />
         </div>
 
