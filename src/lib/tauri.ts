@@ -7,6 +7,8 @@ import type {
   EncryptRequest,
   EncryptResult,
   FileHashesReport,
+  GenerateSecretRequest,
+  GeneratedSecret,
   InspectReport,
   KeyPairSummary,
   PathInfo,
@@ -20,6 +22,10 @@ export const api = {
   hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>
     invoke<void>("export_checksums", { destPath, content }),
+  shredTarget: (path: string, passes: number) =>
+    invoke<number>("shred_target", { path, passes }),
+  generateSecret: (req: GenerateSecretRequest) =>
+    invoke<GeneratedSecret>("generate_secret", { req }),
   listKeys: () => invoke<KeyPairSummary[]>("list_keys"),
   generateKey: (label: string, passphrase: string | null) =>
     invoke<KeyPairSummary>("generate_key", { label, passphrase }),

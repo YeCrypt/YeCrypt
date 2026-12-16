@@ -134,6 +134,14 @@ pub struct EncryptRequest {
     pub compress: bool,
     pub passphrase: Option<String>,
     pub recipient_public_key_b64: Option<String>,
+    #[serde(default)]
+    pub shred_original: bool,
+    #[serde(default = "default_shred_passes")]
+    pub shred_passes: u8,
+}
+
+fn default_shred_passes() -> u8 {
+    3
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +164,7 @@ pub struct EncryptResult {
     pub item_count: u64,
     pub duration_ms: u64,
     pub header_hash_hex: String,
+    pub shredded: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

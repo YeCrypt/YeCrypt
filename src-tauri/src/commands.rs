@@ -6,8 +6,10 @@ use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
 use crate::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
+use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, GeneratedSecret};
 use crate::crypto::hasher::{compute_file_hashes, FileHashesReport};
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
+use crate::crypto::shredder::shred_path;
 use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
@@ -168,4 +170,16 @@ pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPai
 pub fn export_checksums(dest_path: String, content: String) -> Result<()> {
     fs::write(dest_path, content)?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn shred_target(path: String, passes: u8) -> Result<u64> {
+    tokio::task::spawn_blocking(move || shred_path(Path::new(&path), passes))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn generate_secret(req: GenerateSecretRequest) -> Result<GeneratedSecret> {
+    generate_secret_impl(&req)
 }

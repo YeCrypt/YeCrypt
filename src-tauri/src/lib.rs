@@ -27,6 +27,8 @@ pub fn run() {
             commands::inspect_target,
             commands::hash_file,
             commands::export_checksums,
+            commands::shred_target,
+            commands::generate_secret,
             commands::list_keys,
             commands::generate_key,
             commands::delete_key,

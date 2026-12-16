@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Check,
   Copy,
+  Dices,
   Download,
   KeyRound,
   Lock,
@@ -13,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
+import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import type { KeyPairSummary } from "../types/crypto";
 
 export function KeyVaultPage() {
@@ -24,6 +27,7 @@ export function KeyVaultPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [genOpen, setGenOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -161,9 +165,19 @@ export function KeyVaultPage() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Private Key Passphrase (Optional, Argon2id)
-            </label>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-400">
+                Private Key Passphrase (Optional, Argon2id)
+              </label>
+              <button
+                type="button"
+                onClick={() => setGenOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+              >
+                <Dices className="h-3.5 w-3.5" />
+                Generate
+              </button>
+            </div>
             <input
               type="password"
               value={passphrase}
@@ -171,6 +185,22 @@ export function KeyVaultPage() {
               placeholder="Leave empty or lock private key"
               className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
             />
+            {passphrase && (
+              <div className="mt-2 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-400">
+                    Strength: <strong className="text-cyan-300">{estimateEntropy(passphrase).label}</strong>
+                  </span>
+                  <span className="font-mono text-zinc-500">~{estimateEntropy(passphrase).bits} bits</span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-900">
+                  <div
+                    className={`h-full transition-all duration-200 ${estimateEntropy(passphrase).colorClass}`}
+                    style={{ width: `${estimateEntropy(passphrase).percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap justify-end gap-2.5 pt-1">
@@ -344,6 +374,12 @@ export function KeyVaultPage() {
           </div>
         </div>
       )}
+
+      <PasswordGeneratorModal
+        open={genOpen}
+        onClose={() => setGenOpen(false)}
+        onUseSecret={(secret) => setPassphrase(secret)}
+      />
     </div>
   );
 }

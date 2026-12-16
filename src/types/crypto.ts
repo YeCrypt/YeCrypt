@@ -21,6 +21,8 @@ export interface EncryptRequest {
   compress: boolean;
   passphrase: string | null;
   recipientPublicKeyB64: string | null;
+  shredOriginal: boolean;
+  shredPasses: number;
 }
 
 export interface DecryptRequest {
@@ -39,6 +41,7 @@ export interface EncryptResult {
   itemCount: number;
   durationMs: number;
   headerHashHex: string;
+  shredded: boolean;
 }
 
 export interface DecryptResult {
@@ -100,4 +103,25 @@ export interface FileHashesReport {
   fileSize: number;
   durationMs: number;
   hashes: HashEntry[];
+}
+
+export type GeneratorMode = "diceware" | "password";
+
+export interface GenerateSecretRequest {
+  mode: GeneratorMode;
+  wordCount?: number;
+  separator?: string;
+  capitalize?: boolean;
+  appendNumber?: boolean;
+  length?: number;
+  uppercase?: boolean;
+  lowercase?: boolean;
+  digits?: boolean;
+  symbols?: boolean;
+}
+
+export interface GeneratedSecret {
+  secret: string;
+  entropyBits: number;
+  strength: string;
 }

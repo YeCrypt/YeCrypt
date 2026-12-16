@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
   Cpu,
+  Dices,
   Eye,
   EyeOff,
   FileArchive,
@@ -17,7 +18,9 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import type {
   CipherSuite,
   CryptoProgress,
@@ -43,10 +46,13 @@ export function EncryptPage() {
   const [keyMode, setKeyMode] = useState<KeyMode>("DualFactor");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
   const [compress, setCompress] = useState(true);
+  const [shredOriginal, setShredOriginal] = useState(false);
+  const [shredPasses, setShredPasses] = useState<number>(3);
 
   const [passphrase, setPassphrase] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [genOpen, setGenOpen] = useState(false);
 
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [selectedKeyId, setSelectedKeyId] = useState<string>("");
@@ -227,6 +233,8 @@ export function EncryptPage() {
           compress,
           passphrase: keyMode === "PqcHybrid" ? null : passphrase,
           recipientPublicKeyB64: pubKey,
+          shredOriginal,
+          shredPasses,
         });
         setOutcomes((prev) => ({
           ...prev,
@@ -246,6 +254,7 @@ export function EncryptPage() {
 
   const totalSize = targets.reduce((acc, t) => acc + t.size, 0);
   const doneCount = Object.values(outcomes).filter((o) => o.status === "done").length;
+  const entropy = estimateEntropy(passphrase);
 
   return (
     <div className="space-y-6">
@@ -315,6 +324,11 @@ export function EncryptPage() {
                       {outcome?.status === "done" && outcome.result && (
                         <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-400">
                           &rarr; {outcome.result.outputPath} ({formatBytes(outcome.result.outputSize)}, {outcome.result.durationMs} ms)
+                          {outcome.result.shredded && (
+                            <span className="ml-2 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                              SHREDDED
+                            </span>
+                          )}
                         </p>
                       )}
                       {outcome?.status === "error" && (
@@ -533,40 +547,69 @@ export function EncryptPage() {
 
         {/* Passphrase inputs */}
         {(keyMode === "Passphrase" || keyMode === "DualFactor") && (
-          <div className="grid gap-4 md:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Protection Passphrase (Argon2id)
-              </label>
-              <div className="relative">
+          <div className="space-y-3">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-300">
+                    Protection Passphrase (Argon2id)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setGenOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+                  >
+                    <Dices className="h-3.5 w-3.5" />
+                    Generate
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPass ? "text" : "password"}
+                    value={passphrase}
+                    onChange={(e) => setPassphrase(e.target.value)}
+                    placeholder="Recommended: 16+ characters"
+                    className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 pr-10 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-200"
+                  >
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  Confirm Passphrase
+                </label>
                 <input
                   type={showPass ? "text" : "password"}
-                  value={passphrase}
-                  onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Recommended: 16+ characters"
-                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 pr-10 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                  value={confirmPass}
+                  onChange={(e) => setConfirmPass(e.target.value)}
+                  placeholder="Re-enter passphrase"
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-200"
-                >
-                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
               </div>
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Confirm Passphrase
-              </label>
-              <input
-                type={showPass ? "text" : "password"}
-                value={confirmPass}
-                onChange={(e) => setConfirmPass(e.target.value)}
-                placeholder="Re-enter passphrase"
-                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-              />
-            </div>
+
+            {passphrase && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-400">
+                    Strength: <strong className="text-cyan-300">{entropy.label}</strong>
+                  </span>
+                  <span className="font-mono text-zinc-500">~{entropy.bits} bits</span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-900">
+                  <div
+                    className={`h-full transition-all duration-200 ${entropy.colorClass}`}
+                    style={{ width: `${entropy.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -612,6 +655,46 @@ export function EncryptPage() {
                 className="h-4 w-4 accent-indigo-500"
               />
             </label>
+          </div>
+        </div>
+
+        {/* Secure Wipe / Shredder */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            shredOriginal
+              ? "border-rose-500/50 bg-rose-500/5"
+              : "border-zinc-800/80 bg-black/60"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                checked={shredOriginal}
+                onChange={(e) => setShredOriginal(e.target.checked)}
+                className="h-4 w-4 accent-rose-500"
+              />
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Secure Wipe Originals After Encryption (Shredder)
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Irreversible: overwrites original files with random bytes, 0xFF, and zeros, scrubs filenames, and deletes them.
+                </p>
+              </div>
+            </label>
+
+            {shredOriginal && (
+              <select
+                value={shredPasses}
+                onChange={(e) => setShredPasses(Number(e.target.value))}
+                className="rounded-xl border border-rose-500/40 bg-black px-3 py-1.5 text-xs font-medium text-rose-200 focus:border-rose-400 focus:outline-none"
+              >
+                <option value={1}>1-Pass (Fast Random)</option>
+                <option value={3}>3-Pass (Random + 0xFF + Zeros)</option>
+                <option value={7}>7-Pass (Paranoid Multi-Pass)</option>
+              </select>
+            )}
           </div>
         </div>
       </section>
@@ -666,6 +749,15 @@ export function EncryptPage() {
             : "Encrypt & Generate Binary"}
         </button>
       </div>
+
+      <PasswordGeneratorModal
+        open={genOpen}
+        onClose={() => setGenOpen(false)}
+        onUseSecret={(secret) => {
+          setPassphrase(secret);
+          setConfirmPass(secret);
+        }}
+      />
     </div>
   );
 }

@@ -20,6 +20,7 @@ use walkdir::WalkDir;
 
 use crate::crypto::kdf::{combine_keys, derive_argon2id};
 use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord};
+use crate::crypto::shredder::shred_path;
 use crate::crypto::types::{
     BinaryHeader, CipherSuite, CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest,
     EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcHeaderParams,
@@ -567,7 +568,20 @@ where
     }
 
     out_writer.flush()?;
+    drop(out_writer);
     let output_size = fs::metadata(output_path)?.len();
+
+    let mut shredded = false;
+    if req.shred_original && output_size > 0 {
+        progress_cb(CryptoProgress {
+            stage: format!("Securely wiping original ({}-pass)", req.shred_passes.max(1)),
+            percent: 99,
+            processed_bytes: payload_file_size,
+            total_bytes: payload_file_size,
+        });
+        shred_path(input_path, req.shred_passes)?;
+        shredded = true;
+    }
 
     progress_cb(CryptoProgress {
         stage: "Done".into(),
@@ -584,6 +598,7 @@ where
         item_count: metadata.item_count,
         duration_ms: started.elapsed().as_millis() as u64,
         header_hash_hex: hex::encode(header_hash),
+        shredded,
     })
 }
 

@@ -1,7 +1,9 @@
 pub mod container;
+pub mod generator;
 pub mod hasher;
 pub mod kdf;
 pub mod pqc;
+pub mod shredder;
 pub mod types;
 
 #[cfg(test)]
@@ -17,6 +19,60 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn generate_diceware_and_password() {
+        let dw = super::generator::generate_secret_impl(&super::generator::GenerateSecretRequest {
+            mode: super::generator::GeneratorMode::Diceware,
+            word_count: Some(8),
+            separator: Some("-".into()),
+            capitalize: Some(true),
+            append_number: Some(true),
+            length: None,
+            uppercase: None,
+            lowercase: None,
+            digits: None,
+            symbols: None,
+        })
+        .unwrap();
+        assert_eq!(dw.secret.split('-').count(), 9);
+        assert!(dw.entropy_bits > 70.0);
+
+        let pw = super::generator::generate_secret_impl(&super::generator::GenerateSecretRequest {
+            mode: super::generator::GeneratorMode::Password,
+            word_count: None,
+            separator: None,
+            capitalize: None,
+            append_number: None,
+            length: Some(24),
+            uppercase: Some(true),
+            lowercase: Some(true),
+            digits: Some(true),
+            symbols: Some(true),
+        })
+        .unwrap();
+        assert_eq!(pw.secret.len(), 24);
+        assert!(pw.entropy_bits >= 128.0);
+    }
+
+    #[test]
+    fn shred_file_and_folder_removes_data() {
+        let dir = temp_dir("shred");
+        let file = dir.join("secret.txt");
+        fs::write(&file, b"sensitive payload").unwrap();
+        super::shredder::shred_path(&file, 3).unwrap();
+        assert!(!file.exists());
+
+        let sub = dir.join("folder");
+        fs::create_dir_all(sub.join("nested")).unwrap();
+        fs::write(sub.join("a.bin"), vec![1u8; 4096]).unwrap();
+        fs::write(sub.join("nested/b.bin"), vec![2u8; 4096]).unwrap();
+        let wiped = super::shredder::shred_path(&sub, 3).unwrap();
+        assert_eq!(wiped, 2);
+        assert!(!sub.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -59,6 +115,8 @@ mod tests {
             compress: true,
             passphrase: Some("CorrectHorseBatteryStaple!99".into()),
             recipient_public_key_b64: None,
+            shred_original: false,
+            shred_passes: 3,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::SingleFile);
@@ -108,6 +166,8 @@ mod tests {
             compress: true,
             passphrase: Some("file-secret".into()),
             recipient_public_key_b64: Some(keypair.public_key_b64.clone()),
+            shred_original: false,
+            shred_passes: 3,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::FolderArchive);
