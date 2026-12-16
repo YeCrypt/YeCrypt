@@ -15,7 +15,10 @@ import type {
   LaunchAction,
   LockConfigPublic,
   PathInfo,
+  SignResult,
+  SigningKeySummary,
   VerifyLockResult,
+  VerifySignatureReport,
   WindowsIntegrationStatus,
 } from "../types/crypto";
 
@@ -72,6 +75,28 @@ export const api = {
   exportKey: (keyId: string, destPath: string) =>
     invoke<void>("export_key", { keyId, destPath }),
   importKey: (srcPath: string) => invoke<KeyPairSummary>("import_key", { srcPath }),
+  listSigningKeys: () => invoke<SigningKeySummary[]>("list_signing_keys"),
+  generateSigningKey: (label: string, passphrase: string | null) =>
+    invoke<SigningKeySummary>("generate_signing_key", { label, passphrase }),
+  deleteSigningKey: (keyId: string) =>
+    invoke<void>("delete_signing_key", { keyId }),
+  signFile: (
+    filePath: string,
+    signaturePath: string,
+    keyId: string,
+    keyPassphrase: string | null
+  ) =>
+    invoke<SignResult>("sign_file", {
+      filePath,
+      signaturePath,
+      keyId,
+      keyPassphrase,
+    }),
+  verifySignature: (filePath: string, signaturePath: string) =>
+    invoke<VerifySignatureReport>("verify_signature", {
+      filePath,
+      signaturePath,
+    }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

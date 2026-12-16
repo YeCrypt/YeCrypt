@@ -13,6 +13,10 @@ use crate::crypto::hasher::{
 };
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
 use crate::crypto::shredder::shred_path;
+use crate::crypto::signatures::{
+    generate_signing_keypair, sign_file_hybrid, verify_file_hybrid, SignResult,
+    SigningKeySummary, SigningVault, VerifySignatureReport,
+};
 use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
@@ -186,6 +190,59 @@ pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPai
     let record: StoredKeyRecord = serde_json::from_str(&content)
         .map_err(|e| YeCryptError::InvalidKey(format!("Invalid key file: {e}")))?;
     vault.add(record)
+}
+
+#[tauri::command]
+pub fn list_signing_keys(vault: State<'_, SigningVault>) -> Result<Vec<SigningKeySummary>> {
+    vault.list()
+}
+
+#[tauri::command]
+pub async fn generate_signing_key(
+    vault: State<'_, SigningVault>,
+    label: String,
+    passphrase: Option<String>,
+) -> Result<SigningKeySummary> {
+    if label.trim().is_empty() {
+        return Err(YeCryptError::InvalidKey("Signing key label is required".into()));
+    }
+    let record = tokio::task::spawn_blocking(move || {
+        generate_signing_keypair(&label, passphrase.as_deref())
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    vault.add(record)
+}
+
+#[tauri::command]
+pub fn delete_signing_key(vault: State<'_, SigningVault>, key_id: String) -> Result<()> {
+    vault.delete(&key_id)
+}
+
+#[tauri::command]
+pub async fn sign_file(
+    vault: State<'_, SigningVault>,
+    file_path: String,
+    signature_path: String,
+    key_id: String,
+    key_passphrase: Option<String>,
+) -> Result<SignResult> {
+    let record = vault.get(&key_id)?;
+    tokio::task::spawn_blocking(move || {
+        sign_file_hybrid(&file_path, &signature_path, &record, key_passphrase.as_deref())
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn verify_signature(
+    file_path: String,
+    signature_path: String,
+) -> Result<VerifySignatureReport> {
+    tokio::task::spawn_blocking(move || verify_file_hybrid(&file_path, &signature_path))
+        .await
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
 }
 
 #[tauri::command]

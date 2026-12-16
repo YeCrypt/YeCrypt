@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use commands::{LaunchAction, PendingLaunch};
+use crypto::signatures::SigningVault;
 use lock::MasterLockState;
 use tauri::Manager;
 use vault::KeyVault;
@@ -59,10 +60,13 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let vault = KeyVault::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let signing_vault = SigningVault::load(app_data_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let master_lock = MasterLockState::load(app_data_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
             app.manage(vault);
+            app.manage(signing_vault);
             app.manage(master_lock);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
@@ -90,6 +94,11 @@ pub fn run() {
             commands::delete_key,
             commands::export_key,
             commands::import_key,
+            commands::list_signing_keys,
+            commands::generate_signing_key,
+            commands::delete_signing_key,
+            commands::sign_file,
+            commands::verify_signature,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

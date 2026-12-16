@@ -175,3 +175,33 @@ export interface ChecksumVerifyReport {
   durationMs: number;
   results: ChecksumVerifyEntry[];
 }
+
+export interface SigningKeySummary {
+  id: string;
+  label: string;
+  algorithm: string;
+  fingerprintHex: string;
+  publicKeyB64: string;
+  createdAt: string;
+  hasPassphrase: boolean;
+}
+
+export interface SignResult {
+  signaturePath: string;
+  fileName: string;
+  fileSize: number;
+  signerLabel: string;
+  signerFingerprintHex: string;
+}
+
+export interface VerifySignatureReport {
+  valid: boolean;
+  fileMatches: boolean;
+  mlDsaValid: boolean;
+  ed25519Valid: boolean;
+  fileName: string;
+  signerLabel: string;
+  signerFingerprintHex: string;
+  signedAt: string;
+  algorithm: string;
+}

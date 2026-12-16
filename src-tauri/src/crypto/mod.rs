@@ -4,6 +4,7 @@ pub mod hasher;
 pub mod kdf;
 pub mod pqc;
 pub mod shredder;
+pub mod signatures;
 pub mod types;
 
 #[cfg(test)]
@@ -319,6 +320,41 @@ mod tests {
             |_| {},
         )
         .is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn roundtrip_ml_dsa_87_and_ed25519_signature() {
+        let dir = temp_dir("ml_dsa_sig");
+        let file = dir.join("payload.yec");
+        let sig_file = dir.join("payload.yec.yesig");
+        fs::write(&file, b"post-quantum signed payload").unwrap();
+
+        let kp = super::signatures::generate_signing_keypair("Signer 1", Some("sig-pw")).unwrap();
+        super::signatures::sign_file_hybrid(
+            &file.display().to_string(),
+            &sig_file.display().to_string(),
+            &kp,
+            Some("sig-pw"),
+        )
+        .unwrap();
+
+        let ok_rep = super::signatures::verify_file_hybrid(
+            &file.display().to_string(),
+            &sig_file.display().to_string(),
+        )
+        .unwrap();
+        assert!(ok_rep.valid && ok_rep.ml_dsa_valid && ok_rep.ed25519_valid && ok_rep.file_matches);
+
+        // Tamper file -> verification must fail
+        fs::write(&file, b"tampered payload").unwrap();
+        let bad_rep = super::signatures::verify_file_hybrid(
+            &file.display().to_string(),
+            &sig_file.display().to_string(),
+        )
+        .unwrap();
+        assert!(!bad_rep.valid && !bad_rep.file_matches);
 
         let _ = fs::remove_dir_all(&dir);
     }
