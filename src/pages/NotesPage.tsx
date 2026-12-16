@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useVaultSession } from "../lib/session";
 import type { DecryptedNote, KeyPairSummary, NoteMetadata } from "../types/crypto";
 
 export function NotesPage() {
@@ -29,6 +30,7 @@ export function NotesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const loadAll = async () => {
     try {
@@ -62,8 +64,8 @@ export function NotesPage() {
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!selectedKeyId || !notePassphrase) {
-      setError("Select a PQC Keypair and enter your Note Passphrase.");
+    if (!selectedKeyId) {
+      setError("Select a PQC Keypair first.");
       return;
     }
     if (!title.trim() || !content.trim()) {
@@ -93,18 +95,22 @@ export function NotesPage() {
 
   const handleUnlockNote = async (noteMeta: NoteMetadata) => {
     setError(null);
-    if (!notePassphrase) {
-      setError("Enter the Note Passphrase to decrypt.");
-      return;
-    }
+    const noteKey = keys.find((k) => k.id === noteMeta.keyId);
+    const effectiveKeyPass = noteKey?.hasPassphrase
+      ? getKeyPassphrase(noteKey.id) ?? (keyPassphrase || null)
+      : null;
+
     setBusy(true);
     try {
       const dec = await api.decryptSecureNote(
         noteMeta.id,
         noteMeta.keyId,
-        selectedKey?.hasPassphrase ? keyPassphrase : null,
+        effectiveKeyPass,
         notePassphrase
       );
+      if (noteKey?.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(noteKey.id, effectiveKeyPass);
+      }
       setUnlockedNotes((prev) => ({ ...prev, [dec.id]: dec }));
     } catch (err) {
       setError(String(err));
@@ -152,7 +158,7 @@ export function NotesPage() {
           1. Vault Key &amp; Note Passphrase
         </h3>
 
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2">
           <select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
@@ -166,26 +172,21 @@ export function NotesPage() {
             ))}
           </select>
 
-          <input
-            type="password"
-            value={notePassphrase}
-            onChange={(e) => setNotePassphrase(e.target.value)}
-            placeholder="Note Passphrase (Argon2id)..."
-            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-          />
-
-          <input
-            type="password"
-            disabled={!selectedKey?.hasPassphrase}
-            value={keyPassphrase}
-            onChange={(e) => setKeyPassphrase(e.target.value)}
-            placeholder={
-              selectedKey?.hasPassphrase
-                ? "Private key unlock passphrase..."
-                : "Private key not passphrase-locked"
-            }
-            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white disabled:opacity-40 focus:border-cyan-500 focus:outline-none"
-          />
+          {selectedKey?.hasPassphrase && !isKeyUnlocked(selectedKey.id) ? (
+            <input
+              type="password"
+              value={keyPassphrase}
+              onChange={(e) => setKeyPassphrase(e.target.value)}
+              placeholder="Unlock PQC key once for this session..."
+              className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+            />
+          ) : (
+            <div className="flex items-center rounded-xl border border-zinc-800/80 bg-black/60 px-3.5 py-2.5 text-xs text-emerald-400">
+              {selectedKey
+                ? `Ready: encrypted with ML-KEM-1024 + X25519 (${selectedKey.label})`
+                : "Select or create a PQC keypair in PQC Key Vault"}
+            </div>
+          )}
         </div>
 
         {Object.keys(unlockedNotes).length > 0 && (
@@ -241,7 +242,7 @@ export function NotesPage() {
         <div className="flex justify-end border-t border-zinc-800/60 pt-3">
           <button
             type="submit"
-            disabled={busy || !selectedKeyId || !notePassphrase}
+            disabled={busy || !selectedKeyId}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />

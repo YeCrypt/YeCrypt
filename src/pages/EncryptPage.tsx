@@ -47,7 +47,7 @@ export function EncryptPage() {
   const [customSingleOutput, setCustomSingleOutput] = useState("");
   const [extension, setExtension] = useState<".yec" | ".bin">(".yec");
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
-  const [keyMode, setKeyMode] = useState<KeyMode>("DualFactor");
+  const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
   const [compress, setCompress] = useState(true);
   const [shredOriginal, setShredOriginal] = useState(false);
@@ -76,7 +76,11 @@ export function EncryptPage() {
       .listKeys()
       .then((list) => {
         setKeys(list);
-        if (list.length > 0) setSelectedKeyIds([list[0].id]);
+        if (list.length > 0) {
+          setSelectedKeyIds([list[0].id]);
+        } else {
+          setKeyMode("Passphrase");
+        }
       })
       .catch(() => {});
 

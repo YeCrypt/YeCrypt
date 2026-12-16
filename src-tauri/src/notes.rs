@@ -65,16 +65,18 @@ pub struct NotesVault {
     records: Arc<Mutex<Vec<EncryptedNoteRecord>>>,
 }
 
-fn derive_note_key(
+pub fn derive_note_key(
     ml_kem_ss: &[u8; 32],
     x25519_ss: &[u8; 32],
-    passphrase_key: &[u8; 32],
+    passphrase_key: Option<&[u8; 32]>,
     note_id: &str,
 ) -> Result<Zeroizing<[u8; 32]>> {
     let mut ikm = Zeroizing::new(Vec::with_capacity(96));
     ikm.extend_from_slice(ml_kem_ss);
     ikm.extend_from_slice(x25519_ss);
-    ikm.extend_from_slice(passphrase_key);
+    if let Some(pk) = passphrase_key {
+        ikm.extend_from_slice(pk);
+    }
 
     let hk = SimpleHkdf::<Sha3_512>::new(Some(b"YeCrypt-SecureNote-v1"), &ikm);
     let mut key = Zeroizing::new([0u8; 32]);
@@ -131,12 +133,6 @@ impl NotesVault {
         category: &str,
         content: &str,
     ) -> Result<DecryptedNote> {
-        if note_passphrase.is_empty() {
-            return Err(YeCryptError::InvalidKey(
-                "Note passphrase is required".into(),
-            ));
-        }
-
         let mut rng = UnwrapErr(SysRng);
         let id = match note_id {
             Some(existing) if !existing.is_empty() => existing.to_string(),
@@ -153,8 +149,17 @@ impl NotesVault {
         rng.fill_bytes(&mut salt);
         rng.fill_bytes(&mut nonce_bytes);
 
-        let pw_key = derive_argon2id(note_passphrase, &salt, 65_536, 3, 4)?;
-        let note_key = derive_note_key(&encap.ml_kem_ss, &encap.x25519_ss, &pw_key, &id)?;
+        let pw_key = if note_passphrase.is_empty() {
+            None
+        } else {
+            Some(derive_argon2id(note_passphrase, &salt, 65_536, 3, 4)?)
+        };
+        let note_key = derive_note_key(
+            &encap.ml_kem_ss,
+            &encap.x25519_ss,
+            pw_key.as_deref(),
+            &id,
+        )?;
 
         let payload = PlainNotePayload {
             title: title.to_string(),
@@ -271,8 +276,12 @@ impl NotesVault {
 
         let (ml_ss, x_ss) =
             hybrid_decapsulate(key_record, key_passphrase, &ml_ct, &eph_pk)?;
-        let pw_key = derive_argon2id(note_passphrase, &salt, 65_536, 3, 4)?;
-        let note_key = derive_note_key(&ml_ss, &x_ss, &pw_key, &record.id)?;
+        let pw_key = if note_passphrase.is_empty() {
+            None
+        } else {
+            Some(derive_argon2id(note_passphrase, &salt, 65_536, 3, 4)?)
+        };
+        let note_key = derive_note_key(&ml_ss, &x_ss, pw_key.as_deref(), &record.id)?;
 
         let cipher = XChaCha20Poly1305::new((&*note_key).into());
         let nonce = XNonce::try_from(nonce_vec.as_slice())

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useVaultSession } from "../lib/session";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
   SignResult,
@@ -41,6 +42,7 @@ export function SignaturesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const loadKeys = async () => {
     try {
@@ -80,7 +82,9 @@ export function SignaturesPage() {
     }
     setBusy(true);
     try {
-      const created = await api.generateSigningKey(label.trim(), keyPass.trim() || null);
+      const pw = keyPass.trim() || null;
+      const created = await api.generateSigningKey(label.trim(), pw);
+      if (pw) rememberKeyPassphrase(`sig:${created.id}`, pw);
       setLabel("");
       setKeyPass("");
       setSelectedKeyId(created.id);
@@ -101,12 +105,18 @@ export function SignaturesPage() {
     }
     setBusy(true);
     try {
+      const effectivePass = selectedKey?.hasPassphrase
+        ? getKeyPassphrase(`sig:${selectedKey.id}`) ?? (signKeyPass || null)
+        : null;
       const res = await api.signFile(
         fileToSign,
         `${fileToSign}.yesig`,
         selectedKeyId,
-        selectedKey?.hasPassphrase ? signKeyPass : null
+        effectivePass
       );
+      if (selectedKey?.hasPassphrase && effectivePass) {
+        rememberKeyPassphrase(`sig:${selectedKey.id}`, effectivePass);
+      }
       setSignResult(res);
     } catch (err) {
       setError(String(err));
@@ -193,13 +203,19 @@ export function SignaturesPage() {
           </select>
 
           {selectedKey?.hasPassphrase && (
-            <input
-              type="password"
-              value={signKeyPass}
-              onChange={(e) => setSignKeyPass(e.target.value)}
-              placeholder="Signing key passphrase..."
-              className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-            />
+            isKeyUnlocked(`sig:${selectedKey.id}`) ? (
+              <div className="flex items-center text-xs font-medium text-emerald-400">
+                Signing key unlocked for this session.
+              </div>
+            ) : (
+              <input
+                type="password"
+                value={signKeyPass}
+                onChange={(e) => setSignKeyPass(e.target.value)}
+                placeholder="Signing key passphrase (remembered for session)..."
+                className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+              />
+            )
           )}
         </div>
 

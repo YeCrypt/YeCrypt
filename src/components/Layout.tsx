@@ -5,6 +5,7 @@ import {
   Flame,
   Hash,
   KeyRound,
+  LayoutDashboard,
   Lock,
   Scissors,
   Settings,
@@ -15,7 +16,8 @@ import {
 import yecryptLogo from "../assets/yecrypt-logo.png";
 
 const navItems = [
-  { to: "/", label: "Encrypt", icon: Lock, end: true },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/encrypt", label: "Encrypt", icon: Lock },
   { to: "/decrypt", label: "Decrypt", icon: Unlock },
   { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
   { to: "/notes", label: "Secure Notes", icon: StickyNote },

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useVaultSession } from "../lib/session";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
   CryptoProgress,
@@ -44,6 +45,7 @@ export function DecryptPage() {
   const [selectedKeyId, setSelectedKeyId] = useState("");
   const [keyPassphrase, setKeyPassphrase] = useState("");
   const [keyfilePath, setKeyfilePath] = useState("");
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const [busy, setBusy] = useState(false);
   const [batchLabel, setBatchLabel] = useState("");
@@ -219,14 +221,20 @@ export function DecryptPage() {
       });
 
       try {
+        const effectiveKeyPass = effectiveKey?.hasPassphrase
+          ? getKeyPassphrase(effectiveKey.id) ?? (keyPassphrase || null)
+          : null;
         const res = await api.decryptTarget({
           inputPath: item.path,
           outputDir: outputDir.trim(),
           passphrase: itemNeedsPass ? passphrase : null,
           keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
-          keyPassphrase: effectiveKey?.hasPassphrase ? keyPassphrase : null,
+          keyPassphrase: effectiveKeyPass,
           keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
         });
+        if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
+          rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
+        }
         setOutcomes((prev) => ({
           ...prev,
           [item.path]: { status: "done", result: res },
@@ -447,20 +455,33 @@ export function DecryptPage() {
                 })}
               </select>
 
-              {(selectedKey?.hasPassphrase || keys.some((k) => k.hasPassphrase)) && (
-                <div>
-                  <label className="mb-1 block text-xs text-zinc-400">
-                    Private Key Unlock Passphrase (if protected)
-                  </label>
-                  <input
-                    type="password"
-                    value={keyPassphrase}
-                    onChange={(e) => setKeyPassphrase(e.target.value)}
-                    placeholder="Enter private key passphrase..."
-                    className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 px-3.5 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-              )}
+              {(() => {
+                const targetKey = selectedKey ?? keys.find((k) =>
+                  queue.some((q) => q.report.recipientFingerprintsHex.includes(k.fingerprintHex))
+                );
+                if (!targetKey?.hasPassphrase) return null;
+                if (isKeyUnlocked(targetKey.id)) {
+                  return (
+                    <p className="text-xs font-medium text-emerald-400">
+                      Private key &ldquo;{targetKey.label}&rdquo; is unlocked for this session.
+                    </p>
+                  );
+                }
+                return (
+                  <div>
+                    <label className="mb-1 block text-xs text-zinc-400">
+                      Private Key Unlock Passphrase (remembered for session)
+                    </label>
+                    <input
+                      type="password"
+                      value={keyPassphrase}
+                      onChange={(e) => setKeyPassphrase(e.target.value)}
+                      placeholder="Enter private key passphrase..."
+                      className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 px-3.5 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                );
+              })()}
             </div>
           )}
 

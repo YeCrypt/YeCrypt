@@ -3,7 +3,9 @@ import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
+import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
+import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
 import { HashesPage } from "./pages/HashesPage";
@@ -19,6 +21,7 @@ import type { LockConfigPublic } from "./types/crypto";
 
 function AppShell() {
   const navigate = useNavigate();
+  const { clearSession } = useVaultSession();
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
     timeoutMinutes: 5,
@@ -29,9 +32,11 @@ function AppShell() {
   const [isLocked, setIsLocked] = useState(false);
   const [panicToast, setPanicToast] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const didInitRef = useRef(false);
 
   const triggerPanicLock = useCallback(() => {
     void clearClipboardNow();
+    clearSession();
     window.dispatchEvent(new CustomEvent("yecrypt://panic"));
     if (lockCfg.enabled) {
       setIsLocked(true);
@@ -39,9 +44,12 @@ function AppShell() {
       setPanicToast(true);
       window.setTimeout(() => setPanicToast(false), 2500);
     }
-  }, [lockCfg.enabled]);
+  }, [lockCfg.enabled, clearSession]);
 
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+
     api
       .getLockStatus()
       .then((cfg) => {
@@ -57,11 +65,12 @@ function AppShell() {
         if (launch.action === "decrypt") {
           navigate(`/decrypt?file=${encodeURIComponent(launch.path)}`);
         } else {
-          navigate(`/?target=${encodeURIComponent(launch.path)}`);
+          navigate(`/encrypt?target=${encodeURIComponent(launch.path)}`);
         }
       })
       .catch(() => {});
-  }, [navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const resetInactivityTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -70,9 +79,10 @@ function AppShell() {
     }
     if (!lockCfg.enabled || isLocked) return;
     timerRef.current = window.setTimeout(() => {
+      clearSession();
       setIsLocked(true);
     }, lockCfg.timeoutMinutes * 60 * 1000);
-  }, [lockCfg.enabled, lockCfg.timeoutMinutes, isLocked]);
+  }, [lockCfg.enabled, lockCfg.timeoutMinutes, isLocked, clearSession]);
 
   useEffect(() => {
     resetInactivityTimer();
@@ -106,7 +116,8 @@ function AppShell() {
             />
           }
         >
-          <Route index element={<EncryptPage />} />
+          <Route index element={<DashboardPage />} />
+          <Route path="encrypt" element={<EncryptPage />} />
           <Route path="decrypt" element={<DecryptPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="notes" element={<NotesPage />} />
@@ -155,9 +166,11 @@ function AppShell() {
 
 export function App() {
   return (
-    <HashRouter>
-      <AppShell />
-    </HashRouter>
+    <SessionProvider>
+      <HashRouter>
+        <AppShell />
+      </HashRouter>
+    </SessionProvider>
   );
 }
 export default App;

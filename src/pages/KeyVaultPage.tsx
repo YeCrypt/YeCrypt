@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useVaultSession } from "../lib/session";
 import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
@@ -23,6 +24,7 @@ import type { KeyPairSummary } from "../types/crypto";
 export function KeyVaultPage() {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [label, setLabel] = useState("");
+  const [protectKey, setProtectKey] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
@@ -30,6 +32,7 @@ export function KeyVaultPage() {
   const [deleting, setDeleting] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { rememberKeyPassphrase } = useVaultSession();
 
   const load = async () => {
     try {
@@ -61,9 +64,12 @@ export function KeyVaultPage() {
     }
     setBusy(true);
     try {
-      await api.generateKey(label.trim(), passphrase.trim() || null);
+      const pw = protectKey ? passphrase.trim() || null : null;
+      const created = await api.generateKey(label.trim(), pw);
+      if (pw) rememberKeyPassphrase(created.id, pw);
       setLabel("");
       setPassphrase("");
+      setProtectKey(false);
       await load();
     } catch (err) {
       setError(String(err));
@@ -150,7 +156,7 @@ export function KeyVaultPage() {
         <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
           Generate New ML-KEM-1024 + X25519 Keypair
         </h3>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Key Label
@@ -163,44 +169,57 @@ export function KeyVaultPage() {
               className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
             />
           </div>
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-medium text-zinc-400">
-                Private Key Passphrase (Optional, Argon2id)
-              </label>
-              <button
-                type="button"
-                onClick={() => setGenOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
-              >
-                <Dices className="h-3.5 w-3.5" />
-                Generate
-              </button>
-            </div>
+
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-400">
             <input
-              type="password"
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="Leave empty or lock private key"
-              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+              type="checkbox"
+              checked={protectKey}
+              onChange={(e) => setProtectKey(e.target.checked)}
+              className="h-3.5 w-3.5 accent-cyan-400"
             />
-            {passphrase && (
-              <div className="mt-2 space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-zinc-400">
-                    Strength: <strong className="text-cyan-300">{estimateEntropy(passphrase).label}</strong>
-                  </span>
-                  <span className="font-mono text-zinc-500">~{estimateEntropy(passphrase).bits} bits</span>
-                </div>
-                <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-900">
-                  <div
-                    className={`h-full transition-all duration-200 ${estimateEntropy(passphrase).colorClass}`}
-                    style={{ width: `${estimateEntropy(passphrase).percent}%` }}
-                  />
-                </div>
+            <span>Also lock private key with a passphrase (optional)</span>
+          </label>
+
+          {protectKey && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-medium text-zinc-400">
+                  Private Key Passphrase (Argon2id)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setGenOpen(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+                >
+                  <Dices className="h-3.5 w-3.5" />
+                  Generate
+                </button>
               </div>
-            )}
-          </div>
+              <input
+                type="password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                placeholder="Enter private key passphrase..."
+                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+              />
+              {passphrase && (
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-400">
+                      Strength: <strong className="text-cyan-300">{estimateEntropy(passphrase).label}</strong>
+                    </span>
+                    <span className="font-mono text-zinc-500">~{estimateEntropy(passphrase).bits} bits</span>
+                  </div>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-900">
+                    <div
+                      className={`h-full transition-all duration-200 ${estimateEntropy(passphrase).colorClass}`}
+                      style={{ width: `${estimateEntropy(passphrase).percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap justify-end gap-2.5 pt-1">
           <button
