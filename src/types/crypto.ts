@@ -138,6 +138,16 @@ export interface LaunchAction {
 export interface LockConfigPublic {
   enabled: boolean;
   timeoutMinutes: number;
+  selfDestroyEnabled: boolean;
+  maxAttempts: number;
+  failedAttempts: number;
+}
+
+export interface VerifyLockResult {
+  unlocked: boolean;
+  failedAttempts: number;
+  maxAttempts: number;
+  selfDestroyed: boolean;
 }
 
 export interface WindowsIntegrationStatus {

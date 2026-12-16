@@ -19,10 +19,15 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
     timeoutMinutes: 5,
+    selfDestroyEnabled: false,
+    maxAttempts: 5,
+    failedAttempts: 0,
   });
   const [masterPass, setMasterPass] = useState("");
   const [disablePass, setDisablePass] = useState("");
   const [timeoutMin, setTimeoutMin] = useState(5);
+  const [selfDestroyEnabled, setSelfDestroyEnabled] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(5);
 
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +38,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     api.getLockStatus().then((cfg) => {
       setLockCfg(cfg);
       setTimeoutMin(cfg.timeoutMinutes);
+      setSelfDestroyEnabled(cfg.selfDestroyEnabled);
+      setMaxAttempts(cfg.maxAttempts);
     }).catch(() => {});
     api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
   }, []);
@@ -43,7 +50,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     setMessage(null);
     setBusy(true);
     try {
-      const cfg = await api.setMasterLock(masterPass, timeoutMin);
+      const cfg = await api.setMasterLock(
+        masterPass,
+        timeoutMin,
+        selfDestroyEnabled,
+        maxAttempts
+      );
       setLockCfg(cfg);
       setMasterPass("");
       onLockChanged?.(cfg);
@@ -55,14 +67,24 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     }
   };
 
-  const handleUpdateTimeout = async (minutes: number) => {
-    setTimeoutMin(minutes);
+  const handleUpdatePolicy = async (
+    nextTimeout: number,
+    nextSelfDestroy: boolean,
+    nextMaxAttempts: number
+  ) => {
+    setTimeoutMin(nextTimeout);
+    setSelfDestroyEnabled(nextSelfDestroy);
+    setMaxAttempts(nextMaxAttempts);
     if (!lockCfg.enabled) return;
     try {
-      const cfg = await api.updateLockTimeout(minutes);
+      const cfg = await api.updateLockPolicy(
+        nextTimeout,
+        nextSelfDestroy,
+        nextMaxAttempts
+      );
       setLockCfg(cfg);
       onLockChanged?.(cfg);
-      setMessage(`Auto-lock timeout updated to ${minutes} min.`);
+      setMessage("Master Lock policy updated.");
     } catch (err) {
       setError(String(err));
     }
@@ -157,21 +179,75 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Inactivity Timeout
-            </label>
-            <select
-              value={timeoutMin}
-              onChange={(e) => void handleUpdateTimeout(Number(e.target.value))}
-              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                Inactivity Timeout
+              </label>
+              <select
+                value={timeoutMin}
+                onChange={(e) =>
+                  void handleUpdatePolicy(
+                    Number(e.target.value),
+                    selfDestroyEnabled,
+                    maxAttempts
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
+              >
+                <option value={1}>1 minute</option>
+                <option value={5}>5 minutes</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={60}>60 minutes</option>
+              </select>
+            </div>
+
+            <div
+              className={`rounded-xl border p-3.5 transition ${
+                selfDestroyEnabled
+                  ? "border-rose-500/50 bg-rose-500/5"
+                  : "border-zinc-800/80 bg-black/60"
+              }`}
             >
-              <option value={1}>1 minute</option>
-              <option value={5}>5 minutes</option>
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={60}>60 minutes</option>
-            </select>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-white">
+                  <input
+                    type="checkbox"
+                    checked={selfDestroyEnabled}
+                    onChange={(e) =>
+                      void handleUpdatePolicy(
+                        timeoutMin,
+                        e.target.checked,
+                        maxAttempts
+                      )
+                    }
+                    className="h-4 w-4 accent-rose-500"
+                  />
+                  <span>Self-Destroy Key Vault on Failed Attempts</span>
+                </label>
+                {selfDestroyEnabled && (
+                  <select
+                    value={maxAttempts}
+                    onChange={(e) =>
+                      void handleUpdatePolicy(
+                        timeoutMin,
+                        selfDestroyEnabled,
+                        Number(e.target.value)
+                      )
+                    }
+                    className="rounded-lg border border-rose-500/40 bg-black px-2.5 py-1 text-xs text-rose-200"
+                  >
+                    <option value={3}>3 attempts</option>
+                    <option value={5}>5 attempts</option>
+                    <option value={10}>10 attempts</option>
+                  </select>
+                )}
+              </div>
+              <p className="mt-1.5 text-[11px] text-zinc-400">
+                Permanently shreds local PQC private keys after {maxAttempts} consecutive wrong Master Lock passphrases.
+              </p>
+            </div>
           </div>
 
           {!lockCfg.enabled ? (

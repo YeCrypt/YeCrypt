@@ -1,15 +1,25 @@
 import { useState } from "react";
-import { Lock, ShieldAlert, Unlock } from "lucide-react";
+import { Flame, Lock, ShieldAlert, Unlock } from "lucide-react";
 import { api } from "../lib/tauri";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 
 interface LockScreenProps {
+  selfDestroyEnabled: boolean;
+  maxAttempts: number;
   onUnlocked: () => void;
+  onSelfDestroyed: () => void;
 }
 
-export function LockScreen({ onUnlocked }: LockScreenProps) {
+export function LockScreen({
+  selfDestroyEnabled,
+  maxAttempts,
+  onUnlocked,
+  onSelfDestroyed,
+}: LockScreenProps) {
   const [passphrase, setPassphrase] = useState("");
   const [checking, setChecking] = useState(false);
+  const [failedCount, setFailedCount] = useState(0);
+  const [destroyed, setDestroyed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -17,12 +27,22 @@ export function LockScreen({ onUnlocked }: LockScreenProps) {
     setError(null);
     setChecking(true);
     try {
-      const ok = await api.verifyMasterLock(passphrase);
-      if (ok) {
+      const res = await api.verifyMasterLock(passphrase);
+      if (res.unlocked) {
         setPassphrase("");
+        setFailedCount(0);
         onUnlocked();
+      } else if (res.selfDestroyed) {
+        setPassphrase("");
+        setDestroyed(true);
       } else {
-        setError("Incorrect Master Lock passphrase.");
+        setFailedCount(res.failedAttempts);
+        const remaining = Math.max(0, res.maxAttempts - res.failedAttempts);
+        setError(
+          selfDestroyEnabled
+            ? `Incorrect passphrase (${res.failedAttempts}/${res.maxAttempts}). ${remaining} attempt(s) before vault self-destruct.`
+            : `Incorrect Master Lock passphrase (attempt ${res.failedAttempts}).`
+        );
       }
     } catch (err) {
       setError(String(err));
@@ -30,6 +50,31 @@ export function LockScreen({ onUnlocked }: LockScreenProps) {
       setChecking(false);
     }
   };
+
+  if (destroyed) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-xl">
+        <div className="w-full max-w-md space-y-5 rounded-2xl border border-rose-500/50 bg-[#09090d] p-7 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
+            <Flame className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-bold text-rose-300">
+            Self-Destroy Triggered
+          </h2>
+          <p className="text-xs leading-relaxed text-zinc-300">
+            Maximum failed attempts ({maxAttempts}) reached. All PQC private keys in the local vault and Master Lock credentials were securely shredded (3-pass wipe).
+          </p>
+          <button
+            type="button"
+            onClick={onSelfDestroyed}
+            className="inline-flex w-full items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-zinc-200 hover:bg-zinc-800"
+          >
+            Acknowledge &amp; Reset
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-xl">
@@ -50,6 +95,11 @@ export function LockScreen({ onUnlocked }: LockScreenProps) {
           <p className="mt-1 text-xs text-zinc-400">
             Enter your Master Lock passphrase to resume your session.
           </p>
+          {selfDestroyEnabled && (
+            <p className="mt-1.5 text-[11px] font-medium text-rose-400">
+              Self-Destroy armed: {maxAttempts - failedCount} of {maxAttempts} attempts remaining
+            </p>
+          )}
         </div>
 
         <div>

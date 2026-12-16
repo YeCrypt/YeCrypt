@@ -80,7 +80,7 @@ pub fn run() {
             commands::take_launch_action,
             commands::get_lock_status,
             commands::set_master_lock,
-            commands::update_lock_timeout,
+            commands::update_lock_policy,
             commands::disable_master_lock,
             commands::verify_master_lock,
             commands::get_windows_integration_status,

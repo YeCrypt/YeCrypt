@@ -18,6 +18,9 @@ function AppShell() {
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
     timeoutMinutes: 5,
+    selfDestroyEnabled: false,
+    maxAttempts: 5,
+    failedAttempts: 0,
   });
   const [isLocked, setIsLocked] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -94,7 +97,23 @@ function AppShell() {
           />
         </Route>
       </Routes>
-      {isLocked && <LockScreen onUnlocked={() => setIsLocked(false)} />}
+      {isLocked && (
+        <LockScreen
+          selfDestroyEnabled={lockCfg.selfDestroyEnabled}
+          maxAttempts={lockCfg.maxAttempts}
+          onUnlocked={() => setIsLocked(false)}
+          onSelfDestroyed={() => {
+            setIsLocked(false);
+            setLockCfg({
+              enabled: false,
+              timeoutMinutes: 5,
+              selfDestroyEnabled: false,
+              maxAttempts: 5,
+              failedAttempts: 0,
+            });
+          }}
+        />
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ use rand_core::{Rng as _, UnwrapErr};
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::kdf::derive_argon2id;
+use crate::crypto::shredder::shred_file;
 use crate::error::{Result, YeCryptError};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,18 +16,41 @@ use crate::error::{Result, YeCryptError};
 pub struct LockConfigPublic {
     pub enabled: bool,
     pub timeout_minutes: u32,
+    pub self_destroy_enabled: bool,
+    pub max_attempts: u32,
+    pub failed_attempts: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyLockResult {
+    pub unlocked: bool,
+    pub failed_attempts: u32,
+    pub max_attempts: u32,
+    pub self_destroyed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct LockConfigStored {
     enabled: bool,
     timeout_minutes: u32,
+    #[serde(default)]
+    self_destroy_enabled: bool,
+    #[serde(default = "default_max_attempts")]
+    max_attempts: u32,
+    #[serde(default)]
+    failed_attempts: u32,
     salt_b64: String,
     hash_b64: String,
 }
 
+fn default_max_attempts() -> u32 {
+    5
+}
+
 pub struct MasterLockState {
     file_path: PathBuf,
+    vault_path: PathBuf,
     config: Mutex<Option<LockConfigStored>>,
 }
 
@@ -34,6 +58,7 @@ impl MasterLockState {
     pub fn load(app_data_dir: PathBuf) -> Result<Self> {
         fs::create_dir_all(&app_data_dir)?;
         let file_path = app_data_dir.join("master_lock.json");
+        let vault_path = app_data_dir.join("vault_keys.json");
         let config = if file_path.exists() {
             let raw = fs::read_to_string(&file_path)?;
             serde_json::from_str::<LockConfigStored>(&raw).ok()
@@ -42,8 +67,19 @@ impl MasterLockState {
         };
         Ok(Self {
             file_path,
+            vault_path,
             config: Mutex::new(config),
         })
+    }
+
+    fn to_public(cfg: &LockConfigStored) -> LockConfigPublic {
+        LockConfigPublic {
+            enabled: cfg.enabled,
+            timeout_minutes: cfg.timeout_minutes,
+            self_destroy_enabled: cfg.self_destroy_enabled,
+            max_attempts: cfg.max_attempts,
+            failed_attempts: cfg.failed_attempts,
+        }
     }
 
     pub fn status(&self) -> Result<LockConfigPublic> {
@@ -52,18 +88,24 @@ impl MasterLockState {
             .lock()
             .map_err(|_| YeCryptError::InvalidKey("Failed to read lock state".into()))?;
         match &*guard {
-            Some(c) => Ok(LockConfigPublic {
-                enabled: c.enabled,
-                timeout_minutes: c.timeout_minutes,
-            }),
+            Some(c) => Ok(Self::to_public(c)),
             None => Ok(LockConfigPublic {
                 enabled: false,
                 timeout_minutes: 5,
+                self_destroy_enabled: false,
+                max_attempts: 5,
+                failed_attempts: 0,
             }),
         }
     }
 
-    pub fn set_lock(&self, passphrase: &str, timeout_minutes: u32) -> Result<LockConfigPublic> {
+    pub fn set_lock(
+        &self,
+        passphrase: &str,
+        timeout_minutes: u32,
+        self_destroy_enabled: bool,
+        max_attempts: u32,
+    ) -> Result<LockConfigPublic> {
         if passphrase.len() < 4 {
             return Err(YeCryptError::InvalidKey(
                 "Master lock passphrase must be at least 4 characters".into(),
@@ -77,6 +119,9 @@ impl MasterLockState {
         let stored = LockConfigStored {
             enabled: true,
             timeout_minutes: timeout_minutes.max(1),
+            self_destroy_enabled,
+            max_attempts: max_attempts.clamp(2, 20),
+            failed_attempts: 0,
             salt_b64: B64.encode(salt),
             hash_b64: B64.encode(*derived),
         };
@@ -90,35 +135,40 @@ impl MasterLockState {
             .map_err(|_| YeCryptError::InvalidKey("Failed to save lock state".into()))?;
         *guard = Some(stored.clone());
 
-        Ok(LockConfigPublic {
-            enabled: true,
-            timeout_minutes: stored.timeout_minutes,
-        })
+        Ok(Self::to_public(&stored))
     }
 
-    pub fn update_timeout(&self, timeout_minutes: u32) -> Result<LockConfigPublic> {
+    pub fn update_policy(
+        &self,
+        timeout_minutes: u32,
+        self_destroy_enabled: bool,
+        max_attempts: u32,
+    ) -> Result<LockConfigPublic> {
         let mut guard = self
             .config
             .lock()
             .map_err(|_| YeCryptError::InvalidKey("Failed to update lock state".into()))?;
         if let Some(cfg) = guard.as_mut() {
             cfg.timeout_minutes = timeout_minutes.max(1);
+            cfg.self_destroy_enabled = self_destroy_enabled;
+            cfg.max_attempts = max_attempts.clamp(2, 20);
             let json = serde_json::to_string_pretty(cfg)
                 .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
             fs::write(&self.file_path, json)?;
-            return Ok(LockConfigPublic {
-                enabled: cfg.enabled,
-                timeout_minutes: cfg.timeout_minutes,
-            });
+            return Ok(Self::to_public(cfg));
         }
         Ok(LockConfigPublic {
             enabled: false,
             timeout_minutes: timeout_minutes.max(1),
+            self_destroy_enabled,
+            max_attempts: max_attempts.clamp(2, 20),
+            failed_attempts: 0,
         })
     }
 
     pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
-        if !self.verify(passphrase)? {
+        let res = self.verify_with_policy(passphrase)?;
+        if !res.unlocked {
             return Err(YeCryptError::AuthenticationFailed);
         }
         let mut guard = self
@@ -132,17 +182,26 @@ impl MasterLockState {
         Ok(LockConfigPublic {
             enabled: false,
             timeout_minutes: 5,
+            self_destroy_enabled: false,
+            max_attempts: 5,
+            failed_attempts: 0,
         })
     }
 
-    pub fn verify(&self, passphrase: &str) -> Result<bool> {
-        let guard = self
+    pub fn verify_with_policy(&self, passphrase: &str) -> Result<VerifyLockResult> {
+        let mut guard = self
             .config
             .lock()
             .map_err(|_| YeCryptError::InvalidKey("Failed to verify lock".into()))?;
-        let Some(cfg) = &*guard else {
-            return Ok(true);
+        let Some(cfg) = guard.as_mut() else {
+            return Ok(VerifyLockResult {
+                unlocked: true,
+                failed_attempts: 0,
+                max_attempts: 5,
+                self_destroyed: false,
+            });
         };
+
         let salt_vec = B64
             .decode(&cfg.salt_b64)
             .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
@@ -150,7 +209,12 @@ impl MasterLockState {
             .decode(&cfg.hash_b64)
             .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
         if salt_vec.len() != 32 || expected.len() != 32 {
-            return Ok(false);
+            return Ok(VerifyLockResult {
+                unlocked: false,
+                failed_attempts: cfg.failed_attempts,
+                max_attempts: cfg.max_attempts,
+                self_destroyed: false,
+            });
         }
         let mut salt = [0u8; 32];
         salt.copy_from_slice(&salt_vec);
@@ -160,6 +224,82 @@ impl MasterLockState {
         for (a, b) in actual.iter().zip(expected.iter()) {
             diff |= a ^ b;
         }
-        Ok(diff == 0)
+
+        if diff == 0 {
+            cfg.failed_attempts = 0;
+            let json = serde_json::to_string_pretty(cfg)
+                .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+            fs::write(&self.file_path, json)?;
+            return Ok(VerifyLockResult {
+                unlocked: true,
+                failed_attempts: 0,
+                max_attempts: cfg.max_attempts,
+                self_destroyed: false,
+            });
+        }
+
+        cfg.failed_attempts += 1;
+        let attempts = cfg.failed_attempts;
+        let max = cfg.max_attempts;
+
+        if cfg.self_destroy_enabled && attempts >= max {
+            if self.vault_path.is_file() {
+                let _ = shred_file(&self.vault_path, 3);
+            }
+            if self.file_path.is_file() {
+                let _ = shred_file(&self.file_path, 3);
+            }
+            *guard = None;
+            return Ok(VerifyLockResult {
+                unlocked: false,
+                failed_attempts: attempts,
+                max_attempts: max,
+                self_destroyed: true,
+            });
+        }
+
+        let json = serde_json::to_string_pretty(cfg)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        fs::write(&self.file_path, json)?;
+
+        Ok(VerifyLockResult {
+            unlocked: false,
+            failed_attempts: attempts,
+            max_attempts: max,
+            self_destroyed: false,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MasterLockState;
+    use std::fs;
+
+    #[test]
+    fn master_lock_self_destroy_wipes_vault() {
+        let dir = std::env::temp_dir().join(format!("yecrypt_selfdestroy_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let vault_file = dir.join("vault_keys.json");
+        fs::write(&vault_file, b"[{\"secret\":\"keys\"}]").unwrap();
+
+        let lock = MasterLockState::load(dir.clone()).unwrap();
+        lock.set_lock("Master123!", 5, true, 3).unwrap();
+
+        let r1 = lock.verify_with_policy("wrong1").unwrap();
+        assert!(!r1.unlocked && !r1.self_destroyed && r1.failed_attempts == 1);
+        assert!(vault_file.exists());
+
+        let r2 = lock.verify_with_policy("wrong2").unwrap();
+        assert!(!r2.unlocked && !r2.self_destroyed && r2.failed_attempts == 2);
+        assert!(vault_file.exists());
+
+        let r3 = lock.verify_with_policy("wrong3").unwrap();
+        assert!(!r3.unlocked && r3.self_destroyed && r3.failed_attempts == 3);
+        assert!(!vault_file.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

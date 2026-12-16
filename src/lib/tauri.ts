@@ -15,6 +15,7 @@ import type {
   LaunchAction,
   LockConfigPublic,
   PathInfo,
+  VerifyLockResult,
   WindowsIntegrationStatus,
 } from "../types/crypto";
 
@@ -34,14 +35,32 @@ export const api = {
     invoke<GeneratedSecret>("generate_secret", { req }),
   takeLaunchAction: () => invoke<LaunchAction | null>("take_launch_action"),
   getLockStatus: () => invoke<LockConfigPublic>("get_lock_status"),
-  setMasterLock: (passphrase: string, timeoutMinutes: number) =>
-    invoke<LockConfigPublic>("set_master_lock", { passphrase, timeoutMinutes }),
-  updateLockTimeout: (timeoutMinutes: number) =>
-    invoke<LockConfigPublic>("update_lock_timeout", { timeoutMinutes }),
+  setMasterLock: (
+    passphrase: string,
+    timeoutMinutes: number,
+    selfDestroyEnabled: boolean,
+    maxAttempts: number
+  ) =>
+    invoke<LockConfigPublic>("set_master_lock", {
+      passphrase,
+      timeoutMinutes,
+      selfDestroyEnabled,
+      maxAttempts,
+    }),
+  updateLockPolicy: (
+    timeoutMinutes: number,
+    selfDestroyEnabled: boolean,
+    maxAttempts: number
+  ) =>
+    invoke<LockConfigPublic>("update_lock_policy", {
+      timeoutMinutes,
+      selfDestroyEnabled,
+      maxAttempts,
+    }),
   disableMasterLock: (passphrase: string) =>
     invoke<LockConfigPublic>("disable_master_lock", { passphrase }),
   verifyMasterLock: (passphrase: string) =>
-    invoke<boolean>("verify_master_lock", { passphrase }),
+    invoke<VerifyLockResult>("verify_master_lock", { passphrase }),
   getWindowsIntegrationStatus: () =>
     invoke<WindowsIntegrationStatus>("get_windows_integration_status"),
   setWindowsIntegration: (enable: boolean) =>

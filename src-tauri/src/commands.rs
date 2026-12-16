@@ -17,7 +17,7 @@ use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
 use crate::error::{Result, YeCryptError};
-use crate::lock::{LockConfigPublic, MasterLockState};
+use crate::lock::{LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::vault::KeyVault;
 
 #[derive(Debug, Clone, Serialize)]
@@ -223,16 +223,20 @@ pub fn set_master_lock(
     lock: State<'_, MasterLockState>,
     passphrase: String,
     timeout_minutes: u32,
+    self_destroy_enabled: bool,
+    max_attempts: u32,
 ) -> Result<LockConfigPublic> {
-    lock.set_lock(&passphrase, timeout_minutes)
+    lock.set_lock(&passphrase, timeout_minutes, self_destroy_enabled, max_attempts)
 }
 
 #[tauri::command]
-pub fn update_lock_timeout(
+pub fn update_lock_policy(
     lock: State<'_, MasterLockState>,
     timeout_minutes: u32,
+    self_destroy_enabled: bool,
+    max_attempts: u32,
 ) -> Result<LockConfigPublic> {
-    lock.update_timeout(timeout_minutes)
+    lock.update_policy(timeout_minutes, self_destroy_enabled, max_attempts)
 }
 
 #[tauri::command]
@@ -244,8 +248,21 @@ pub fn disable_master_lock(
 }
 
 #[tauri::command]
-pub fn verify_master_lock(lock: State<'_, MasterLockState>, passphrase: String) -> Result<bool> {
-    lock.verify(&passphrase)
+pub fn verify_master_lock(
+    lock: State<'_, MasterLockState>,
+    vault: State<'_, KeyVault>,
+    passphrase: String,
+) -> Result<VerifyLockResult> {
+    let res = lock.verify_with_policy(&passphrase)?;
+    if res.self_destroyed {
+        // Also clear in-memory vault keys when self-destroy triggers
+        if let Ok(list) = vault.list() {
+            for k in list {
+                let _ = vault.delete(&k.id);
+            }
+        }
+    }
+    Ok(res)
 }
 
 #[cfg(target_os = "windows")]
