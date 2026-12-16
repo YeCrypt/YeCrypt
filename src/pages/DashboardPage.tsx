@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
   Binary,
@@ -7,13 +8,17 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  MonitorCheck,
   Scissors,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Split,
   StickyNote,
   Unlock,
 } from "lucide-react";
+import { api } from "../lib/tauri";
+import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
 
 const quickActions = [
   {
@@ -103,6 +108,36 @@ const quickActions = [
 ];
 
 export function DashboardPage() {
+  const [pqcCount, setPqcCount] = useState(0);
+  const [protectedPqcCount, setProtectedPqcCount] = useState(0);
+  const [sigCount, setSigCount] = useState(0);
+  const [otpCount, setOtpCount] = useState(0);
+  const [noteCount, setNoteCount] = useState(0);
+  const [lockCfg, setLockCfg] = useState<LockConfigPublic | null>(null);
+  const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      api.listKeys().catch(() => []),
+      api.listSigningKeys().catch(() => []),
+      api.listOtpCodes().catch(() => []),
+      api.listNotesMetadata().catch(() => []),
+      api.getLockStatus().catch(() => null),
+      api.getWindowsIntegrationStatus().catch(() => null),
+    ]).then(([keys, sigs, otps, notes, lock, win]) => {
+      setPqcCount(keys.length);
+      setProtectedPqcCount(keys.filter((k) => k.hasPassphrase).length);
+      setSigCount(sigs.length);
+      setOtpCount(otps.length);
+      setNoteCount(notes.length);
+      setLockCfg(lock);
+      setWinStatus(win);
+    });
+  }, []);
+
+  const winReady =
+    Boolean(winStatus?.yecAssociated) && Boolean(winStatus?.contextMenuInstalled);
+
   return (
     <div className="space-y-6">
       <header>
@@ -111,9 +146,90 @@ export function DashboardPage() {
           <span>YeCrypt Dashboard</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Select a post-quantum security tool below to get started.
+          Live post-quantum vault status and quick access to security tools.
         </p>
       </header>
+
+      {/* Compact Vault Status Strip */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Link
+          to="/keys"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Active Keys</span>
+            <KeyRound className="h-3.5 w-3.5 text-cyan-400" />
+          </div>
+          <p className="mt-1 font-mono text-lg font-bold text-white">
+            {pqcCount} PQC · {sigCount} Sig
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            {protectedPqcCount} passphrase-locked
+          </p>
+        </Link>
+
+        <Link
+          to="/authenticator"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-emerald-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>2FA &amp; Notes</span>
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          </div>
+          <p className="mt-1 font-mono text-lg font-bold text-white">
+            {otpCount} OTP · {noteCount} Notes
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            XChaCha20-Poly1305 sealed
+          </p>
+        </Link>
+
+        <Link
+          to="/settings"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Master Lock</span>
+            {lockCfg?.enabled ? (
+              <Lock className="h-3.5 w-3.5 text-cyan-400" />
+            ) : (
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+            )}
+          </div>
+          <p
+            className={`mt-1 font-mono text-lg font-bold ${
+              lockCfg?.enabled ? "text-emerald-400" : "text-amber-300"
+            }`}
+          >
+            {lockCfg?.enabled ? `Armed (${lockCfg.timeoutMinutes}m)` : "Disabled"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            {lockCfg?.selfDestroyEnabled
+              ? `Self-Destroy: ${lockCfg.maxAttempts} fails`
+              : "Self-Destroy: Off"}
+          </p>
+        </Link>
+
+        <Link
+          to="/settings"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-indigo-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Desktop Shell</span>
+            <MonitorCheck className="h-3.5 w-3.5 text-indigo-400" />
+          </div>
+          <p
+            className={`mt-1 font-mono text-lg font-bold ${
+              winReady ? "text-emerald-400" : "text-zinc-300"
+            }`}
+          >
+            {winReady ? "Integrated" : "Standalone"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            {winReady ? ".yec & right-click active" : "Enable .yec in Settings"}
+          </p>
+        </Link>
+      </section>
 
       <section className="space-y-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
