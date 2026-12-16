@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type { PathInfo } from "../types/crypto";
 
@@ -30,6 +31,8 @@ export function ShredderPage() {
   const [busy, setBusy] = useState(false);
   const [currentLabel, setCurrentLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   useEffect(() => {
     if (!confirmOpen) return;

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, QrCode, ShieldAlert, X } from "lucide-react";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 
 interface QrCodeModalProps {
   open: boolean;
@@ -21,6 +22,8 @@ export function QrCodeModal({
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   useEffect(() => {
     if (!open || !value) return;

@@ -18,6 +18,7 @@ import {
 import { QrCodeModal } from "../components/QrCodeModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { api } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type { OtpAlgorithm, OtpCodeView, OtpType } from "../types/crypto";
 
 const CATEGORIES = ["All", "General", "Work", "Development", "Finance", "Crypto", "Personal"];
@@ -85,6 +86,9 @@ export function AuthenticatorPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear(30);
+
+  useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(notice, () => setNotice(null), 5000);
 
   const refreshCodes = useCallback(async () => {
     try {

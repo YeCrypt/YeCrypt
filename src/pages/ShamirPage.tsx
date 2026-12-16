@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 
@@ -28,6 +29,9 @@ export function ShamirPage() {
   const [exportedPath, setExportedPath] = useState<string | null>(null);
   const [qrShare, setQrShare] = useState<{ index: number; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(exportedPath, () => setExportedPath(null), 5000);
 
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
 

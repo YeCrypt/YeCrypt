@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
 import type { DecryptedNote, KeyPairSummary, NoteMetadata } from "../types/crypto";
 
@@ -29,6 +30,8 @@ export function NotesPage() {
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 

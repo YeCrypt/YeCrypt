@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
@@ -42,6 +43,8 @@ export function SignaturesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+
+  useAutoDismiss(error, () => setError(null), 6000);
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const loadKeys = async () => {

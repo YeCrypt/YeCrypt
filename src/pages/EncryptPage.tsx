@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { estimateEntropy } from "../lib/entropy";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import {
   loadEncryptionPresets,
   saveEncryptionPresets,
@@ -82,6 +83,8 @@ export function EncryptPage() {
   const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   useEffect(() => {
     api

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
   ChecksumVerifyReport,
@@ -55,6 +56,9 @@ export function HashesPage() {
   const [exportedPath, setExportedPath] = useState<string | null>(null);
   const [expectedHash, setExpectedHash] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(exportedPath, () => setExportedPath(null), 5000);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;

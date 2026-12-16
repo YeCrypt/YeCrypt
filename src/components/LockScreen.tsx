@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Flame, Lock, ShieldAlert, Unlock } from "lucide-react";
 import { api } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 
 interface LockScreenProps {
@@ -21,6 +22,8 @@ export function LockScreen({
   const [failedCount, setFailedCount] = useState(0);
   const [destroyed, setDestroyed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();

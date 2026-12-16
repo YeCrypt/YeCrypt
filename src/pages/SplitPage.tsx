@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type { CryptoProgress, MergeResult, SplitResult } from "../types/crypto";
 
@@ -23,6 +24,8 @@ export function SplitPage() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;

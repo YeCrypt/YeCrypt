@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useVaultSession } from "../lib/session";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
   CryptoProgress,
@@ -51,6 +52,8 @@ export function DecryptPage() {
   const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   useEffect(() => {
     api.listKeys().then(setKeys).catch(() => {});

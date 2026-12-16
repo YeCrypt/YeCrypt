@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
 import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
@@ -36,6 +37,8 @@ export function KeyVaultPage() {
   const [qrKey, setQrKey] = useState<KeyPairSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { rememberKeyPassphrase } = useVaultSession();
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   const load = async () => {
     try {

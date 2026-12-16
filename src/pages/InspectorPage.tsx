@@ -2,12 +2,15 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Binary, FileSearch, ShieldAlert, X } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type { InspectReport } from "../types/crypto";
 
 export function InspectorPage() {
   const [report, setReport] = useState<InspectReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
 
   const inspectPath = async (selected: string) => {
     setError(null);

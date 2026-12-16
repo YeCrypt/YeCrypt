@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
 
 interface SettingsPageProps {
@@ -43,6 +44,9 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(message, () => setMessage(null), 5000);
 
   useEffect(() => {
     api.getLockStatus().then((cfg) => {
