@@ -6,6 +6,7 @@ import {
   FileKey2,
   FolderOpen,
   ShieldAlert,
+  Trash2,
   Unlock,
   X,
 } from "lucide-react";
@@ -18,9 +19,21 @@ import type {
   KeyPairSummary,
 } from "../types/crypto";
 
+interface QueuedBinary {
+  path: string;
+  name: string;
+  report: InspectReport;
+}
+
+interface DecryptOutcome {
+  status: "pending" | "processing" | "done" | "error";
+  result?: DecryptResult;
+  error?: string;
+}
+
 export function DecryptPage() {
-  const [binaryPath, setBinaryPath] = useState("");
-  const [report, setReport] = useState<InspectReport | null>(null);
+  const [queue, setQueue] = useState<QueuedBinary[]>([]);
+  const [outcomes, setOutcomes] = useState<Record<string, DecryptOutcome>>({});
   const [outputDir, setOutputDir] = useState("");
 
   const [passphrase, setPassphrase] = useState("");
@@ -29,8 +42,8 @@ export function DecryptPage() {
   const [keyPassphrase, setKeyPassphrase] = useState("");
 
   const [busy, setBusy] = useState(false);
+  const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
-  const [result, setResult] = useState<DecryptResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,46 +57,82 @@ export function DecryptPage() {
     };
   }, []);
 
-  const loadBinaryPath = async (selected: string) => {
+  const addBinaryPaths = async (paths: string[]) => {
     setError(null);
-    setResult(null);
-    setBinaryPath(selected);
-    const parent = selected.replace(/[\\/][^\\/]+$/, "");
-    if (!outputDir && parent) setOutputDir(parent);
-
-    try {
-      const info = await api.inspectTarget(selected);
-      setReport(info);
-      if (info.recipientFingerprintHex && keys.length > 0) {
-        const match = keys.find((k) => k.fingerprintHex === info.recipientFingerprintHex);
-        if (match) setSelectedKeyId(match.id);
+    const loaded: QueuedBinary[] = [];
+    for (const p of paths) {
+      try {
+        const info = await api.inspectTarget(p);
+        const name = p.split(/[\\/]/).pop() || p;
+        loaded.push({ path: p, name, report: info });
+      } catch (err) {
+        setError(`${p}: ${String(err)}`);
       }
-    } catch (err) {
-      setReport(null);
-      setError(String(err));
+    }
+    if (loaded.length === 0) return;
+
+    setQueue((prev) => {
+      const existing = new Set(prev.map((q) => q.path));
+      const next = [...prev];
+      for (const item of loaded) {
+        if (!existing.has(item.path)) {
+          next.push(item);
+          existing.add(item.path);
+        }
+      }
+      return next;
+    });
+    setOutcomes({});
+
+    if (!outputDir) {
+      const parent = loaded[0].path.replace(/[\\/][^\\/]+$/, "");
+      if (parent) setOutputDir(parent);
+    }
+
+    if (!selectedKeyId && keys.length > 0) {
+      for (const item of loaded) {
+        if (item.report.recipientFingerprintHex) {
+          const match = keys.find(
+            (k) => k.fingerprintHex === item.report.recipientFingerprintHex
+          );
+          if (match) {
+            setSelectedKeyId(match.id);
+            break;
+          }
+        }
+      }
     }
   };
 
   const isDragging = useTauriDrop((paths) => {
-    if (paths[0]) void loadBinaryPath(paths[0]);
+    if (paths.length > 0 && !busy) void addBinaryPaths(paths);
   });
 
-  const clearBinary = () => {
-    setBinaryPath("");
-    setReport(null);
-    setResult(null);
+  const removeBinary = (pathToRemove: string) => {
+    setQueue((prev) => prev.filter((q) => q.path !== pathToRemove));
+    setOutcomes((prev) => {
+      const copy = { ...prev };
+      delete copy[pathToRemove];
+      return copy;
+    });
+  };
+
+  const clearAll = () => {
+    setQueue([]);
+    setOutcomes({});
     setError(null);
   };
 
-  const handleSelectBinary = async () => {
+  const handleSelectBinaries = async () => {
     const selected = await open({
       directory: false,
-      multiple: false,
-      title: "Select YeCrypt binary (.yec / .bin)",
+      multiple: true,
+      title: "Select one or more YeCrypt binaries (.yec / .bin)",
       filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin"] }],
     });
-    if (!selected || Array.isArray(selected)) return;
-    await loadBinaryPath(selected);
+    if (!selected) return;
+    const paths = Array.isArray(selected) ? selected : [selected];
+    if (paths.length > 0) await addBinaryPaths(paths);
   };
 
   const handleSelectOutputDir = async () => {
@@ -95,105 +144,174 @@ export function DecryptPage() {
     if (dir && !Array.isArray(dir)) setOutputDir(dir);
   };
 
-  const needsPassphrase =
-    report?.keyMode.includes("Passphrase") || report?.keyMode.includes("Dual-Factor");
-  const needsPqcKey = report?.keyMode.includes("ML-KEM-1024");
+  const needsPassphrase = queue.some(
+    (q) =>
+      q.report.keyMode.includes("Passphrase") ||
+      q.report.keyMode.includes("Dual-Factor")
+  );
+  const needsPqcKey = queue.some((q) =>
+    q.report.keyMode.includes("ML-KEM-1024")
+  );
   const selectedKey = keys.find((k) => k.id === selectedKeyId);
 
   const handleDecrypt = async () => {
     setError(null);
-    setResult(null);
-    if (!binaryPath || !outputDir) {
-      setError("Select both the encrypted binary and a destination folder.");
+    if (queue.length === 0 || !outputDir.trim()) {
+      setError("Add at least one encrypted binary and select a destination folder.");
       return;
     }
 
     setBusy(true);
-    setProgress({
-      stage: "Reading binary header",
-      percent: 5,
-      processedBytes: 0,
-      totalBytes: report?.fileSize ?? 0,
-    });
-    try {
-      const res = await api.decryptTarget({
-        inputPath: binaryPath,
-        outputDir,
-        passphrase: needsPassphrase ? passphrase : null,
-        keyId: needsPqcKey ? selectedKeyId || null : null,
-        keyPassphrase: selectedKey?.hasPassphrase ? keyPassphrase : null,
+    const initial: Record<string, DecryptOutcome> = {};
+    for (const q of queue) initial[q.path] = { status: "pending" };
+    setOutcomes(initial);
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      const itemNeedsPass =
+        item.report.keyMode.includes("Passphrase") ||
+        item.report.keyMode.includes("Dual-Factor");
+      const itemNeedsPqc = item.report.keyMode.includes("ML-KEM-1024");
+
+      const autoMatchedKey = item.report.recipientFingerprintHex
+        ? keys.find((k) => k.fingerprintHex === item.report.recipientFingerprintHex)
+        : undefined;
+      const effectiveKey =
+        selectedKey ?? autoMatchedKey;
+
+      setBatchLabel(`[${i + 1}/${queue.length}] ${item.name}`);
+      setOutcomes((prev) => ({
+        ...prev,
+        [item.path]: { status: "processing" },
+      }));
+      setProgress({
+        stage: "Reading binary header",
+        percent: 5,
+        processedBytes: 0,
+        totalBytes: item.report.fileSize,
       });
-      setResult(res);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusy(false);
+
+      try {
+        const res = await api.decryptTarget({
+          inputPath: item.path,
+          outputDir: outputDir.trim(),
+          passphrase: itemNeedsPass ? passphrase : null,
+          keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
+          keyPassphrase: effectiveKey?.hasPassphrase ? keyPassphrase : null,
+        });
+        setOutcomes((prev) => ({
+          ...prev,
+          [item.path]: { status: "done", result: res },
+        }));
+      } catch (err) {
+        setOutcomes((prev) => ({
+          ...prev,
+          [item.path]: { status: "error", error: String(err) },
+        }));
+      }
     }
+
+    setBatchLabel("");
+    setBusy(false);
   };
+
+  const totalSize = queue.reduce((acc, q) => acc + q.report.fileSize, 0);
+  const doneCount = Object.values(outcomes).filter((o) => o.status === "done").length;
 
   return (
     <div className="space-y-6">
       <header>
         <h2 className="text-2xl font-bold tracking-tight text-white">
-          Decrypt Binary
+          Decrypt Binaries
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Verify AEAD integrity and restore original files or folders from `.yec` or `.bin` containers.
+          Verify AEAD integrity and restore original files or folders from one or more `.yec` / `.bin` containers.
         </p>
       </header>
 
+      {/* Step 1: Binary Queue */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div>
           <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-            1. Encrypted Binary File
+            1. Encrypted Binary Queue ({queue.length} item{queue.length === 1 ? "" : "s"} &bull; {formatBytes(totalSize)})
           </h3>
           <p className="text-xs text-zinc-400">
-            The YECR header is automatically parsed to detect required cryptographic parameters.
+            YECR headers are parsed automatically. Drag &amp; drop multiple `.yec` or `.bin` files to decrypt in batch.
           </p>
         </div>
 
-        {report ? (
-          <div className="flex items-start justify-between gap-4 rounded-xl border border-zinc-800/80 bg-black/80 p-4 text-xs">
-            <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <p className="text-zinc-500">Key Mode</p>
-                <p className="mt-0.5 font-medium text-cyan-300">{report.keyMode}</p>
-              </div>
-              <div>
-                <p className="text-zinc-500">AEAD Cipher</p>
-                <p className="mt-0.5 font-medium text-zinc-200">{report.cipher}</p>
-              </div>
-              <div>
-                <p className="text-zinc-500">Payload Type</p>
-                <p className="mt-0.5 font-medium text-zinc-200">{report.sourceKind}</p>
-              </div>
-              <div>
-                <p className="text-zinc-500">Binary Size</p>
-                <p className="mt-0.5 font-mono font-medium text-zinc-200">
-                  {formatBytes(report.fileSize)}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={clearBinary}
-              title="Remove binary"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        ) : (
+        {queue.length === 0 ? (
           <div
-            className={`rounded-xl border border-dashed py-6 text-center text-sm transition ${
+            className={`rounded-xl border border-dashed py-8 text-center text-sm transition ${
               isDragging
                 ? "border-cyan-400 bg-cyan-500/10 text-cyan-200"
                 : "border-zinc-800/80 bg-black/50 text-zinc-500"
             }`}
           >
             {isDragging
-              ? "Drop .yec or .bin binary here..."
-              : "Drag & drop a .yec or .bin file here, or click Select Binary."}
+              ? "Drop .yec or .bin binaries here to add to queue..."
+              : "Drag & drop one or more .yec or .bin files here, or click Add Binaries below."}
+          </div>
+        ) : (
+          <div
+            className={`space-y-2 rounded-xl transition ${
+              isDragging ? "bg-cyan-500/5 p-2 ring-2 ring-cyan-400/70" : ""
+            }`}
+          >
+            {queue.map((item) => {
+              const outcome = outcomes[item.path];
+              return (
+                <div
+                  key={item.path}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/80 px-4 py-3 text-xs"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-400">
+                      <FileKey2 className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-white">{item.name}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                        <span className="text-cyan-300">{item.report.keyMode}</span> &bull;{" "}
+                        {item.report.cipher} &bull; {item.report.sourceKind}
+                      </p>
+                      {outcome?.status === "done" && outcome.result && (
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-400">
+                          &rarr; {outcome.result.restoredPath} ({formatBytes(outcome.result.originalSize)}, {outcome.result.durationMs} ms)
+                        </p>
+                      )}
+                      {outcome?.status === "error" && (
+                        <p className="mt-0.5 text-[11px] text-rose-400">{outcome.error}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-xs font-medium text-zinc-300">
+                      {formatBytes(item.report.fileSize)}
+                    </span>
+
+                    {outcome?.status === "done" && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    )}
+                    {outcome?.status === "processing" && (
+                      <Cpu className="h-4 w-4 shrink-0 animate-pulse text-cyan-400" />
+                    )}
+
+                    {!busy && (
+                      <button
+                        type="button"
+                        onClick={() => removeBinary(item.path)}
+                        title="Remove from queue"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -212,27 +330,40 @@ export function DecryptPage() {
           </div>
           <button
             type="button"
+            disabled={busy}
             onClick={handleSelectOutputDir}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
           >
             <FolderOpen className="h-4 w-4 text-indigo-400" />
             Browse...
           </button>
         </div>
 
-        <div className="flex justify-end border-t border-zinc-800/60 pt-3">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
+          {queue.length > 0 && !busy && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear All
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleSelectBinary}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-cyan-500/50"
+            disabled={busy}
+            onClick={handleSelectBinaries}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-cyan-500/50 disabled:opacity-40"
           >
             <FileKey2 className="h-4 w-4 text-cyan-400" />
-            Select Binary
+            Add Binaries
           </button>
         </div>
       </section>
 
-      {report && (
+      {/* Step 2: Credentials */}
+      {queue.length > 0 && (needsPqcKey || needsPassphrase) && (
         <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
             2. Decryption Credentials
@@ -248,19 +379,24 @@ export function DecryptPage() {
                 onChange={(e) => setSelectedKeyId(e.target.value)}
                 className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
               >
-                <option value="">-- Select private key --</option>
-                {keys.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.label} (FP: {k.fingerprintHex.slice(0, 14)}...)
-                    {report.recipientFingerprintHex === k.fingerprintHex ? " \u2713 Matched" : ""}
-                  </option>
-                ))}
+                <option value="">-- Auto-match by fingerprint or select key --</option>
+                {keys.map((k) => {
+                  const matched = queue.some(
+                    (q) => q.report.recipientFingerprintHex === k.fingerprintHex
+                  );
+                  return (
+                    <option key={k.id} value={k.id}>
+                      {k.label} (FP: {k.fingerprintHex.slice(0, 14)}...)
+                      {matched ? " \u2713 Matched" : ""}
+                    </option>
+                  );
+                })}
               </select>
 
-              {selectedKey?.hasPassphrase && (
+              {(selectedKey?.hasPassphrase || keys.some((k) => k.hasPassphrase)) && (
                 <div>
                   <label className="mb-1 block text-xs text-zinc-400">
-                    Private Key Unlock Passphrase
+                    Private Key Unlock Passphrase (if protected)
                   </label>
                   <input
                     type="password"
@@ -296,7 +432,7 @@ export function DecryptPage() {
           <div className="flex items-center justify-between text-xs font-medium">
             <span className="flex items-center gap-2 text-cyan-300">
               <Cpu className="h-4 w-4 animate-pulse" />
-              {progress.stage}
+              {batchLabel ? `${batchLabel} \u2014 ${progress.stage}` : progress.stage}
             </span>
             <span className="font-mono text-zinc-300">{progress.percent}%</span>
           </div>
@@ -316,30 +452,28 @@ export function DecryptPage() {
         </div>
       )}
 
-      {result && (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5">
-          <div className="flex items-center gap-2.5 font-semibold text-emerald-300">
-            <CheckCircle2 className="h-5 w-5" />
-            <span>Files Authenticated and Restored!</span>
-          </div>
-          <p className="mt-2 text-xs text-zinc-300">
-            Original: <strong className="text-white">{result.originalName}</strong> ({formatBytes(result.originalSize)}, {result.itemCount} item(s)) in {result.durationMs} ms
-          </p>
-          <p className="mt-1 break-all font-mono text-xs text-emerald-200">
-            Restored to: {result.restoredPath}
-          </p>
+      {!busy && doneCount > 0 && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm font-medium text-emerald-300">
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
+          <span>
+            Decrypted and authenticated {doneCount} of {queue.length} binary(ies)!
+          </span>
         </div>
       )}
 
       <div className="flex justify-end">
         <button
           type="button"
-          disabled={busy || !report}
+          disabled={busy || queue.length === 0}
           onClick={handleDecrypt}
           className="inline-flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Unlock className="h-4 w-4" />
-          {busy ? "Decrypting..." : "Decrypt Binary"}
+          {busy
+            ? "Decrypting..."
+            : queue.length > 1
+            ? `Decrypt ${queue.length} Binaries`
+            : "Decrypt Binary"}
         </button>
       </div>
     </div>
