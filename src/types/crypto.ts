@@ -222,3 +222,17 @@ export interface DecryptedNote {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface SplitResult {
+  sourcePath: string;
+  partPaths: string[];
+  partCount: number;
+  partSizeBytes: number;
+  totalSize: number;
+}
+
+export interface MergeResult {
+  outputPath: string;
+  partCount: number;
+  totalSize: number;
+}

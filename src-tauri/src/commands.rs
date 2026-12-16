@@ -18,6 +18,9 @@ use crate::crypto::signatures::{
     generate_signing_keypair, sign_file_hybrid, verify_file_hybrid, SignResult,
     SigningKeySummary, SigningVault, VerifySignatureReport,
 };
+use crate::crypto::splitter::{
+    merge_part_files, split_binary_file, strip_part_suffix, MergeResult, SplitResult,
+};
 use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
@@ -316,6 +319,41 @@ pub fn shamir_split(secret: String, threshold: u8, total: u8) -> Result<Vec<Stri
 #[tauri::command]
 pub fn shamir_combine(shares: Vec<String>) -> Result<String> {
     combine_shares(&shares)
+}
+
+#[tauri::command]
+pub async fn split_binary(
+    app: AppHandle,
+    file_path: String,
+    part_size_mib: u64,
+) -> Result<SplitResult> {
+    tokio::task::spawn_blocking(move || {
+        split_binary_file(&file_path, part_size_mib, |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn merge_binary(
+    app: AppHandle,
+    part_path: String,
+    dest_path: Option<String>,
+) -> Result<MergeResult> {
+    tokio::task::spawn_blocking(move || {
+        let p = Path::new(&part_path);
+        let out = match dest_path {
+            Some(d) if !d.trim().is_empty() => std::path::PathBuf::from(d),
+            _ => strip_part_suffix(p).unwrap_or_else(|| p.with_extension("yec")),
+        };
+        merge_part_files(p, &out, |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
 
 #[tauri::command]

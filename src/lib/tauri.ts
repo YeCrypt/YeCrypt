@@ -15,10 +15,12 @@ import type {
   KeyPairSummary,
   LaunchAction,
   LockConfigPublic,
+  MergeResult,
   NoteMetadata,
   PathInfo,
   SignResult,
   SigningKeySummary,
+  SplitResult,
   VerifyLockResult,
   VerifySignatureReport,
   WindowsIntegrationStatus,
@@ -134,6 +136,10 @@ export const api = {
     invoke<string[]>("shamir_split", { secret, threshold, total }),
   shamirCombine: (shares: string[]) =>
     invoke<string>("shamir_combine", { shares }),
+  splitBinary: (filePath: string, partSizeMib: number) =>
+    invoke<SplitResult>("split_binary", { filePath, partSizeMib }),
+  mergeBinary: (partPath: string, destPath: string | null) =>
+    invoke<MergeResult>("merge_binary", { partPath, destPath }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

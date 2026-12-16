@@ -15,6 +15,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { ShamirPage } from "./pages/ShamirPage";
 import { ShredderPage } from "./pages/ShredderPage";
 import { SignaturesPage } from "./pages/SignaturesPage";
+import { SplitPage } from "./pages/SplitPage";
 import type { LockConfigPublic } from "./types/crypto";
 
 function AppShell() {
@@ -113,6 +114,7 @@ function AppShell() {
           <Route path="shamir" element={<ShamirPage />} />
           <Route path="signatures" element={<SignaturesPage />} />
           <Route path="inspect" element={<InspectorPage />} />
+          <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="shredder" element={<ShredderPage />} />
           <Route path="architecture" element={<ArchitecturePage />} />

@@ -74,8 +74,15 @@ export function DecryptPage() {
 
   const addBinaryPaths = async (paths: string[]) => {
     setError(null);
+    const normalized = Array.from(
+      new Set(
+        paths.map((p) =>
+          /\.part\d+$/i.test(p) ? p.replace(/\.part\d+$/i, ".part001") : p
+        )
+      )
+    );
     const loaded: QueuedBinary[] = [];
-    for (const p of paths) {
+    for (const p of normalized) {
       try {
         const info = await api.inspectTarget(p);
         const name = p.split(/[\\/]/).pop() || p;
@@ -140,8 +147,8 @@ export function DecryptPage() {
     const selected = await open({
       directory: false,
       multiple: true,
-      title: "Select one or more YeCrypt binaries (.yec / .bin)",
-      filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin"] }],
+      title: "Select one or more YeCrypt binaries (.yec / .bin / .part001)",
+      filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin", "part001"] }],
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -322,7 +329,14 @@ export function DecryptPage() {
                       <FileKey2 className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">{item.name}</p>
+                      <p className="truncate text-sm font-medium text-white">
+                        {item.name}
+                        {/\.part\d+$/i.test(item.path) && (
+                          <span className="ml-2 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                            AUTO-MERGE PARTS
+                          </span>
+                        )}
+                      </p>
                       <p className="mt-0.5 truncate text-[11px] text-zinc-400">
                         <span className="text-cyan-300">{item.report.keyMode}</span> &bull;{" "}
                         {item.report.cipher} &bull; {item.report.sourceKind}

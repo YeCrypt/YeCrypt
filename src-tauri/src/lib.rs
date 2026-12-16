@@ -110,6 +110,8 @@ pub fn run() {
             commands::delete_secure_note,
             commands::shamir_split,
             commands::shamir_combine,
+            commands::split_binary,
+            commands::merge_binary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");
