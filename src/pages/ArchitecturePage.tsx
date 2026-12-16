@@ -1,17 +1,26 @@
-import { Atom, Cpu, Layers, ShieldCheck } from "lucide-react";
+import {
+  Atom,
+  Cpu,
+  Flame,
+  Hash,
+  KeyRound,
+  Layers,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 
 const layers = [
   {
     icon: Atom,
-    title: "1. Post-Quantum Key Exchange (NIST FIPS 203)",
-    subtitle: "ML-KEM-1024 + X25519 Hybrid KEM",
-    desc: "Combines NIST-standardized ML-KEM-1024 (Category 5, equivalent to AES-256 against quantum computers) with ephemeral X25519. Even if one primitive were broken, the shared secret remains secure.",
+    title: "1. Multi-Recipient Post-Quantum KEM (NIST FIPS 203)",
+    subtitle: "ML-KEM-1024 + X25519 Hybrid",
+    desc: "Combines NIST-standardized ML-KEM-1024 (Category 5, 64-byte FIPS 203 seeds) with ephemeral X25519. Supports up to 64 recipients per container by wrapping a 256-bit session key per recipient via HKDF-SHA3-512 + XChaCha20-Poly1305.",
   },
   {
     icon: Cpu,
-    title: "2. GPU/ASIC-Resistant Key Derivation",
-    subtitle: "Argon2id + HKDF-SHA3-512",
-    desc: "Passphrases are hardened with Argon2id (64 MiB to 256 MiB memory cost) and mixed with ML-KEM-1024 and X25519 secrets via HKDF-SHA3-512 with domain separation to derive independent data and metadata keys.",
+    title: "2. 3-Factor Key Derivation (3FA)",
+    subtitle: "Argon2id + Physical Keyfile + HKDF-SHA3-512",
+    desc: "Passphrases are hardened with Argon2id (64 MiB to 256 MiB memory cost) and optionally mixed with an arbitrary Physical Keyfile (stream-hashed with SHA3-256) and the PQC session key through HKDF-SHA3-512 to derive independent data and metadata keys.",
   },
   {
     icon: ShieldCheck,
@@ -21,9 +30,33 @@ const layers = [
   },
   {
     icon: Layers,
-    title: "4. Self-Describing Binary Container (YECR)",
-    subtitle: "Tamper & Truncation Protection",
-    desc: "Every chunk authenticates (header_hash || chunk_index || is_final), preventing chunk reordering, truncation, or silent bit flips. Original filenames and metadata are also encrypted.",
+    title: "4. Self-Describing Binary Container (YECR v2)",
+    subtitle: "Tamper, Reorder & Truncation Protection",
+    desc: "Every chunk authenticates (SHA3-256(header) || chunk_index || is_final), preventing reordering, truncation, or silent bit flips. Original filenames, sizes, and timestamps are encrypted inside chunk 0.",
+  },
+  {
+    icon: Hash,
+    title: "5. 20-Algorithm Streaming Hasher & Verifier",
+    subtitle: "SHA-2, SHA-3, BLAKE2/3, xxHash & Checksums",
+    desc: "Computes 20 digests (MD5, SHA-1, SHA-224/256/384/512, SHA3-256/384/512, BLAKE2b/2s/3, XXH32/64/3/128, CRC32/64, Adler32) in a single 64 KiB pass, with GNU/SFV/JSON export and batch folder manifest verification.",
+  },
+  {
+    icon: Flame,
+    title: "6. Multi-Pass Shredder & Anti-Forensics",
+    subtitle: "1-Pass / 3-Pass / 7-Pass Wipe",
+    desc: "Overwrites files and recursive folders with SysRng random bytes, 0xFF, and 0x00, flushes and syncs to disk after each pass, truncates to 0 bytes, and scrambles filenames before unlinking.",
+  },
+  {
+    icon: KeyRound,
+    title: "7. SysRng Secret Generator & Clipboard Guard",
+    subtitle: "Unbiased Rejection Sampling + 30s Auto-Clear",
+    desc: "Generates Diceware passphrases and random passwords directly from OS CSPRNG (SysRng) with live bit-entropy estimation. Copied keys and secrets are automatically wiped from the clipboard after 30 seconds.",
+  },
+  {
+    icon: ShieldAlert,
+    title: "8. Master Lock, Auto-Lock & Self-Destroy",
+    subtitle: "Argon2id Vault Guard + Threshold Wipe",
+    desc: "Locks the application after configurable inactivity using an Argon2id-hashed Master Passphrase. When Self-Destroy is armed, consecutive failed unlock or decryption attempts trigger a 3-pass shred of the local key vault or target binary.",
   },
 ];
 
@@ -35,7 +68,7 @@ export function ArchitecturePage() {
           Post-Quantum Cryptographic Architecture
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Technical overview of the cryptographic primitives executed natively in Rust inside YeCrypt.
+          Technical overview of all cryptographic, hashing, anti-forensic, and vault protection layers executed natively in Rust.
         </p>
       </header>
 
@@ -48,7 +81,7 @@ export function ArchitecturePage() {
               className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-lg"
             >
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
                   <Icon className="h-5 w-5" />
                 </div>
                 <div>
