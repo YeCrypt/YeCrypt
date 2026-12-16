@@ -80,6 +80,8 @@ export function InspectorPage() {
               ["Deflate Compression", report.compressed ? "Enabled" : "Disabled"],
               ["KDF", report.kdfInfo ?? "Not used"],
               ["Post-Quantum KEM", report.pqcInfo ?? "Not used"],
+              ["Physical Keyfile (3FA)", report.hasKeyfile ? "Required" : "None"],
+              ["PQC Recipients", `${report.recipientCount}`],
             ].map(([k, v]) => (
               <div
                 key={k}
@@ -96,14 +98,18 @@ export function InspectorPage() {
               Header Integrity (SHA3-256 AAD)
             </p>
             <p className="break-all font-mono text-xs text-cyan-300">{report.headerHashHex}</p>
-            {report.recipientFingerprintHex && (
+            {report.recipientFingerprintsHex.length > 0 && (
               <>
                 <p className="pt-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Recipient Key Fingerprint
+                  Recipient Key Fingerprints ({report.recipientFingerprintsHex.length})
                 </p>
-                <p className="break-all font-mono text-xs text-indigo-300">
-                  {report.recipientFingerprintHex}
-                </p>
+                <div className="space-y-1">
+                  {report.recipientFingerprintsHex.map((fp, i) => (
+                    <p key={fp} className="break-all font-mono text-xs text-indigo-300">
+                      #{i + 1}: {fp}
+                    </p>
+                  ))}
+                </div>
               </>
             )}
           </div>

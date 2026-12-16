@@ -114,7 +114,8 @@ mod tests {
             kdf_preset: KdfPreset::Standard,
             compress: true,
             passphrase: Some("CorrectHorseBatteryStaple!99".into()),
-            recipient_public_key_b64: None,
+            recipient_public_keys_b64: vec![],
+            keyfile_path: None,
             shred_original: false,
             shred_passes: 3,
         };
@@ -131,6 +132,7 @@ mod tests {
             passphrase: Some("CorrectHorseBatteryStaple!99".into()),
             key_id: None,
             key_passphrase: None,
+            keyfile_path: None,
         };
         let dec_res = decrypt_from_binary(&dec_req, None, |_| {}).unwrap();
         assert_eq!(fs::read(&dec_res.restored_path).unwrap(), content);
@@ -165,7 +167,8 @@ mod tests {
             kdf_preset: KdfPreset::Standard,
             compress: true,
             passphrase: Some("file-secret".into()),
-            recipient_public_key_b64: Some(keypair.public_key_b64.clone()),
+            recipient_public_keys_b64: vec![keypair.public_key_b64.clone()],
+            keyfile_path: None,
             shred_original: false,
             shred_passes: 3,
         };
@@ -178,6 +181,7 @@ mod tests {
             passphrase: Some("file-secret".into()),
             key_id: Some(keypair.id.clone()),
             key_passphrase: Some("key-secret".into()),
+            keyfile_path: None,
         };
         let dec_res = decrypt_from_binary(&dec_req, Some(&keypair), |_| {}).unwrap();
         assert_eq!(
@@ -188,6 +192,107 @@ mod tests {
             fs::read(PathBuf::from(&dec_res.restored_path).join("sub/b.bin")).unwrap(),
             vec![42u8; 100_000]
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn roundtrip_multi_recipient_and_keyfile_3fa() {
+        let dir = temp_dir("multi_3fa");
+        let src = dir.join("vault.txt");
+        let keyfile = dir.join("token.png");
+        let wrong_kf = dir.join("wrong.png");
+        let bin = dir.join("vault.yec");
+        let out1 = dir.join("out1");
+        let out2 = dir.join("out2");
+        fs::write(&src, b"Top secret 3FA multi-recipient payload").unwrap();
+        fs::write(&keyfile, b"arbitrary-binary-keyfile-entropy-12345").unwrap();
+        fs::write(&wrong_kf, b"different-keyfile").unwrap();
+
+        let kp1 = generate_hybrid_keypair("Recipient 1", None).unwrap();
+        let kp2 = generate_hybrid_keypair("Recipient 2", Some("pw2")).unwrap();
+        let kp3 = generate_hybrid_keypair("Outsider 3", None).unwrap();
+
+        let enc_req = EncryptRequest {
+            input_path: src.display().to_string(),
+            output_path: bin.display().to_string(),
+            cipher: CipherSuite::XChaCha20Poly1305,
+            key_mode: KeyMode::DualFactor,
+            kdf_preset: KdfPreset::Standard,
+            compress: true,
+            passphrase: Some("master-pass".into()),
+            recipient_public_keys_b64: vec![kp1.public_key_b64.clone(), kp2.public_key_b64.clone()],
+            keyfile_path: Some(keyfile.display().to_string()),
+            shred_original: false,
+            shred_passes: 3,
+        };
+        encrypt_to_binary(&enc_req, |_| {}).unwrap();
+
+        let report = inspect_binary(&bin.display().to_string()).unwrap();
+        assert!(report.has_keyfile);
+        assert_eq!(report.recipient_count, 2);
+
+        // Recipient 1 decrypts
+        let d1 = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out1.display().to_string(),
+                passphrase: Some("master-pass".into()),
+                key_id: Some(kp1.id.clone()),
+                key_passphrase: None,
+                keyfile_path: Some(keyfile.display().to_string()),
+            },
+            Some(&kp1),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(fs::read(&d1.restored_path).unwrap(), b"Top secret 3FA multi-recipient payload");
+
+        // Recipient 2 decrypts
+        let d2 = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out2.display().to_string(),
+                passphrase: Some("master-pass".into()),
+                key_id: Some(kp2.id.clone()),
+                key_passphrase: Some("pw2".into()),
+                keyfile_path: Some(keyfile.display().to_string()),
+            },
+            Some(&kp2),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(fs::read(&d2.restored_path).unwrap(), b"Top secret 3FA multi-recipient payload");
+
+        // Outsider 3 must fail
+        assert!(decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out1.display().to_string(),
+                passphrase: Some("master-pass".into()),
+                key_id: Some(kp3.id.clone()),
+                key_passphrase: None,
+                keyfile_path: Some(keyfile.display().to_string()),
+            },
+            Some(&kp3),
+            |_| {},
+        )
+        .is_err());
+
+        // Wrong keyfile must fail
+        assert!(decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out1.display().to_string(),
+                passphrase: Some("master-pass".into()),
+                key_id: Some(kp1.id.clone()),
+                key_passphrase: None,
+                keyfile_path: Some(wrong_kf.display().to_string()),
+            },
+            Some(&kp1),
+            |_| {},
+        )
+        .is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

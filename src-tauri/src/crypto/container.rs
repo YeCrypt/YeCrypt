@@ -17,13 +17,18 @@ use rand::rngs::SysRng;
 use rand_core::{Rng as _, UnwrapErr};
 use sha3::{Digest, Sha3_256};
 use walkdir::WalkDir;
+use zeroize::Zeroizing;
 
-use crate::crypto::kdf::{combine_keys, derive_argon2id};
-use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord};
+use crate::crypto::kdf::{
+    combine_keys, derive_argon2id, derive_recipient_wrap_key, hash_keyfile,
+};
+use crate::crypto::pqc::{
+    compute_fingerprint, hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord,
+};
 use crate::crypto::shredder::shred_path;
 use crate::crypto::types::{
     BinaryHeader, CipherSuite, CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest,
-    EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcHeaderParams,
+    EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcRecipientSlot,
     SourceKind, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
 };
 use crate::error::{Result, YeCryptError};
@@ -49,6 +54,7 @@ fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
     buf.push(header.key_mode as u8);
     buf.push(header.source_kind as u8);
     buf.push(u8::from(header.compressed));
+    buf.push(u8::from(header.has_keyfile));
     buf.extend_from_slice(&header.chunk_size.to_le_bytes());
     buf.extend_from_slice(&header.base_nonce);
 
@@ -63,16 +69,18 @@ fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
         None => buf.push(0),
     }
 
-    match &header.pqc {
-        Some(pqc) => {
-            buf.push(1);
-            let ct_len = pqc.ml_kem_ct.len() as u32;
-            buf.extend_from_slice(&ct_len.to_le_bytes());
-            buf.extend_from_slice(&pqc.ml_kem_ct);
-            buf.extend_from_slice(&pqc.ephemeral_x25519_pk);
-            buf.extend_from_slice(&pqc.recipient_fingerprint);
-        }
-        None => buf.push(0),
+    let count = header.recipients.len() as u16;
+    buf.extend_from_slice(&count.to_le_bytes());
+    for slot in &header.recipients {
+        let ct_len = slot.ml_kem_ct.len() as u32;
+        buf.extend_from_slice(&ct_len.to_le_bytes());
+        buf.extend_from_slice(&slot.ml_kem_ct);
+        buf.extend_from_slice(&slot.ephemeral_x25519_pk);
+        buf.extend_from_slice(&slot.recipient_fingerprint);
+        buf.extend_from_slice(&slot.wrap_nonce);
+        let wk_len = slot.wrapped_session_key.len() as u16;
+        buf.extend_from_slice(&wk_len.to_le_bytes());
+        buf.extend_from_slice(&slot.wrapped_session_key);
     }
 
     buf
@@ -124,6 +132,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     let key_mode = KeyMode::try_from(read_exact_u8(reader)?)?;
     let source_kind = SourceKind::try_from(read_exact_u8(reader)?)?;
     let compressed = read_exact_u8(reader)? != 0;
+    let has_keyfile = read_exact_u8(reader)? != 0;
     let chunk_size = read_exact_u32(reader)?;
     if chunk_size == 0 || chunk_size > 16 * 1024 * 1024 {
         return Err(YeCryptError::InvalidFormat("Invalid chunk size".into()));
@@ -153,8 +162,12 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         None
     };
 
-    let has_pqc = read_exact_u8(reader)? != 0;
-    let pqc = if has_pqc {
+    let recipient_count = read_exact_u16(reader)? as usize;
+    if recipient_count > 64 {
+        return Err(YeCryptError::InvalidFormat("Too many PQC recipients".into()));
+    }
+    let mut recipients = Vec::with_capacity(recipient_count);
+    for _ in 0..recipient_count {
         let ct_len = read_exact_u32(reader)? as usize;
         if ct_len != 1568 {
             return Err(YeCryptError::InvalidFormat(format!(
@@ -173,14 +186,26 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         reader.read_exact(&mut recipient_fingerprint).map_err(|_| {
             YeCryptError::InvalidFormat("Truncated recipient fingerprint".into())
         })?;
-        Some(PqcHeaderParams {
+        let mut wrap_nonce = [0u8; 24];
+        reader.read_exact(&mut wrap_nonce).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated wrap nonce".into())
+        })?;
+        let wk_len = read_exact_u16(reader)? as usize;
+        if wk_len != 48 {
+            return Err(YeCryptError::InvalidFormat("Invalid wrapped session key length".into()));
+        }
+        let mut wrapped_session_key = vec![0u8; wk_len];
+        reader.read_exact(&mut wrapped_session_key).map_err(|_| {
+            YeCryptError::InvalidFormat("Truncated wrapped session key".into())
+        })?;
+        recipients.push(PqcRecipientSlot {
             ml_kem_ct,
             ephemeral_x25519_pk,
             recipient_fingerprint,
-        })
-    } else {
-        None
-    };
+            wrap_nonce,
+            wrapped_session_key,
+        });
+    }
 
     let header = BinaryHeader {
         version,
@@ -188,10 +213,11 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         key_mode,
         source_kind,
         compressed,
+        has_keyfile,
         chunk_size,
         base_nonce,
         kdf,
-        pqc,
+        recipients,
     };
     let raw_bytes = serialize_header(&header);
     Ok((header, raw_bytes))
@@ -435,27 +461,64 @@ where
         KeyMode::PqcHybrid => (None, None),
     };
 
-    let (pqc_header, ml_kem_ss, x25519_ss) = match req.key_mode {
+    let keyfile_digest = match req.keyfile_path.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(kf) => Some(hash_keyfile(kf.trim())?),
+        None => None,
+    };
+    let has_keyfile = keyfile_digest.is_some();
+
+    let (recipients, session_key) = match req.key_mode {
         KeyMode::PqcHybrid | KeyMode::DualFactor => {
-            let pk_b64 = req
-                .recipient_public_key_b64
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| {
-                    YeCryptError::InvalidKey("ML-KEM-1024 public key is required".into())
-                })?;
-            let encap = hybrid_encapsulate(pk_b64)?;
-            (
-                Some(PqcHeaderParams {
+            if req.recipient_public_keys_b64.is_empty() {
+                return Err(YeCryptError::InvalidKey(
+                    "At least one ML-KEM-1024 public key is required".into(),
+                ));
+            }
+            if req.recipient_public_keys_b64.len() > 64 {
+                return Err(YeCryptError::InvalidKey(
+                    "Maximum 64 recipients per binary".into(),
+                ));
+            }
+
+            let mut sk = Zeroizing::new([0u8; 32]);
+            rng.fill_bytes(&mut *sk);
+
+            let mut slots = Vec::with_capacity(req.recipient_public_keys_b64.len());
+            for pk_b64 in &req.recipient_public_keys_b64 {
+                let encap = hybrid_encapsulate(pk_b64)?;
+                let wrap_key = derive_recipient_wrap_key(
+                    &encap.ml_kem_ss,
+                    &encap.x25519_ss,
+                    &encap.recipient_fingerprint,
+                )?;
+                let mut wrap_nonce = [0u8; 24];
+                rng.fill_bytes(&mut wrap_nonce);
+
+                let wrap_cipher = XChaCha20Poly1305::new((&*wrap_key).into());
+                let nonce = XNonce::try_from(wrap_nonce.as_slice())
+                    .map_err(|_| YeCryptError::PqcError("Invalid wrap nonce".into()))?;
+                let wrapped = wrap_cipher
+                    .encrypt(
+                        &nonce,
+                        Payload {
+                            msg: sk.as_slice(),
+                            aad: &encap.recipient_fingerprint,
+                        },
+                    )
+                    .map_err(|_| YeCryptError::PqcError("Failed to wrap session key".into()))?;
+
+                slots.push(PqcRecipientSlot {
                     ml_kem_ct: encap.ml_kem_ct,
                     ephemeral_x25519_pk: encap.ephemeral_x25519_pk,
                     recipient_fingerprint: encap.recipient_fingerprint,
-                }),
-                Some(encap.ml_kem_ss),
-                Some(encap.x25519_ss),
-            )
+                    wrap_nonce,
+                    wrapped_session_key: wrapped,
+                });
+            }
+
+            (slots, Some(sk))
         }
-        KeyMode::Passphrase => (None, None, None),
+        KeyMode::Passphrase => (Vec::new(), None),
     };
 
     let header = BinaryHeader {
@@ -464,10 +527,11 @@ where
         key_mode: req.key_mode,
         source_kind,
         compressed: req.compress,
+        has_keyfile,
         chunk_size: DEFAULT_CHUNK_SIZE as u32,
         base_nonce,
         kdf: kdf_header,
-        pqc: pqc_header,
+        recipients,
     };
 
     let header_bytes = serialize_header(&header);
@@ -475,8 +539,8 @@ where
 
     let derived = combine_keys(
         passphrase_key.as_deref(),
-        ml_kem_ss.as_deref(),
-        x25519_ss.as_deref(),
+        session_key.as_deref(),
+        keyfile_digest.as_deref(),
         &header_hash,
     )?;
 
@@ -691,31 +755,84 @@ where
         KeyMode::PqcHybrid => None,
     };
 
-    let (ml_kem_ss, x25519_ss) = match header.key_mode {
-        KeyMode::PqcHybrid | KeyMode::DualFactor => {
-            let pqc = header.pqc.as_ref().ok_or_else(|| {
-                YeCryptError::InvalidFormat("Missing ML-KEM-1024 parameters".into())
+    let keyfile_digest = if header.has_keyfile {
+        let kf = req
+            .keyfile_path
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                YeCryptError::InvalidKey("A physical Keyfile (3FA) is required to decrypt this binary".into())
             })?;
+        Some(hash_keyfile(kf.trim())?)
+    } else {
+        None
+    };
+
+    let session_key = match header.key_mode {
+        KeyMode::PqcHybrid | KeyMode::DualFactor => {
+            if header.recipients.is_empty() {
+                return Err(YeCryptError::InvalidFormat("Missing ML-KEM-1024 recipient slots".into()));
+            }
             let rec = key_record.ok_or_else(|| {
                 YeCryptError::InvalidKey(
                     "ML-KEM-1024 private key is required for this binary".into(),
                 )
             })?;
-            let (ml, x) = hybrid_decapsulate(
+
+            // Match recipient slot by SHA3-256 fingerprint of the stored public key
+            let rec_fp = {
+                use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+                let raw = B64
+                    .decode(rec.public_key_b64.trim())
+                    .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+                compute_fingerprint(&raw)
+            };
+
+            let slot = header
+                .recipients
+                .iter()
+                .find(|s| s.recipient_fingerprint == rec_fp)
+                .ok_or_else(|| {
+                    YeCryptError::InvalidKey(
+                        "Selected private key does not match any recipient in this binary".into(),
+                    )
+                })?;
+
+            let (ml_ss, x_ss) = hybrid_decapsulate(
                 rec,
                 req.key_passphrase.as_deref(),
-                &pqc.ml_kem_ct,
-                &pqc.ephemeral_x25519_pk,
+                &slot.ml_kem_ct,
+                &slot.ephemeral_x25519_pk,
             )?;
-            (Some(ml), Some(x))
+
+            let wrap_key = derive_recipient_wrap_key(&ml_ss, &x_ss, &slot.recipient_fingerprint)?;
+            let wrap_cipher = XChaCha20Poly1305::new((&*wrap_key).into());
+            let nonce = XNonce::try_from(slot.wrap_nonce.as_slice())
+                .map_err(|_| YeCryptError::InvalidFormat("Invalid wrap nonce".into()))?;
+            let plain_sk = wrap_cipher
+                .decrypt(
+                    &nonce,
+                    Payload {
+                        msg: slot.wrapped_session_key.as_slice(),
+                        aad: &slot.recipient_fingerprint,
+                    },
+                )
+                .map_err(|_| YeCryptError::AuthenticationFailed)?;
+
+            let mut sk = Zeroizing::new([0u8; 32]);
+            if plain_sk.len() != 32 {
+                return Err(YeCryptError::AuthenticationFailed);
+            }
+            sk.copy_from_slice(&plain_sk);
+            Some(sk)
         }
-        KeyMode::Passphrase => (None, None),
+        KeyMode::Passphrase => None,
     };
 
     let derived = combine_keys(
         passphrase_key.as_deref(),
-        ml_kem_ss.as_deref(),
-        x25519_ss.as_deref(),
+        session_key.as_deref(),
+        keyfile_digest.as_deref(),
         &header_hash,
     )?;
 
@@ -894,17 +1011,22 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
         )
     });
 
-    let pqc_info = header.pqc.as_ref().map(|p| {
-        format!(
-            "ML-KEM-1024 (FIPS 203, {} bytes CT) + X25519 Ephemeral",
-            p.ml_kem_ct.len()
-        )
-    });
+    let pqc_info = if !header.recipients.is_empty() {
+        Some(format!(
+            "ML-KEM-1024 (FIPS 203, {} bytes CT) + X25519 Ephemeral ({} recipient{})",
+            header.recipients[0].ml_kem_ct.len(),
+            header.recipients.len(),
+            if header.recipients.len() == 1 { "" } else { "s" }
+        ))
+    } else {
+        None
+    };
 
-    let recipient_fingerprint_hex = header
-        .pqc
-        .as_ref()
-        .map(|p| hex::encode(p.recipient_fingerprint));
+    let recipient_fingerprints_hex: Vec<String> = header
+        .recipients
+        .iter()
+        .map(|s| hex::encode(s.recipient_fingerprint))
+        .collect();
 
     Ok(InspectReport {
         file_path: file_path.to_string(),
@@ -931,7 +1053,9 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
         estimated_chunks,
         kdf_info,
         pqc_info,
-        recipient_fingerprint_hex,
+        has_keyfile: header.has_keyfile,
+        recipient_count: header.recipients.len(),
+        recipient_fingerprints_hex,
         header_hash_hex: hex::encode(header_hash),
         hex_preview,
     })

@@ -20,7 +20,8 @@ export interface EncryptRequest {
   kdfPreset: KdfPreset;
   compress: boolean;
   passphrase: string | null;
-  recipientPublicKeyB64: string | null;
+  recipientPublicKeysB64: string[];
+  keyfilePath: string | null;
   shredOriginal: boolean;
   shredPasses: number;
 }
@@ -31,6 +32,7 @@ export interface DecryptRequest {
   passphrase: string | null;
   keyId: string | null;
   keyPassphrase: string | null;
+  keyfilePath: string | null;
 }
 
 export interface EncryptResult {
@@ -68,7 +70,9 @@ export interface InspectReport {
   estimatedChunks: number;
   kdfInfo: string | null;
   pqcInfo: string | null;
-  recipientFingerprintHex: string | null;
+  hasKeyfile: boolean;
+  recipientCount: number;
+  recipientFingerprintsHex: string[];
   headerHashHex: string;
   hexPreview: string[];
 }

@@ -40,6 +40,7 @@ export function DecryptPage() {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [selectedKeyId, setSelectedKeyId] = useState("");
   const [keyPassphrase, setKeyPassphrase] = useState("");
+  const [keyfilePath, setKeyfilePath] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [batchLabel, setBatchLabel] = useState("");
@@ -91,14 +92,12 @@ export function DecryptPage() {
 
     if (!selectedKeyId && keys.length > 0) {
       for (const item of loaded) {
-        if (item.report.recipientFingerprintHex) {
-          const match = keys.find(
-            (k) => k.fingerprintHex === item.report.recipientFingerprintHex
-          );
-          if (match) {
-            setSelectedKeyId(match.id);
-            break;
-          }
+        const match = keys.find((k) =>
+          item.report.recipientFingerprintsHex.includes(k.fingerprintHex)
+        );
+        if (match) {
+          setSelectedKeyId(match.id);
+          break;
         }
       }
     }
@@ -144,6 +143,15 @@ export function DecryptPage() {
     if (dir && !Array.isArray(dir)) setOutputDir(dir);
   };
 
+  const handleSelectKeyfile = async () => {
+    const selected = await open({
+      directory: false,
+      multiple: false,
+      title: "Select physical Keyfile (3FA)",
+    });
+    if (selected && !Array.isArray(selected)) setKeyfilePath(selected);
+  };
+
   const needsPassphrase = queue.some(
     (q) =>
       q.report.keyMode.includes("Passphrase") ||
@@ -152,6 +160,7 @@ export function DecryptPage() {
   const needsPqcKey = queue.some((q) =>
     q.report.keyMode.includes("ML-KEM-1024")
   );
+  const needsKeyfile = queue.some((q) => q.report.hasKeyfile);
   const selectedKey = keys.find((k) => k.id === selectedKeyId);
 
   const handleDecrypt = async () => {
@@ -173,9 +182,9 @@ export function DecryptPage() {
         item.report.keyMode.includes("Dual-Factor");
       const itemNeedsPqc = item.report.keyMode.includes("ML-KEM-1024");
 
-      const autoMatchedKey = item.report.recipientFingerprintHex
-        ? keys.find((k) => k.fingerprintHex === item.report.recipientFingerprintHex)
-        : undefined;
+      const autoMatchedKey = keys.find((k) =>
+        item.report.recipientFingerprintsHex.includes(k.fingerprintHex)
+      );
       const effectiveKey =
         selectedKey ?? autoMatchedKey;
 
@@ -198,6 +207,7 @@ export function DecryptPage() {
           passphrase: itemNeedsPass ? passphrase : null,
           keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
           keyPassphrase: effectiveKey?.hasPassphrase ? keyPassphrase : null,
+          keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
         });
         setOutcomes((prev) => ({
           ...prev,
@@ -363,7 +373,7 @@ export function DecryptPage() {
       </section>
 
       {/* Step 2: Credentials */}
-      {queue.length > 0 && (needsPqcKey || needsPassphrase) && (
+      {queue.length > 0 && (needsPqcKey || needsPassphrase || needsKeyfile) && (
         <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
             2. Decryption Credentials
@@ -381,8 +391,8 @@ export function DecryptPage() {
               >
                 <option value="">-- Auto-match by fingerprint or select key --</option>
                 {keys.map((k) => {
-                  const matched = queue.some(
-                    (q) => q.report.recipientFingerprintHex === k.fingerprintHex
+                  const matched = queue.some((q) =>
+                    q.report.recipientFingerprintsHex.includes(k.fingerprintHex)
                   );
                   return (
                     <option key={k.id} value={k.id}>
@@ -422,6 +432,30 @@ export function DecryptPage() {
                 placeholder="Enter the passphrase used during encryption..."
                 className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
               />
+            </div>
+          )}
+
+          {needsKeyfile && (
+            <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4">
+              <label className="block text-xs font-semibold text-indigo-300">
+                Physical Keyfile Required (3FA)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={keyfilePath}
+                  onChange={(e) => setKeyfilePath(e.target.value)}
+                  placeholder="Select the exact Keyfile used during encryption..."
+                  className="flex-1 rounded-xl border border-zinc-800/80 bg-black px-3 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSelectKeyfile}
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-indigo-500/50"
+                >
+                  Select Keyfile...
+                </button>
+              </div>
             </div>
           )}
         </section>

@@ -7,11 +7,13 @@ import {
   Eye,
   EyeOff,
   FileArchive,
+  FileKey2,
   FilePlus2,
   Folder,
   FolderPlus,
   KeyRound,
   Lock,
+  Plus,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -55,8 +57,10 @@ export function EncryptPage() {
   const [genOpen, setGenOpen] = useState(false);
 
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
-  const [selectedKeyId, setSelectedKeyId] = useState<string>("");
-  const [customPublicKey, setCustomPublicKey] = useState("");
+  const [selectedKeyIds, setSelectedKeyIds] = useState<string[]>([]);
+  const [externalKeys, setExternalKeys] = useState<string[]>([]);
+  const [externalDraft, setExternalDraft] = useState("");
+  const [keyfilePath, setKeyfilePath] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [batchLabel, setBatchLabel] = useState("");
@@ -68,7 +72,7 @@ export function EncryptPage() {
       .listKeys()
       .then((list) => {
         setKeys(list);
-        if (list.length > 0) setSelectedKeyId(list[0].id);
+        if (list.length > 0) setSelectedKeyIds([list[0].id]);
       })
       .catch(() => {});
 
@@ -172,11 +176,37 @@ export function EncryptPage() {
     if (chosen) setCustomSingleOutput(chosen);
   };
 
-  const resolvedPublicKey = (): string | null => {
-    if (keyMode === "Passphrase") return null;
-    if (selectedKeyId === "__custom__") return customPublicKey.trim() || null;
-    const found = keys.find((k) => k.id === selectedKeyId);
-    return found?.publicKeyB64 ?? (customPublicKey.trim() || null);
+  const toggleRecipientKey = (id: string) => {
+    setSelectedKeyIds((prev) =>
+      prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]
+    );
+  };
+
+  const addExternalKey = () => {
+    const trimmed = externalDraft.trim();
+    if (!trimmed) return;
+    if (!externalKeys.includes(trimmed)) {
+      setExternalKeys((prev) => [...prev, trimmed]);
+    }
+    setExternalDraft("");
+  };
+
+  const handleSelectKeyfile = async () => {
+    const selected = await open({
+      directory: false,
+      multiple: false,
+      title: "Select arbitrary Keyfile (photo, USB token, binary)",
+    });
+    if (selected && !Array.isArray(selected)) setKeyfilePath(selected);
+  };
+
+  const resolvedPublicKeys = (): string[] => {
+    if (keyMode === "Passphrase") return [];
+    const fromVault = keys
+      .filter((k) => selectedKeyIds.includes(k.id))
+      .map((k) => k.publicKeyB64);
+    const pending = externalDraft.trim() ? [externalDraft.trim()] : [];
+    return Array.from(new Set([...fromVault, ...externalKeys, ...pending]));
   };
 
   const handleEncrypt = async () => {
@@ -196,9 +226,9 @@ export function EncryptPage() {
         return;
       }
     }
-    const pubKey = resolvedPublicKey();
-    if ((keyMode === "PqcHybrid" || keyMode === "DualFactor") && !pubKey) {
-      setError("Select an ML-KEM-1024 key from the PQC Key Vault or paste a public key.");
+    const pubKeys = resolvedPublicKeys();
+    if ((keyMode === "PqcHybrid" || keyMode === "DualFactor") && pubKeys.length === 0) {
+      setError("Select at least one ML-KEM-1024 key from the PQC Key Vault or add an external public key.");
       return;
     }
 
@@ -232,7 +262,8 @@ export function EncryptPage() {
           kdfPreset,
           compress,
           passphrase: keyMode === "PqcHybrid" ? null : passphrase,
-          recipientPublicKeyB64: pubKey,
+          recipientPublicKeysB64: pubKeys,
+          keyfilePath: keyfilePath.trim() || null,
           shredOriginal,
           shredPasses,
         });
@@ -507,41 +538,91 @@ export function EncryptPage() {
           ))}
         </div>
 
-        {/* Key Selection for PQC */}
+        {/* Key Selection for Multi-Recipient PQC */}
         {(keyMode === "PqcHybrid" || keyMode === "DualFactor") && (
           <div className="space-y-3 rounded-xl border border-zinc-800/80 bg-black/80 p-4">
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
                 <KeyRound className="h-4 w-4 text-cyan-400" />
-                Recipient Public Key (ML-KEM-1024 + X25519)
+                Recipients (ML-KEM-1024 + X25519) &mdash; Select 1 or More
               </label>
-              <span className="text-[11px] text-zinc-500">
-                {keys.length} key(s) in PQC Vault
+              <span className="text-[11px] text-cyan-300">
+                {resolvedPublicKeys().length} recipient(s) selected
               </span>
             </div>
 
-            <select
-              value={selectedKeyId}
-              onChange={(e) => setSelectedKeyId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
-            >
-              {keys.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.label} &mdash; FP: {k.fingerprintHex.slice(0, 16)}...
-                </option>
-              ))}
-              <option value="__custom__">Paste external public key (YEPK...)</option>
-            </select>
-
-            {(selectedKeyId === "__custom__" || keys.length === 0) && (
-              <textarea
-                rows={3}
-                value={customPublicKey}
-                onChange={(e) => setCustomPublicKey(e.target.value)}
-                placeholder="Paste Base64 public key here (YEPK...)"
-                className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
-              />
+            {keys.length > 0 && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {keys.map((k) => {
+                  const checked = selectedKeyIds.includes(k.id);
+                  return (
+                    <label
+                      key={k.id}
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition ${
+                        checked
+                          ? "border-cyan-500/50 bg-cyan-500/10 text-white"
+                          : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleRecipientKey(k.id)}
+                        className="h-3.5 w-3.5 accent-cyan-400"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{k.label}</p>
+                        <p className="truncate font-mono text-[10px] text-zinc-500">
+                          FP: {k.fingerprintHex.slice(0, 16)}...
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
             )}
+
+            {externalKeys.length > 0 && (
+              <div className="space-y-1.5">
+                {externalKeys.map((ek, idx) => (
+                  <div
+                    key={ek}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-300"
+                  >
+                    <span className="truncate">
+                      External #{idx + 1}: {ek.slice(0, 36)}...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExternalKeys((prev) => prev.filter((item) => item !== ek))
+                      }
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={externalDraft}
+                onChange={(e) => setExternalDraft(e.target.value)}
+                placeholder="Paste external Base64 public key (YEPK...) to add recipient"
+                className="flex-1 rounded-xl border border-zinc-800/80 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={addExternalKey}
+                className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+              >
+                <Plus className="h-3.5 w-3.5 text-cyan-400" />
+                Add
+              </button>
+            </div>
           </div>
         )}
 
@@ -612,6 +693,43 @@ export function EncryptPage() {
             )}
           </div>
         )}
+
+        {/* Optional Keyfile (3FA) */}
+        <div className="rounded-xl border border-zinc-800/80 bg-black/60 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileKey2 className="h-4 w-4 text-indigo-400" />
+              <span className="text-xs font-semibold text-zinc-200">
+                Physical Keyfile (Optional 3FA &mdash; mixed via SHA3-256 + HKDF-SHA3-512)
+              </span>
+            </div>
+            {keyfilePath && (
+              <button
+                type="button"
+                onClick={() => setKeyfilePath("")}
+                className="text-xs text-zinc-400 hover:text-rose-300"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={keyfilePath}
+              onChange={(e) => setKeyfilePath(e.target.value)}
+              placeholder="Optional: select any file (photo, USB key, binary) as an extra factor..."
+              className="flex-1 rounded-xl border border-zinc-800/80 bg-black px-3 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleSelectKeyfile}
+              className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-indigo-500/50"
+            >
+              Select Keyfile...
+            </button>
+          </div>
+        </div>
 
         {/* Cipher & KDF Options */}
         <div className="grid gap-4 pt-1 md:grid-cols-3">

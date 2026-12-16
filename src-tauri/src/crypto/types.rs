@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 4] = b"YECR";
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 pub const DEFAULT_CHUNK_SIZE: usize = 64 * 1024; // 64 KiB
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,10 +104,12 @@ pub struct KdfHeaderParams {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PqcHeaderParams {
+pub struct PqcRecipientSlot {
     pub ml_kem_ct: Vec<u8>,
     pub ephemeral_x25519_pk: [u8; 32],
     pub recipient_fingerprint: [u8; 32],
+    pub wrap_nonce: [u8; 24],
+    pub wrapped_session_key: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -117,10 +119,11 @@ pub struct BinaryHeader {
     pub key_mode: KeyMode,
     pub source_kind: SourceKind,
     pub compressed: bool,
+    pub has_keyfile: bool,
     pub chunk_size: u32,
     pub base_nonce: [u8; 24],
     pub kdf: Option<KdfHeaderParams>,
-    pub pqc: Option<PqcHeaderParams>,
+    pub recipients: Vec<PqcRecipientSlot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,7 +136,9 @@ pub struct EncryptRequest {
     pub kdf_preset: KdfPreset,
     pub compress: bool,
     pub passphrase: Option<String>,
-    pub recipient_public_key_b64: Option<String>,
+    #[serde(default)]
+    pub recipient_public_keys_b64: Vec<String>,
+    pub keyfile_path: Option<String>,
     #[serde(default)]
     pub shred_original: bool,
     #[serde(default = "default_shred_passes")]
@@ -152,6 +157,7 @@ pub struct DecryptRequest {
     pub passphrase: Option<String>,
     pub key_id: Option<String>,
     pub key_passphrase: Option<String>,
+    pub keyfile_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -195,7 +201,9 @@ pub struct InspectReport {
     pub estimated_chunks: u64,
     pub kdf_info: Option<String>,
     pub pqc_info: Option<String>,
-    pub recipient_fingerprint_hex: Option<String>,
+    pub has_keyfile: bool,
+    pub recipient_count: usize,
+    pub recipient_fingerprints_hex: Vec<String>,
     pub header_hash_hex: String,
     pub hex_preview: Vec<String>,
 }
