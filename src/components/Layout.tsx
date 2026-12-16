@@ -73,8 +73,8 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           })}
         </nav>
 
-        <div className="m-3 space-y-2.5">
-          {lockEnabled && (
+        {lockEnabled && (
+          <div className="m-3">
             <button
               type="button"
               onClick={onLockNow}
@@ -84,17 +84,8 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
               <Lock className="h-3.5 w-3.5" />
               <span>Lock Vault (Ctrl+Shift+L)</span>
             </button>
-          )}
-          <div className="rounded-xl border border-zinc-800/80 bg-black/80 p-3.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
-              <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-              <span>NIST FIPS 203 Ready</span>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-              ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305
-            </p>
           </div>
-        </div>
+        )}
       </aside>
 
       {/* Main Content */}
