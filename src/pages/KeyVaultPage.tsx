@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
+import { useClipboardAutoClear } from "../lib/clipboard";
 import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
@@ -24,7 +25,7 @@ export function KeyVaultPage() {
   const [label, setLabel] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
   const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
@@ -72,9 +73,7 @@ export function KeyVaultPage() {
   };
 
   const handleCopy = async (k: KeyPairSummary) => {
-    await navigator.clipboard.writeText(k.publicKeyB64);
-    setCopiedId(k.id);
-    setTimeout(() => setCopiedId(null), 2000);
+    await copy(k.id, k.publicKeyB64);
   };
 
   const handleExport = async (k: KeyPairSummary) => {
@@ -271,7 +270,7 @@ export function KeyVaultPage() {
                     {copiedId === k.id ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Copied
+                        Copied ({remaining}s)
                       </>
                     ) : (
                       <>

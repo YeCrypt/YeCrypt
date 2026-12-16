@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Dices, KeyRound, RefreshCw, X } from "lucide-react";
 import { api } from "../lib/tauri";
+import { useClipboardAutoClear } from "../lib/clipboard";
 import type { GeneratedSecret, GeneratorMode } from "../types/crypto";
 
 interface PasswordGeneratorModalProps {
@@ -27,7 +28,8 @@ export function PasswordGeneratorModal({
   const [symbols, setSymbols] = useState(true);
 
   const [generated, setGenerated] = useState<GeneratedSecret | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const copied = copiedId === "secret";
 
   const regenerate = useCallback(async () => {
     try {
@@ -81,9 +83,7 @@ export function PasswordGeneratorModal({
 
   const handleCopy = async () => {
     if (!generated) return;
-    await navigator.clipboard.writeText(generated.secret);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    await copy("secret", generated.secret);
   };
 
   return (
@@ -270,7 +270,7 @@ export function PasswordGeneratorModal({
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
-                Copied
+                Copied ({remaining}s)
               </>
             ) : (
               <>
