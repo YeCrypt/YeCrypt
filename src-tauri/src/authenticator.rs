@@ -82,6 +82,14 @@ pub struct OtpCodeView {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtpBatchImportResult {
+    pub imported_count: usize,
+    pub skipped_count: usize,
+    pub entries: Vec<OtpCodeView>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddOtpRequest {
@@ -249,6 +257,111 @@ impl AuthenticatorVault {
             }
         }
         self.add_entry(req)
+    }
+
+    pub fn import_uri_any(
+        &self,
+        uri: &str,
+        category: Option<String>,
+    ) -> Result<OtpBatchImportResult> {
+        let trimmed = uri.trim();
+        let reqs = if trimmed.starts_with("otpauth-migration://") {
+            parse_otpauth_migration_uri(trimmed)?
+        } else {
+            vec![parse_otpauth_uri(trimmed)?]
+        };
+        self.import_requests(reqs, category)
+    }
+
+    pub fn import_file_content(
+        &self,
+        content: &str,
+        category: Option<String>,
+    ) -> Result<OtpBatchImportResult> {
+        let trimmed = content.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
+            return Err(YeCryptError::InvalidFormat(
+                "Import file is empty.".into(),
+            ));
+        }
+
+        let mut reqs: Vec<AddOtpRequest> = Vec::new();
+        let mut skipped_count = 0usize;
+
+        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            let val: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| YeCryptError::Serialization(format!("Invalid JSON: {e}")))?;
+
+            // Detect password-encrypted Proton Authenticator / Aegis exports
+            let is_encrypted_proton = val.get("entries").and_then(|v| v.as_str()).is_some()
+                || (val.get("salt").is_some()
+                    && val.get("entries").and_then(|v| v.as_array()).is_none())
+                || (val.get("header").is_some() && val.get("db").and_then(|v| v.as_str()).is_some());
+            if is_encrypted_proton {
+                return Err(YeCryptError::InvalidFormat(
+                    "This export file is password-encrypted. Export it without a password (Proton Authenticator -> Export without password) and try again.".into(),
+                ));
+            }
+
+            extract_otp_from_json(&val, &mut reqs, &mut skipped_count);
+        } else {
+            for line in trimmed.lines() {
+                let l = line.trim();
+                if l.is_empty() || l.starts_with('#') {
+                    continue;
+                }
+                if l.starts_with("otpauth-migration://") {
+                    match parse_otpauth_migration_uri(l) {
+                        Ok(mut list) => reqs.append(&mut list),
+                        Err(_) => skipped_count += 1,
+                    }
+                } else if l.starts_with("otpauth://") {
+                    match parse_otpauth_uri(l) {
+                        Ok(req) => reqs.push(req),
+                        Err(_) => skipped_count += 1,
+                    }
+                } else {
+                    skipped_count += 1;
+                }
+            }
+        }
+
+        if reqs.is_empty() {
+            return Err(YeCryptError::InvalidFormat(
+                "No valid 2FA entries found in the imported file.".into(),
+            ));
+        }
+
+        let mut res = self.import_requests(reqs, category)?;
+        res.skipped_count += skipped_count;
+        Ok(res)
+    }
+
+    fn import_requests(
+        &self,
+        reqs: Vec<AddOtpRequest>,
+        category: Option<String>,
+    ) -> Result<OtpBatchImportResult> {
+        let cat_override = category
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+
+        let mut entries = Vec::new();
+        let mut skipped_count = 0usize;
+        for mut req in reqs {
+            if let Some(ref cat) = cat_override {
+                req.category = cat.clone();
+            }
+            match self.add_entry(req) {
+                Ok(view) => entries.push(view),
+                Err(_) => skipped_count += 1,
+            }
+        }
+        Ok(OtpBatchImportResult {
+            imported_count: entries.len(),
+            skipped_count,
+            entries,
+        })
     }
 
     pub fn list_codes(&self, now_unix: Option<u64>) -> Result<Vec<OtpCodeView>> {
@@ -658,6 +771,369 @@ pub fn parse_otpauth_uri(uri: &str) -> Result<AddOtpRequest> {
     })
 }
 
+pub fn encode_base32(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = String::with_capacity((bytes.len() * 8 + 4) / 5);
+    let mut buffer: u32 = 0;
+    let mut bits_left: u8 = 0;
+    for &b in bytes {
+        buffer = (buffer << 8) | (b as u32);
+        bits_left += 8;
+        while bits_left >= 5 {
+            bits_left -= 5;
+            let idx = ((buffer >> bits_left) & 0x1f) as usize;
+            out.push(ALPHABET[idx] as char);
+        }
+    }
+    if bits_left > 0 {
+        let idx = ((buffer << (5 - bits_left)) & 0x1f) as usize;
+        out.push(ALPHABET[idx] as char);
+    }
+    out
+}
+
+fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64> {
+    let mut val: u64 = 0;
+    let mut shift: u32 = 0;
+    while *pos < data.len() {
+        let b = data[*pos];
+        *pos += 1;
+        val |= ((b & 0x7f) as u64) << shift;
+        if b & 0x80 == 0 {
+            return Ok(val);
+        }
+        shift += 7;
+        if shift >= 64 {
+            return Err(YeCryptError::InvalidFormat(
+                "Malformed protobuf varint".into(),
+            ));
+        }
+    }
+    Err(YeCryptError::InvalidFormat(
+        "Unexpected EOF reading protobuf varint".into(),
+    ))
+}
+
+fn read_len_delimited<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a [u8]> {
+    let len = read_varint(data, pos)? as usize;
+    if *pos + len > data.len() {
+        return Err(YeCryptError::InvalidFormat(
+            "Protobuf field exceeds payload length".into(),
+        ));
+    }
+    let slice = &data[*pos..*pos + len];
+    *pos += len;
+    Ok(slice)
+}
+
+fn skip_pb_field(data: &[u8], pos: &mut usize, wire_type: u8) -> Result<()> {
+    match wire_type {
+        0 => {
+            let _ = read_varint(data, pos)?;
+        }
+        1 => {
+            if *pos + 8 > data.len() {
+                return Err(YeCryptError::InvalidFormat("Protobuf EOF".into()));
+            }
+            *pos += 8;
+        }
+        2 => {
+            let _ = read_len_delimited(data, pos)?;
+        }
+        5 => {
+            if *pos + 4 > data.len() {
+                return Err(YeCryptError::InvalidFormat("Protobuf EOF".into()));
+            }
+            *pos += 4;
+        }
+        _ => {
+            return Err(YeCryptError::InvalidFormat(format!(
+                "Unsupported protobuf wire type: {wire_type}"
+            )))
+        }
+    }
+    Ok(())
+}
+
+fn parse_google_otp_params(buf: &[u8]) -> Result<AddOtpRequest> {
+    let mut pos = 0;
+    let mut secret_bytes: Option<Zeroizing<Vec<u8>>> = None;
+    let mut name = String::new();
+    let mut issuer = String::new();
+    let mut algorithm = OtpAlgorithm::Sha1;
+    let mut digits: u8 = 6;
+    let mut otp_type = OtpType::Totp;
+    let mut counter: u64 = 0;
+
+    while pos < buf.len() {
+        let tag = read_varint(buf, &mut pos)?;
+        let field_num = tag >> 3;
+        let wire_type = (tag & 0x07) as u8;
+        match (field_num, wire_type) {
+            (1, 2) => {
+                let b = read_len_delimited(buf, &mut pos)?;
+                secret_bytes = Some(Zeroizing::new(b.to_vec()));
+            }
+            (2, 2) => {
+                let b = read_len_delimited(buf, &mut pos)?;
+                name = String::from_utf8_lossy(b).into_owned();
+            }
+            (3, 2) => {
+                let b = read_len_delimited(buf, &mut pos)?;
+                issuer = String::from_utf8_lossy(b).into_owned();
+            }
+            (4, 0) => {
+                let v = read_varint(buf, &mut pos)?;
+                algorithm = match v {
+                    2 => OtpAlgorithm::Sha256,
+                    3 => OtpAlgorithm::Sha512,
+                    _ => OtpAlgorithm::Sha1,
+                };
+            }
+            (5, 0) => {
+                let v = read_varint(buf, &mut pos)?;
+                digits = if v == 2 { 8 } else { 6 };
+            }
+            (6, 0) => {
+                let v = read_varint(buf, &mut pos)?;
+                otp_type = if v == 1 { OtpType::Hotp } else { OtpType::Totp };
+            }
+            (7, 0) => {
+                counter = read_varint(buf, &mut pos)?;
+            }
+            _ => skip_pb_field(buf, &mut pos, wire_type)?,
+        }
+    }
+
+    let raw_secret = secret_bytes.ok_or_else(|| {
+        YeCryptError::InvalidFormat("Google Authenticator entry missing secret".into())
+    })?;
+    if raw_secret.is_empty() {
+        return Err(YeCryptError::InvalidFormat(
+            "Google Authenticator entry has empty secret".into(),
+        ));
+    }
+    let secret_b32 = encode_base32(&raw_secret);
+
+    let account = match name.split_once(':') {
+        Some((prefix_iss, acc)) => {
+            if issuer.is_empty() {
+                issuer = prefix_iss.trim().to_string();
+            }
+            acc.trim().to_string()
+        }
+        None => name.trim().to_string(),
+    };
+
+    Ok(AddOtpRequest {
+        issuer,
+        account,
+        category: "General".to_string(),
+        secret_b32,
+        otp_type: Some(otp_type),
+        algorithm: Some(algorithm),
+        digits: Some(digits),
+        period: Some(30),
+        counter: Some(counter),
+    })
+}
+
+pub fn parse_otpauth_migration_uri(uri: &str) -> Result<Vec<AddOtpRequest>> {
+    let trimmed = uri.trim();
+    let rest = trimmed
+        .strip_prefix("otpauth-migration://")
+        .ok_or_else(|| {
+            YeCryptError::InvalidPath("URI must start with otpauth-migration://".into())
+        })?;
+    let (_, query) = rest
+        .split_once('?')
+        .ok_or_else(|| YeCryptError::InvalidPath("Migration URI missing query".into()))?;
+
+    let mut data_b64: Option<String> = None;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k.eq_ignore_ascii_case("data") {
+                data_b64 = Some(percent_decode(v));
+                break;
+            }
+        }
+    }
+
+    let encoded = data_b64.ok_or_else(|| {
+        YeCryptError::InvalidPath("Google Authenticator URI missing data parameter".into())
+    })?;
+    let normalized_b64: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
+    let payload = B64
+        .decode(normalized_b64.as_bytes())
+        .or_else(|_| {
+            base64::engine::general_purpose::URL_SAFE.decode(normalized_b64.as_bytes())
+        })
+        .or_else(|_| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(normalized_b64.as_bytes())
+        })
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid Base64 in migration data".into()))?;
+
+    let mut pos = 0usize;
+    let mut out = Vec::new();
+    while pos < payload.len() {
+        let tag = read_varint(&payload, &mut pos)?;
+        let field_num = tag >> 3;
+        let wire_type = (tag & 0x07) as u8;
+        if field_num == 1 && wire_type == 2 {
+            let entry_bytes = read_len_delimited(&payload, &mut pos)?;
+            if let Ok(req) = parse_google_otp_params(entry_bytes) {
+                out.push(req);
+            }
+        } else {
+            skip_pb_field(&payload, &mut pos, wire_type)?;
+        }
+    }
+
+    if out.is_empty() {
+        return Err(YeCryptError::InvalidFormat(
+            "No valid OTP accounts found in Google Authenticator export.".into(),
+        ));
+    }
+    Ok(out)
+}
+
+fn extract_otp_from_json(
+    val: &serde_json::Value,
+    out: &mut Vec<AddOtpRequest>,
+    skipped: &mut usize,
+) {
+    match val {
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                extract_otp_from_json(item, out, skipped);
+            }
+        }
+        serde_json::Value::String(s) => {
+            let s_trim = s.trim();
+            let lower = s_trim.to_ascii_lowercase();
+            if lower.starts_with("otpauth-migration://") {
+                match parse_otpauth_migration_uri(s_trim) {
+                    Ok(mut list) => out.append(&mut list),
+                    Err(_) => *skipped += 1,
+                }
+            } else if lower.starts_with("otpauth://") {
+                match parse_otpauth_uri(s_trim) {
+                    Ok(req) => out.push(req),
+                    Err(_) => *skipped += 1,
+                }
+            }
+        }
+        serde_json::Value::Object(map) => {
+            // Check Proton / generic URI field first
+            let uri_opt = map
+                .get("content")
+                .and_then(|c| c.get("uri"))
+                .and_then(|u| u.as_str())
+                .or_else(|| map.get("uri").and_then(|u| u.as_str()));
+
+            if let Some(uri) = uri_opt {
+                let u_trim = uri.trim();
+                let u_lower = u_trim.to_ascii_lowercase();
+                if u_lower.starts_with("otpauth-migration://") {
+                    match parse_otpauth_migration_uri(u_trim) {
+                        Ok(mut list) => out.append(&mut list),
+                        Err(_) => *skipped += 1,
+                    }
+                    return;
+                }
+                if u_lower.starts_with("otpauth://") {
+                    match parse_otpauth_uri(u_trim) {
+                        Ok(mut req) => {
+                            if req.account.is_empty() {
+                                if let Some(name) = map
+                                    .get("content")
+                                    .and_then(|c| c.get("name"))
+                                    .and_then(|n| n.as_str())
+                                    .or_else(|| map.get("name").and_then(|n| n.as_str()))
+                                {
+                                    req.account = name.trim().to_string();
+                                }
+                            }
+                            out.push(req);
+                        }
+                        Err(_) => *skipped += 1,
+                    }
+                    return;
+                }
+            }
+
+            // Check Aegis / generic structured entry with `secret`
+            let info = map.get("info").unwrap_or(val);
+            if let Some(secret) = info.get("secret").and_then(|s| s.as_str()) {
+                let issuer = map
+                    .get("issuer")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let account = map
+                    .get("name")
+                    .and_then(|s| s.as_str())
+                    .or_else(|| map.get("account").and_then(|s| s.as_str()))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let kind_str = map
+                    .get("type")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("totp")
+                    .to_ascii_lowercase();
+                let otp_type = if kind_str == "hotp" {
+                    OtpType::Hotp
+                } else {
+                    OtpType::Totp
+                };
+                let algo_str = info
+                    .get("algo")
+                    .or_else(|| info.get("algorithm"))
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("SHA1")
+                    .to_ascii_uppercase();
+                let algorithm = match algo_str.as_str() {
+                    "SHA256" => OtpAlgorithm::Sha256,
+                    "SHA512" => OtpAlgorithm::Sha512,
+                    _ => OtpAlgorithm::Sha1,
+                };
+                let digits = info
+                    .get("digits")
+                    .and_then(|d| d.as_u64())
+                    .map(|d| if d == 8 { 8 } else { 6 })
+                    .unwrap_or(6);
+                let period = info
+                    .get("period")
+                    .and_then(|p| p.as_u64())
+                    .unwrap_or(30)
+                    .clamp(10, 300);
+                let counter = info.get("counter").and_then(|c| c.as_u64()).unwrap_or(0);
+
+                out.push(AddOtpRequest {
+                    issuer,
+                    account,
+                    category: "General".to_string(),
+                    secret_b32: secret.to_string(),
+                    otp_type: Some(otp_type),
+                    algorithm: Some(algorithm),
+                    digits: Some(digits),
+                    period: Some(period),
+                    counter: Some(counter),
+                });
+                return;
+            }
+
+            // Otherwise recurse into all nested fields
+            for v in map.values() {
+                extract_otp_from_json(v, out, skipped);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn build_otpauth_uri(rec: &SealedOtpRecord, secret_b32: &str) -> String {
     let kind = match rec.otp_type {
         OtpType::Totp => "totp",
@@ -745,6 +1221,73 @@ mod tests {
         let snap = reloaded.snapshot().expect("snapshot");
         assert_eq!(snap.len(), 1);
         assert_eq!(snap[0].secret_b32, "JBSWY3DPEHPK3PXP");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_google_migration_and_proton_json() {
+        let dir = std::env::temp_dir().join(format!(
+            "yecrypt_otp_imp_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let vault = AuthenticatorVault::load_or_init(dir.join("auth.json")).expect("init");
+
+        // Build minimal Google Authenticator protobuf MigrationPayload with 1 OtpParameters entry:
+        // secret = b"Hello!\xde\xad\xbe\xef" (10 bytes), name = "GitHub:alice", issuer = "GitHub", algo=1(SHA1), digits=1(6), type=2(TOTP)
+        let secret = b"1234567890";
+        let mut entry = Vec::new();
+        entry.extend_from_slice(&[0x0a, secret.len() as u8]);
+        entry.extend_from_slice(secret);
+        let name = b"GitHub:alice";
+        entry.extend_from_slice(&[0x12, name.len() as u8]);
+        entry.extend_from_slice(name);
+        let iss = b"GitHub";
+        entry.extend_from_slice(&[0x1a, iss.len() as u8]);
+        entry.extend_from_slice(iss);
+        entry.extend_from_slice(&[0x20, 0x01, 0x28, 0x01, 0x30, 0x02]);
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&[0x0a, entry.len() as u8]);
+        payload.extend_from_slice(&entry);
+
+        let b64 = percent_encode(&B64.encode(&payload));
+        let migration_uri = format!("otpauth-migration://offline?data={b64}");
+
+        let g_res = vault
+            .import_uri_any(&migration_uri, Some("Work".into()))
+            .expect("google import");
+        assert_eq!(g_res.imported_count, 1);
+        assert_eq!(g_res.entries[0].issuer, "GitHub");
+        assert_eq!(g_res.entries[0].account, "alice");
+        assert_eq!(g_res.entries[0].category, "Work");
+
+        // Proton Authenticator JSON export format
+        let proton_json = r#"{
+          "version": 1,
+          "entries": [
+            {
+              "id": "1",
+              "content": {
+                "uri": "otpauth://totp/Proton:me%40proton.me?secret=JBSWY3DPEHPK3PXP&issuer=Proton&algorithm=SHA256&digits=6&period=30",
+                "entry_type": "Totp",
+                "name": "Proton"
+              },
+              "note": "Primary"
+            }
+          ]
+        }"#;
+
+        let p_res = vault
+            .import_file_content(proton_json, Some("Personal".into()))
+            .expect("proton import");
+        assert_eq!(p_res.imported_count, 1);
+        assert_eq!(p_res.entries[0].issuer, "Proton");
+        assert_eq!(p_res.entries[0].account, "me@proton.me");
+        assert_eq!(p_res.entries[0].category, "Personal");
 
         let _ = fs::remove_dir_all(&dir);
     }

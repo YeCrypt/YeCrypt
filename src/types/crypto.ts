@@ -285,3 +285,9 @@ export interface AddOtpRequest {
   period?: number;
   counter?: number;
 }
+
+export interface OtpBatchImportResult {
+  importedCount: number;
+  skippedCount: number;
+  entries: OtpCodeView[];
+}

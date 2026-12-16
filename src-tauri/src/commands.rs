@@ -6,7 +6,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
-use crate::authenticator::{AddOtpRequest, AuthenticatorVault, OtpCodeView};
+use crate::authenticator::{
+    AddOtpRequest, AuthenticatorVault, OtpBatchImportResult, OtpCodeView,
+};
 use crate::backup::{
     export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
 };
@@ -641,6 +643,24 @@ pub fn add_otp_uri(
     category: Option<String>,
 ) -> Result<OtpCodeView> {
     auth.add_from_uri(&uri, category)
+}
+
+#[tauri::command]
+pub fn import_otp_uri(
+    auth: State<'_, AuthenticatorVault>,
+    uri: String,
+    category: Option<String>,
+) -> Result<OtpBatchImportResult> {
+    auth.import_uri_any(&uri, category)
+}
+
+#[tauri::command]
+pub fn import_otp_file(
+    auth: State<'_, AuthenticatorVault>,
+    content: String,
+    category: Option<String>,
+) -> Result<OtpBatchImportResult> {
+    auth.import_file_content(&content, category)
 }
 
 #[tauri::command]

@@ -127,6 +127,8 @@ pub fn run() {
             commands::list_otp_codes,
             commands::add_otp_entry,
             commands::add_otp_uri,
+            commands::import_otp_uri,
+            commands::import_otp_file,
             commands::increment_hotp,
             commands::delete_otp_entry,
         ])

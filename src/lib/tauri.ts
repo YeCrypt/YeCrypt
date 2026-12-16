@@ -20,6 +20,7 @@ import type {
   LockConfigPublic,
   MergeResult,
   NoteMetadata,
+  OtpBatchImportResult,
   OtpCodeView,
   PathInfo,
   SignResult,
@@ -157,6 +158,10 @@ export const api = {
     invoke<OtpCodeView>("add_otp_entry", { req }),
   addOtpUri: (uri: string, category: string | null) =>
     invoke<OtpCodeView>("add_otp_uri", { uri, category }),
+  importOtpUri: (uri: string, category: string | null) =>
+    invoke<OtpBatchImportResult>("import_otp_uri", { uri, category }),
+  importOtpFile: (content: string, category: string | null) =>
+    invoke<OtpBatchImportResult>("import_otp_file", { content, category }),
   incrementHotp: (id: string) => invoke<OtpCodeView>("increment_hotp", { id }),
   deleteOtpEntry: (id: string) => invoke<void>("delete_otp_entry", { id }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>

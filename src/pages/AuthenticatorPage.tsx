@@ -3,6 +3,7 @@ import jsQR from "jsqr";
 import {
   Check,
   Copy,
+  FileUp,
   ImageUp,
   KeyRound,
   Link2,
@@ -84,6 +85,7 @@ export function AuthenticatorPage() {
   const [qrTarget, setQrTarget] = useState<OtpCodeView | null>(null);
   const [dragOverQr, setDragOverQr] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear(30);
 
@@ -166,16 +168,45 @@ export function AuthenticatorPage() {
     setNotice(null);
     try {
       const decoded = await decodeQrFromImageFile(file);
-      if (!decoded.startsWith("otpauth://")) {
-        setError("QR code decoded, but it is not an otpauth:// 2FA URI.");
+      if (
+        !decoded.startsWith("otpauth://") &&
+        !decoded.startsWith("otpauth-migration://")
+      ) {
+        setError(
+          "QR code decoded, but it is not an otpauth:// or Google Authenticator otpauth-migration:// URI."
+        );
         return;
       }
       setAddMode("uri");
       setUriInput(decoded);
       setShowAdd(true);
-      setNotice("QR code decoded from image. Review category and click Add 2FA Account.");
+      setNotice(
+        decoded.startsWith("otpauth-migration://")
+          ? "Google Authenticator migration QR decoded. Review category and click Import / Add."
+          : "QR code decoded from image. Review category and click Add 2FA Account."
+      );
     } catch (err) {
       setError(String(err));
+    }
+  };
+
+  const handleImportExportFile = async (file: File) => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const content = await file.text();
+      const res = await api.importOtpFile(content, category);
+      await refreshCodes();
+      setNotice(
+        `Imported ${res.importedCount} 2FA account(s)${
+          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""
+        }.`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -185,7 +216,15 @@ export function AuthenticatorPage() {
     setBusy(true);
     try {
       if (addMode === "uri") {
-        await api.addOtpUri(uriInput.trim(), category);
+        const res = await api.importOtpUri(uriInput.trim(), category);
+        await refreshCodes();
+        resetForm();
+        setShowAdd(false);
+        setNotice(
+          res.importedCount === 1
+            ? "2FA account added and sealed in encrypted vault."
+            : `Imported ${res.importedCount} 2FA accounts into encrypted vault.`
+        );
       } else {
         await api.addOtpEntry({
           issuer,
@@ -197,11 +236,11 @@ export function AuthenticatorPage() {
           digits,
           period,
         });
+        await refreshCodes();
+        resetForm();
+        setShowAdd(false);
+        setNotice("2FA account added and sealed in encrypted vault.");
       }
-      await refreshCodes();
-      resetForm();
-      setShowAdd(false);
-      setNotice("2FA account added and sealed in encrypted vault.");
     } catch (err) {
       setError(String(err));
     } finally {
@@ -250,6 +289,27 @@ export function AuthenticatorPage() {
               Clipboard clears in {clipRemaining}s
             </span>
           )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => importFileInputRef.current?.click()}
+            className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-40"
+            title="Import Proton Authenticator (.json), Aegis (.json), or otpauth:// (.txt)"
+          >
+            <FileUp className="h-4 w-4" />
+            Import Proton / JSON
+          </button>
+          <input
+            ref={importFileInputRef}
+            type="file"
+            accept=".json,.txt,application/json,text/plain"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportExportFile(file);
+              e.target.value = "";
+            }}
+          />
           <button
             type="button"
             onClick={() => {
@@ -348,10 +408,10 @@ export function AuthenticatorPage() {
               >
                 <ImageUp className="mb-2 h-6 w-6 text-cyan-400" />
                 <p className="text-xs font-semibold text-zinc-200">
-                  Drop a 2FA QR Code image here or click to browse
+                  Drop a 2FA or Google Authenticator Export QR image here
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  Decoded 100% locally in memory (PNG, JPG, WebP)
+                  Supports single otpauth:// &amp; batch otpauth-migration:// (PNG, JPG, WebP)
                 </p>
                 <input
                   ref={fileInputRef}
@@ -368,13 +428,13 @@ export function AuthenticatorPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  otpauth:// URI
+                  otpauth:// or Google Migration URI (otpauth-migration://)
                 </label>
                 <input
                   type="text"
                   value={uriInput}
                   onChange={(e) => setUriInput(e.target.value)}
-                  placeholder="otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+                  placeholder="otpauth://totp/... or otpauth-migration://offline?data=..."
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none"
                 />
               </div>
