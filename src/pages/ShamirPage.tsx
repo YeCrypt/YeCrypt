@@ -7,12 +7,14 @@ import {
   Dices,
   Download,
   KeyRound,
+  QrCode,
   ShieldAlert,
   Split,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { QrCodeModal } from "../components/QrCodeModal";
 
 export function ShamirPage() {
   const [secret, setSecret] = useState("");
@@ -24,6 +26,7 @@ export function ShamirPage() {
   const [sharesInput, setSharesInput] = useState("");
   const [recovered, setRecovered] = useState<string | null>(null);
   const [exportedPath, setExportedPath] = useState<string | null>(null);
+  const [qrShare, setQrShare] = useState<{ index: number; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
@@ -169,11 +172,20 @@ export function ShamirPage() {
                   </span>
                   <p className="break-all font-mono text-xs text-cyan-300">{s}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void copy(`share-${idx}`, s)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
-                >
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQrShare({ index: idx + 1, value: s })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                  >
+                    <QrCode className="h-3.5 w-3.5 text-indigo-400" />
+                    QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copy(`share-${idx}`, s)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
                   {copiedId === `share-${idx}` ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -185,7 +197,8 @@ export function ShamirPage() {
                       Copy
                     </>
                   )}
-                </button>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -282,6 +295,14 @@ export function ShamirPage() {
         open={genOpen}
         onClose={() => setGenOpen(false)}
         onUseSecret={(s) => setSecret(s)}
+      />
+
+      <QrCodeModal
+        open={Boolean(qrShare)}
+        title={qrShare ? `Shamir Share ${qrShare.index} of ${total}` : ""}
+        subtitle={`Threshold: any ${threshold} of ${total} shares`}
+        value={qrShare?.value ?? ""}
+        onClose={() => setQrShare(null)}
       />
     </div>
   );

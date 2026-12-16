@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  QrCode,
   ShieldAlert,
   Trash2,
   Upload,
@@ -19,6 +20,7 @@ import { useVaultSession } from "../lib/session";
 import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { QrCodeModal } from "../components/QrCodeModal";
 import type { KeyPairSummary } from "../types/crypto";
 
 export function KeyVaultPage() {
@@ -31,6 +33,7 @@ export function KeyVaultPage() {
   const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
+  const [qrKey, setQrKey] = useState<KeyPairSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { rememberKeyPassphrase } = useVaultSession();
 
@@ -283,6 +286,14 @@ export function KeyVaultPage() {
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-3">
                   <button
                     type="button"
+                    onClick={() => setQrKey(k)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+                  >
+                    <QrCode className="h-3.5 w-3.5 text-indigo-400" />
+                    QR Code
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleCopy(k)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
                   >
@@ -397,6 +408,14 @@ export function KeyVaultPage() {
         open={genOpen}
         onClose={() => setGenOpen(false)}
         onUseSecret={(secret) => setPassphrase(secret)}
+      />
+
+      <QrCodeModal
+        open={Boolean(qrKey)}
+        title={qrKey ? `Public Key: ${qrKey.label}` : ""}
+        subtitle={qrKey ? `FP: ${qrKey.fingerprintHex.slice(0, 24)}...` : ""}
+        value={qrKey?.publicKeyB64 ?? ""}
+        onClose={() => setQrKey(null)}
       />
     </div>
   );
