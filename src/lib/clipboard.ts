@@ -3,6 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 let globalTimer: number | null = null;
 let lastCopiedValue = "";
 
+export async function clearClipboardNow() {
+  if (globalTimer !== null) {
+    window.clearTimeout(globalTimer);
+    globalTimer = null;
+  }
+  lastCopiedValue = "";
+  await navigator.clipboard.writeText("").catch(() => {});
+}
+
 export function scheduleClipboardClear(copiedText: string, seconds = 30) {
   if (globalTimer !== null) {
     window.clearTimeout(globalTimer);

@@ -48,6 +48,13 @@ export function NotesPage() {
 
   useEffect(() => {
     void loadAll();
+    const onPanic = () => {
+      setUnlockedNotes({});
+      setNotePassphrase("");
+      setKeyPassphrase("");
+    };
+    window.addEventListener("yecrypt://panic", onPanic);
+    return () => window.removeEventListener("yecrypt://panic", onPanic);
   }, []);
 
   const selectedKey = keys.find((k) => k.id === selectedKeyId);

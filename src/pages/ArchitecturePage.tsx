@@ -1,12 +1,14 @@
 import {
   Atom,
   Cpu,
+  FileSignature,
   Flame,
   Hash,
   KeyRound,
   Layers,
   ShieldAlert,
   ShieldCheck,
+  StickyNote,
 } from "lucide-react";
 
 const layers = [
@@ -57,6 +59,18 @@ const layers = [
     title: "8. Master Lock, Auto-Lock & Self-Destroy",
     subtitle: "Argon2id Vault Guard + Threshold Wipe",
     desc: "Locks the application after configurable inactivity using an Argon2id-hashed Master Passphrase. When Self-Destroy is armed, consecutive failed unlock or decryption attempts trigger a 3-pass shred of the local key vault or target binary.",
+  },
+  {
+    icon: FileSignature,
+    title: "9. Hybrid Post-Quantum Signatures (NIST FIPS 204)",
+    subtitle: "ML-DSA-87 + Ed25519 Detached (.yesig)",
+    desc: "Streams any file or .yec container with SHA3-512 and signs the canonical digest with both ML-DSA-87 (Category 5) and Ed25519. Both signatures and the file digest must verify independently.",
+  },
+  {
+    icon: StickyNote,
+    title: "10. Encrypted Secure Notes Vault",
+    subtitle: "ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305",
+    desc: "Stores seed phrases, credentials, and recovery notes on disk with zero plaintext metadata. Each note encapsulates a fresh PQC session secret mixed with an Argon2id note passphrase via HKDF-SHA3-512.",
   },
 ];
 

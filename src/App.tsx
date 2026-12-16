@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
+import { clearClipboardNow } from "./lib/clipboard";
 import { api } from "./lib/tauri";
 import { ArchitecturePage } from "./pages/ArchitecturePage";
 import { DecryptPage } from "./pages/DecryptPage";
@@ -25,7 +26,19 @@ function AppShell() {
     failedAttempts: 0,
   });
   const [isLocked, setIsLocked] = useState(false);
+  const [panicToast, setPanicToast] = useState(false);
   const timerRef = useRef<number | null>(null);
+
+  const triggerPanicLock = useCallback(() => {
+    void clearClipboardNow();
+    window.dispatchEvent(new CustomEvent("yecrypt://panic"));
+    if (lockCfg.enabled) {
+      setIsLocked(true);
+    } else {
+      setPanicToast(true);
+      window.setTimeout(() => setPanicToast(false), 2500);
+    }
+  }, [lockCfg.enabled]);
 
   useEffect(() => {
     api
@@ -70,6 +83,17 @@ function AppShell() {
     };
   }, [resetInactivityTimer]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        triggerPanicLock();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [triggerPanicLock]);
+
   return (
     <>
       <Routes>
@@ -77,7 +101,7 @@ function AppShell() {
           element={
             <Layout
               lockEnabled={lockCfg.enabled}
-              onLockNow={() => setIsLocked(true)}
+              onLockNow={triggerPanicLock}
             />
           }
         >
@@ -101,6 +125,11 @@ function AppShell() {
           />
         </Route>
       </Routes>
+      {panicToast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-cyan-500/40 bg-zinc-950/95 px-4 py-2.5 text-xs font-medium text-cyan-300 shadow-xl">
+          Panic Hotkey (Ctrl+Shift+L): Clipboard &amp; memory cleared. Enable Master Lock in Settings for full screen lock.
+        </div>
+      )}
       {isLocked && (
         <LockScreen
           selfDestroyEnabled={lockCfg.selfDestroyEnabled}
