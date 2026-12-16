@@ -22,6 +22,7 @@ use crate::crypto::types::{
 };
 use crate::error::{Result, YeCryptError};
 use crate::lock::{LockConfigPublic, MasterLockState, VerifyLockResult};
+use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
 use crate::vault::KeyVault;
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,6 +244,67 @@ pub async fn verify_signature(
     tokio::task::spawn_blocking(move || verify_file_hybrid(&file_path, &signature_path))
         .await
         .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_notes_metadata(notes: State<'_, NotesVault>) -> Result<Vec<NoteMetadata>> {
+    notes.list_metadata()
+}
+
+#[tauri::command]
+pub async fn save_secure_note(
+    vault: State<'_, KeyVault>,
+    notes: State<'_, NotesVault>,
+    key_id: String,
+    note_passphrase: String,
+    note_id: Option<String>,
+    title: String,
+    category: String,
+    content: String,
+) -> Result<DecryptedNote> {
+    let key_record = vault.get(&key_id)?;
+    let notes_vault = (*notes).clone();
+    let note = tokio::task::spawn_blocking(move || {
+        notes_vault.save_note(
+            &key_record,
+            &note_passphrase,
+            note_id.as_deref(),
+            &title,
+            &category,
+            &content,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    Ok(note)
+}
+
+#[tauri::command]
+pub async fn decrypt_secure_note(
+    vault: State<'_, KeyVault>,
+    notes: State<'_, NotesVault>,
+    note_id: String,
+    key_id: String,
+    key_passphrase: Option<String>,
+    note_passphrase: String,
+) -> Result<DecryptedNote> {
+    let key_record = vault.get(&key_id)?;
+    let notes_vault = (*notes).clone();
+    tokio::task::spawn_blocking(move || {
+        notes_vault.decrypt_note(
+            &note_id,
+            &key_record,
+            key_passphrase.as_deref(),
+            &note_passphrase,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn delete_secure_note(notes: State<'_, NotesVault>, note_id: String) -> Result<()> {
+    notes.delete_note(&note_id)
 }
 
 #[tauri::command]

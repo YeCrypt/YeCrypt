@@ -1,0 +1,334 @@
+import { useEffect, useState } from "react";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Lock,
+  Plus,
+  ShieldAlert,
+  StickyNote,
+  Trash2,
+  Unlock,
+} from "lucide-react";
+import { api } from "../lib/tauri";
+import { useClipboardAutoClear } from "../lib/clipboard";
+import type { DecryptedNote, KeyPairSummary, NoteMetadata } from "../types/crypto";
+
+export function NotesPage() {
+  const [keys, setKeys] = useState<KeyPairSummary[]>([]);
+  const [selectedKeyId, setSelectedKeyId] = useState("");
+  const [keyPassphrase, setKeyPassphrase] = useState("");
+  const [notePassphrase, setNotePassphrase] = useState("");
+
+  const [metadata, setMetadata] = useState<NoteMetadata[]>([]);
+  const [unlockedNotes, setUnlockedNotes] = useState<Record<string, DecryptedNote>>({});
+
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("Recovery");
+  const [content, setContent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+
+  const loadAll = async () => {
+    try {
+      const [kList, mList] = await Promise.all([
+        api.listKeys(),
+        api.listNotesMetadata(),
+      ]);
+      setKeys(kList);
+      setMetadata(mList);
+      if (kList.length > 0 && !selectedKeyId) {
+        setSelectedKeyId(kList[0].id);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  const selectedKey = keys.find((k) => k.id === selectedKeyId);
+
+  const handleSaveNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!selectedKeyId || !notePassphrase) {
+      setError("Select a PQC Keypair and enter your Note Passphrase.");
+      return;
+    }
+    if (!title.trim() || !content.trim()) {
+      setError("Title and note content are required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await api.saveSecureNote(
+        selectedKeyId,
+        notePassphrase,
+        null,
+        title.trim(),
+        category,
+        content
+      );
+      setUnlockedNotes((prev) => ({ ...prev, [saved.id]: saved }));
+      setTitle("");
+      setContent("");
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnlockNote = async (noteMeta: NoteMetadata) => {
+    setError(null);
+    if (!notePassphrase) {
+      setError("Enter the Note Passphrase to decrypt.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const dec = await api.decryptSecureNote(
+        noteMeta.id,
+        noteMeta.keyId,
+        selectedKey?.hasPassphrase ? keyPassphrase : null,
+        notePassphrase
+      );
+      setUnlockedNotes((prev) => ({ ...prev, [dec.id]: dec }));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    try {
+      await api.deleteSecureNote(noteId);
+      setUnlockedNotes((prev) => {
+        const next = { ...prev };
+        delete next[noteId];
+        return next;
+      });
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h2 className="text-2xl font-bold tracking-tight text-white">
+          Encrypted Secure Notes
+        </h2>
+        <p className="mt-1 text-sm text-zinc-400">
+          Store seed phrases, recovery keys, and sensitive secrets encrypted on disk with ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305.
+        </p>
+      </header>
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Vault Credentials */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-300">
+          <KeyRound className="h-4 w-4 text-cyan-400" />
+          1. Vault Key &amp; Note Passphrase
+        </h3>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <select
+            value={selectedKeyId}
+            onChange={(e) => setSelectedKeyId(e.target.value)}
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="">-- Select PQC Keypair --</option>
+            {keys.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label} (FP: {k.fingerprintHex.slice(0, 12)}...)
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="password"
+            value={notePassphrase}
+            onChange={(e) => setNotePassphrase(e.target.value)}
+            placeholder="Note Passphrase (Argon2id)..."
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+
+          <input
+            type="password"
+            disabled={!selectedKey?.hasPassphrase}
+            value={keyPassphrase}
+            onChange={(e) => setKeyPassphrase(e.target.value)}
+            placeholder={
+              selectedKey?.hasPassphrase
+                ? "Private key unlock passphrase..."
+                : "Private key not passphrase-locked"
+            }
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white disabled:opacity-40 focus:border-cyan-500 focus:outline-none"
+          />
+        </div>
+
+        {Object.keys(unlockedNotes).length > 0 && (
+          <div className="flex justify-end border-t border-zinc-800/60 pt-3">
+            <button
+              type="button"
+              onClick={() => setUnlockedNotes({})}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:border-cyan-500/40"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock All Notes in Memory
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* New Secure Note */}
+      <form
+        onSubmit={handleSaveNote}
+        className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl"
+      >
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+          2. Create Encrypted Note
+        </h3>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Note title (encrypted on disk)..."
+            className="md:col-span-2 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="Recovery">Recovery / Seed Phrase</option>
+            <option value="Credentials">Credentials / API Keys</option>
+            <option value="Private">Private Note</option>
+          </select>
+        </div>
+
+        <textarea
+          rows={4}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="Sensitive content..."
+          className="w-full rounded-xl border border-zinc-800/80 bg-black p-3.5 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+        />
+
+        <div className="flex justify-end border-t border-zinc-800/60 pt-3">
+          <button
+            type="submit"
+            disabled={busy || !selectedKeyId || !notePassphrase}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4" />
+            Encrypt &amp; Save Note
+          </button>
+        </div>
+      </form>
+
+      {/* Notes List */}
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
+          Stored Encrypted Notes ({metadata.length})
+        </h3>
+
+        {metadata.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-800/80 bg-zinc-950/50 p-10 text-center text-sm text-zinc-500">
+            No encrypted notes stored yet.
+          </div>
+        ) : (
+          metadata.map((m) => {
+            const dec = unlockedNotes[m.id];
+            const keyLabel = keys.find((k) => k.id === m.keyId)?.label ?? m.keyId;
+            return (
+              <div
+                key={m.id}
+                className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-lg"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-400">
+                      <StickyNote className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        {dec ? dec.title : `Encrypted Note #${m.id}`}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        Key: {keyLabel}
+                        {dec ? ` \u2022 ${dec.category}` : " \u2022 Metadata & content encrypted"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {dec && (
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-zinc-800/80 bg-black p-4 font-mono text-xs text-cyan-200">
+                    {dec.content}
+                  </pre>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
+                  {dec ? (
+                    <button
+                      type="button"
+                      onClick={() => void copy(dec.id, dec.content)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                    >
+                      {copiedId === dec.id ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          Copied ({remaining}s)
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                          Copy Content
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleUnlockNote(m)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:border-cyan-500/50"
+                    >
+                      <Unlock className="h-3.5 w-3.5" />
+                      Decrypt Note
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteNote(m.id)}
+                    className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
+                    title="Delete note"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+    </div>
+  );
+}

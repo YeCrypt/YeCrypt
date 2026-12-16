@@ -2,6 +2,7 @@ pub mod commands;
 pub mod crypto;
 pub mod error;
 pub mod lock;
+pub mod notes;
 pub mod vault;
 
 use std::path::Path;
@@ -10,6 +11,7 @@ use std::sync::Mutex;
 use commands::{LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use lock::MasterLockState;
+use notes::NotesVault;
 use tauri::Manager;
 use vault::KeyVault;
 
@@ -62,12 +64,15 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let signing_vault = SigningVault::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let master_lock = MasterLockState::load(app_data_dir)
+            let master_lock = MasterLockState::load(app_data_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let notes_vault = NotesVault::load(app_data_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
             app.manage(vault);
             app.manage(signing_vault);
             app.manage(master_lock);
+            app.manage(notes_vault);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
@@ -99,6 +104,10 @@ pub fn run() {
             commands::delete_signing_key,
             commands::sign_file,
             commands::verify_signature,
+            commands::list_notes_metadata,
+            commands::save_secure_note,
+            commands::decrypt_secure_note,
+            commands::delete_secure_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

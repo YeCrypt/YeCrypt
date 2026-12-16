@@ -205,3 +205,20 @@ export interface VerifySignatureReport {
   signedAt: string;
   algorithm: string;
 }
+
+export interface NoteMetadata {
+  id: string;
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedNote {
+  id: string;
+  keyId: string;
+  title: string;
+  category: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}

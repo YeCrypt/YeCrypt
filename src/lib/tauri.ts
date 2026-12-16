@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ChecksumVerifyReport,
   CryptoProgress,
+  DecryptedNote,
   DecryptRequest,
   DecryptResult,
   EncryptRequest,
@@ -14,6 +15,7 @@ import type {
   KeyPairSummary,
   LaunchAction,
   LockConfigPublic,
+  NoteMetadata,
   PathInfo,
   SignResult,
   SigningKeySummary,
@@ -97,6 +99,37 @@ export const api = {
       filePath,
       signaturePath,
     }),
+  listNotesMetadata: () => invoke<NoteMetadata[]>("list_notes_metadata"),
+  saveSecureNote: (
+    keyId: string,
+    notePassphrase: string,
+    noteId: string | null,
+    title: string,
+    category: string,
+    content: string
+  ) =>
+    invoke<DecryptedNote>("save_secure_note", {
+      keyId,
+      notePassphrase,
+      noteId,
+      title,
+      category,
+      content,
+    }),
+  decryptSecureNote: (
+    noteId: string,
+    keyId: string,
+    keyPassphrase: string | null,
+    notePassphrase: string
+  ) =>
+    invoke<DecryptedNote>("decrypt_secure_note", {
+      noteId,
+      keyId,
+      keyPassphrase,
+      notePassphrase,
+    }),
+  deleteSecureNote: (noteId: string) =>
+    invoke<void>("delete_secure_note", { noteId }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

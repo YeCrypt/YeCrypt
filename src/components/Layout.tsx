@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   Settings,
+  StickyNote,
   Unlock,
 } from "lucide-react";
 import yecryptLogo from "../assets/yecrypt-logo.png";
@@ -16,6 +17,7 @@ const navItems = [
   { to: "/", label: "Encrypt", icon: Lock, end: true },
   { to: "/decrypt", label: "Decrypt", icon: Unlock },
   { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
+  { to: "/notes", label: "Secure Notes", icon: StickyNote },
   { to: "/signatures", label: "Signatures", icon: FileSignature },
   { to: "/inspect", label: "Binary Inspector", icon: Binary },
   { to: "/hashes", label: "File Hashes", icon: Hash },

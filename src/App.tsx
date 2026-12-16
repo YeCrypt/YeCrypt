@@ -9,6 +9,7 @@ import { EncryptPage } from "./pages/EncryptPage";
 import { HashesPage } from "./pages/HashesPage";
 import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
+import { NotesPage } from "./pages/NotesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShredderPage } from "./pages/ShredderPage";
 import { SignaturesPage } from "./pages/SignaturesPage";
@@ -83,6 +84,7 @@ function AppShell() {
           <Route index element={<EncryptPage />} />
           <Route path="decrypt" element={<DecryptPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
+          <Route path="notes" element={<NotesPage />} />
           <Route path="signatures" element={<SignaturesPage />} />
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="hashes" element={<HashesPage />} />
