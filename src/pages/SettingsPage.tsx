@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Flame,
   Lock,
   Monitor,
   ShieldAlert,
@@ -179,75 +180,27 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-3">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                Inactivity Timeout
-              </label>
-              <select
-                value={timeoutMin}
-                onChange={(e) =>
-                  void handleUpdatePolicy(
-                    Number(e.target.value),
-                    selfDestroyEnabled,
-                    maxAttempts
-                  )
-                }
-                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
-              >
-                <option value={1}>1 minute</option>
-                <option value={5}>5 minutes</option>
-                <option value={15}>15 minutes</option>
-                <option value={30}>30 minutes</option>
-                <option value={60}>60 minutes</option>
-              </select>
-            </div>
-
-            <div
-              className={`rounded-xl border p-3.5 transition ${
-                selfDestroyEnabled
-                  ? "border-rose-500/50 bg-rose-500/5"
-                  : "border-zinc-800/80 bg-black/60"
-              }`}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Inactivity Timeout
+            </label>
+            <select
+              value={timeoutMin}
+              onChange={(e) =>
+                void handleUpdatePolicy(
+                  Number(e.target.value),
+                  selfDestroyEnabled,
+                  maxAttempts
+                )
+              }
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-500 focus:outline-none"
             >
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-white">
-                  <input
-                    type="checkbox"
-                    checked={selfDestroyEnabled}
-                    onChange={(e) =>
-                      void handleUpdatePolicy(
-                        timeoutMin,
-                        e.target.checked,
-                        maxAttempts
-                      )
-                    }
-                    className="h-4 w-4 accent-rose-500"
-                  />
-                  <span>Self-Destroy Key Vault on Failed Attempts</span>
-                </label>
-                {selfDestroyEnabled && (
-                  <select
-                    value={maxAttempts}
-                    onChange={(e) =>
-                      void handleUpdatePolicy(
-                        timeoutMin,
-                        selfDestroyEnabled,
-                        Number(e.target.value)
-                      )
-                    }
-                    className="rounded-lg border border-rose-500/40 bg-black px-2.5 py-1 text-xs text-rose-200"
-                  >
-                    <option value={3}>3 attempts</option>
-                    <option value={5}>5 attempts</option>
-                    <option value={10}>10 attempts</option>
-                  </select>
-                )}
-              </div>
-              <p className="mt-1.5 text-[11px] text-zinc-400">
-                Permanently shreds local PQC private keys after {maxAttempts} consecutive wrong Master Lock passphrases.
-              </p>
-            </div>
+              <option value={1}>1 minute</option>
+              <option value={5}>5 minutes</option>
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>60 minutes</option>
+            </select>
           </div>
 
           {!lockCfg.enabled ? (
@@ -312,6 +265,98 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               </div>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Dedicated Self-Destroy Section */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-400">
+              <Flame className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Self-Destroy Protection
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Automatically shreds the local PQC Key Vault and Master Lock after consecutive failed unlock attempts.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              selfDestroyEnabled
+                ? "bg-rose-500/15 text-rose-300"
+                : "bg-zinc-900 text-zinc-400"
+            }`}
+          >
+            {selfDestroyEnabled ? `Armed (${maxAttempts} attempts)` : "Disabled"}
+          </span>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label
+            className={`flex cursor-pointer items-center justify-between rounded-xl border p-4 transition ${
+              selfDestroyEnabled
+                ? "border-rose-500/50 bg-rose-500/5"
+                : "border-zinc-800/80 bg-black/60"
+            }`}
+          >
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Enable Self-Destroy
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                3-pass wipe on threshold breach
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selfDestroyEnabled}
+              onChange={(e) =>
+                void handleUpdatePolicy(
+                  timeoutMin,
+                  e.target.checked,
+                  maxAttempts
+                )
+              }
+              className="h-4 w-4 accent-rose-500"
+            />
+          </label>
+
+          <div className="rounded-xl border border-zinc-800/80 bg-black/60 p-4">
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Max Failed Attempts Before Wipe
+            </label>
+            <select
+              value={maxAttempts}
+              onChange={(e) =>
+                void handleUpdatePolicy(
+                  timeoutMin,
+                  selfDestroyEnabled,
+                  Number(e.target.value)
+                )
+              }
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-rose-500 focus:outline-none"
+            >
+              <option value={3}>3 consecutive failures</option>
+              <option value={5}>5 consecutive failures</option>
+              <option value={10}>10 consecutive failures</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-xs text-zinc-400">
+          <span>
+            Current failed counter:{" "}
+            <strong className="font-mono text-zinc-200">
+              {lockCfg.failedAttempts} / {maxAttempts}
+            </strong>
+          </span>
+          <span>
+            Requires Master Lock to be enabled. Target: <code className="text-rose-300">vault_keys.json</code>
+          </span>
         </div>
       </section>
 
