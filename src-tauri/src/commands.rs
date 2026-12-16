@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
+use crate::authenticator::{AddOtpRequest, AuthenticatorVault, OtpCodeView};
 use crate::backup::{
     export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
 };
@@ -600,10 +601,11 @@ pub fn export_vault_backup(
     vault: State<'_, KeyVault>,
     signing: State<'_, SigningVault>,
     notes: State<'_, NotesVault>,
+    auth: State<'_, AuthenticatorVault>,
     dest_path: String,
     passphrase: String,
 ) -> Result<BackupExportResult> {
-    export_full_backup(&vault, &signing, &notes, &dest_path, &passphrase)
+    export_full_backup(&vault, &signing, &notes, &auth, &dest_path, &passphrase)
 }
 
 #[tauri::command]
@@ -611,9 +613,42 @@ pub fn import_vault_backup(
     vault: State<'_, KeyVault>,
     signing: State<'_, SigningVault>,
     notes: State<'_, NotesVault>,
+    auth: State<'_, AuthenticatorVault>,
     src_path: String,
     passphrase: String,
     merge: bool,
 ) -> Result<BackupImportResult> {
-    import_full_backup(&vault, &signing, &notes, &src_path, &passphrase, merge)
+    import_full_backup(&vault, &signing, &notes, &auth, &src_path, &passphrase, merge)
+}
+
+#[tauri::command]
+pub fn list_otp_codes(auth: State<'_, AuthenticatorVault>) -> Result<Vec<OtpCodeView>> {
+    auth.list_codes(None)
+}
+
+#[tauri::command]
+pub fn add_otp_entry(
+    auth: State<'_, AuthenticatorVault>,
+    req: AddOtpRequest,
+) -> Result<OtpCodeView> {
+    auth.add_entry(req)
+}
+
+#[tauri::command]
+pub fn add_otp_uri(
+    auth: State<'_, AuthenticatorVault>,
+    uri: String,
+    category: Option<String>,
+) -> Result<OtpCodeView> {
+    auth.add_from_uri(&uri, category)
+}
+
+#[tauri::command]
+pub fn increment_hotp(auth: State<'_, AuthenticatorVault>, id: String) -> Result<OtpCodeView> {
+    auth.increment_hotp(&id)
+}
+
+#[tauri::command]
+pub fn delete_otp_entry(auth: State<'_, AuthenticatorVault>, id: String) -> Result<()> {
+    auth.delete_entry(&id)
 }

@@ -153,7 +153,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     try {
       const res = await api.exportVaultBackup(dest, backupPass);
       setMessage(
-        `Full vault backup exported (${formatBytes(res.fileSize)}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, and ${res.noteCount} secure notes.`
+        `Full vault backup exported (${formatBytes(res.fileSize)}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, ${res.noteCount} secure notes, and ${res.otpCount} 2FA entries.`
       );
     } catch (err) {
       setError(String(err));
@@ -179,7 +179,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     try {
       const res = await api.importVaultBackup(src, backupPass, backupMerge);
       setMessage(
-        `Vault restored (${backupMerge ? "merged" : "replaced"}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, and ${res.noteCount} secure notes active.`
+        `Vault restored (${backupMerge ? "merged" : "replaced"}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, ${res.noteCount} secure notes, and ${res.otpCount} 2FA entries active.`
       );
     } catch (err) {
       setError(String(err));

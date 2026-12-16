@@ -1,3 +1,4 @@
+pub mod authenticator;
 pub mod backup;
 pub mod commands;
 pub mod crypto;
@@ -9,6 +10,7 @@ pub mod vault;
 use std::path::Path;
 use std::sync::Mutex;
 
+use authenticator::AuthenticatorVault;
 use commands::{LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use lock::{BinaryAttemptTracker, MasterLockState};
@@ -69,14 +71,18 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let attempt_tracker = BinaryAttemptTracker::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let notes_vault = NotesVault::load(app_data_dir)
+            let notes_vault = NotesVault::load(app_data_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let auth_vault =
+                AuthenticatorVault::load_or_init(app_data_dir.join("authenticator_vault.json"))
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
             app.manage(vault);
             app.manage(signing_vault);
             app.manage(master_lock);
             app.manage(attempt_tracker);
             app.manage(notes_vault);
+            app.manage(auth_vault);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
@@ -118,6 +124,11 @@ pub fn run() {
             commands::merge_binary,
             commands::export_vault_backup,
             commands::import_vault_backup,
+            commands::list_otp_codes,
+            commands::add_otp_entry,
+            commands::add_otp_uri,
+            commands::increment_hotp,
+            commands::delete_otp_entry,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

@@ -244,6 +244,7 @@ export interface BackupExportResult {
   pqcKeyCount: number;
   signingKeyCount: number;
   noteCount: number;
+  otpCount: number;
   fileSize: number;
 }
 
@@ -251,4 +252,36 @@ export interface BackupImportResult {
   pqcKeyCount: number;
   signingKeyCount: number;
   noteCount: number;
+  otpCount: number;
+}
+
+export type OtpType = "totp" | "hotp";
+export type OtpAlgorithm = "SHA1" | "SHA256" | "SHA512";
+
+export interface OtpCodeView {
+  id: string;
+  issuer: string;
+  account: string;
+  category: string;
+  otpType: OtpType;
+  algorithm: OtpAlgorithm;
+  digits: number;
+  period: number;
+  counter: number;
+  code: string;
+  remainingSeconds: number;
+  otpauthUri: string;
+  createdAt: string;
+}
+
+export interface AddOtpRequest {
+  issuer: string;
+  account: string;
+  category: string;
+  secretB32: string;
+  otpType?: OtpType;
+  algorithm?: OtpAlgorithm;
+  digits?: number;
+  period?: number;
+  counter?: number;
 }

@@ -9,6 +9,7 @@ import {
   Lock,
   Scissors,
   Settings,
+  ShieldCheck,
   Split,
   StickyNote,
   Unlock,
@@ -35,6 +36,13 @@ const quickActions = [
     desc: "Manage ML-KEM-1024 + X25519 keys",
     icon: KeyRound,
     accent: "text-cyan-400 bg-cyan-500/10",
+  },
+  {
+    to: "/authenticator",
+    title: "Authenticator (2FA)",
+    desc: "TOTP / HOTP codes, QR scan & backup",
+    icon: ShieldCheck,
+    accent: "text-emerald-400 bg-emerald-500/10",
   },
   {
     to: "/notes",

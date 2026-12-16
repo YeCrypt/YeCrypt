@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AddOtpRequest,
   BackupExportResult,
   BackupImportResult,
   ChecksumVerifyReport,
@@ -19,6 +20,7 @@ import type {
   LockConfigPublic,
   MergeResult,
   NoteMetadata,
+  OtpCodeView,
   PathInfo,
   SignResult,
   SigningKeySummary,
@@ -150,6 +152,13 @@ export const api = {
       passphrase,
       merge,
     }),
+  listOtpCodes: () => invoke<OtpCodeView[]>("list_otp_codes"),
+  addOtpEntry: (req: AddOtpRequest) =>
+    invoke<OtpCodeView>("add_otp_entry", { req }),
+  addOtpUri: (uri: string, category: string | null) =>
+    invoke<OtpCodeView>("add_otp_uri", { uri, category }),
+  incrementHotp: (id: string) => invoke<OtpCodeView>("increment_hotp", { id }),
+  deleteOtpEntry: (id: string) => invoke<void>("delete_otp_entry", { id }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

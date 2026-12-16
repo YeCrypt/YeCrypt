@@ -5,6 +5,7 @@ import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
+import { AuthenticatorPage } from "./pages/AuthenticatorPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
@@ -120,6 +121,7 @@ function AppShell() {
           <Route path="encrypt" element={<EncryptPage />} />
           <Route path="decrypt" element={<DecryptPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
+          <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="shamir" element={<ShamirPage />} />
           <Route path="signatures" element={<SignaturesPage />} />
