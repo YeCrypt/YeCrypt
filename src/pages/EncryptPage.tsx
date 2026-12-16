@@ -15,6 +15,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  Save,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -22,6 +23,11 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { estimateEntropy } from "../lib/entropy";
+import {
+  loadEncryptionPresets,
+  saveEncryptionPresets,
+  type EncryptionPreset,
+} from "../lib/presets";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import type {
@@ -54,6 +60,12 @@ export function EncryptPage() {
   const [shredPasses, setShredPasses] = useState<number>(3);
   const [selfDestroy, setSelfDestroy] = useState(false);
   const [maxFailedAttempts, setMaxFailedAttempts] = useState<number>(3);
+  const [presets, setPresets] = useState<EncryptionPreset[]>(() =>
+    loadEncryptionPresets()
+  );
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState("");
 
   const [passphrase, setPassphrase] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
@@ -214,6 +226,60 @@ export function EncryptPage() {
       title: "Select arbitrary Keyfile (photo, USB token, binary)",
     });
     if (selected && !Array.isArray(selected)) setKeyfilePath(selected);
+  };
+
+  const applyPreset = (p: EncryptionPreset) => {
+    setExtension(p.extension);
+    if (targets.length === 1 && customSingleOutput) {
+      const stripped = customSingleOutput.replace(/\.(yec|bin)$/i, "");
+      setCustomSingleOutput(`${stripped}${p.extension}`);
+    }
+    setCipher(p.cipher);
+    setKeyMode(p.keyMode);
+    setKdfPreset(p.kdfPreset);
+    setCompress(p.compress);
+    setSelectedKeyIds(p.selectedKeyIds);
+    setExternalKeys(p.externalKeys);
+    setKeyfilePath(p.keyfilePath);
+    setShredOriginal(p.shredOriginal);
+    setShredPasses(p.shredPasses);
+    setSelfDestroy(p.selfDestroy);
+    setMaxFailedAttempts(p.maxFailedAttempts);
+    setActivePresetId(p.id);
+  };
+
+  const handleSavePreset = () => {
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    const newPreset: EncryptionPreset = {
+      id: `${Date.now()}`,
+      name: trimmed,
+      extension,
+      cipher,
+      keyMode,
+      kdfPreset,
+      compress,
+      selectedKeyIds,
+      externalKeys,
+      keyfilePath,
+      shredOriginal,
+      shredPasses,
+      selfDestroy,
+      maxFailedAttempts,
+    };
+    const next = [...presets, newPreset];
+    setPresets(next);
+    saveEncryptionPresets(next);
+    setActivePresetId(newPreset.id);
+    setPresetName("");
+    setSavingPreset(false);
+  };
+
+  const handleDeletePreset = (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    saveEncryptionPresets(next);
+    if (activePresetId === id) setActivePresetId(null);
   };
 
   const resolvedPublicKeys = (): string[] => {
@@ -509,9 +575,77 @@ export function EncryptPage() {
 
       {/* Step 2: Cryptographic Profile */}
       <section className="space-y-5 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-          2. Post-Quantum Cryptographic Profile
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+            2. Post-Quantum Cryptographic Profile
+          </h3>
+          <button
+            type="button"
+            onClick={() => setSavingPreset((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:border-cyan-500/40"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Save as Preset
+          </button>
+        </div>
+
+        {(presets.length > 0 || savingPreset) && (
+          <div className="space-y-2.5 rounded-xl border border-zinc-800/80 bg-black/70 p-3.5">
+            {presets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Presets:
+                </span>
+                {presets.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition ${
+                      activePresetId === p.id
+                        ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-200"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      className="font-medium"
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePreset(p.id)}
+                      title="Delete preset"
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {savingPreset && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="Preset name (e.g. Personal 3FA Backup, Team Release)..."
+                  className="flex-1 rounded-xl border border-zinc-800 bg-black px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!presetName.trim()}
+                  onClick={handleSavePreset}
+                  className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
+                >
+                  Save
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-3 md:grid-cols-3">
           {[
