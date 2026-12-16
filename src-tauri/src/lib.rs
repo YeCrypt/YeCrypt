@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod commands;
 pub mod crypto;
 pub mod error;
@@ -115,6 +116,8 @@ pub fn run() {
             commands::shamir_combine,
             commands::split_binary,
             commands::merge_binary,
+            commands::export_vault_backup,
+            commands::import_vault_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

@@ -6,6 +6,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
+use crate::backup::{
+    export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
+};
 use crate::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
 use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, GeneratedSecret};
 use crate::crypto::hasher::{
@@ -590,4 +593,27 @@ pub async fn shred_target(path: String, passes: u8) -> Result<u64> {
 #[tauri::command]
 pub fn generate_secret(req: GenerateSecretRequest) -> Result<GeneratedSecret> {
     generate_secret_impl(&req)
+}
+
+#[tauri::command]
+pub fn export_vault_backup(
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    notes: State<'_, NotesVault>,
+    dest_path: String,
+    passphrase: String,
+) -> Result<BackupExportResult> {
+    export_full_backup(&vault, &signing, &notes, &dest_path, &passphrase)
+}
+
+#[tauri::command]
+pub fn import_vault_backup(
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    notes: State<'_, NotesVault>,
+    src_path: String,
+    passphrase: String,
+    merge: bool,
+) -> Result<BackupImportResult> {
+    import_full_backup(&vault, &signing, &notes, &src_path, &passphrase, merge)
 }

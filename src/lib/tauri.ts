@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  BackupExportResult,
+  BackupImportResult,
   ChecksumVerifyReport,
   CryptoProgress,
   DecryptedNote,
@@ -140,6 +142,14 @@ export const api = {
     invoke<SplitResult>("split_binary", { filePath, partSizeMib }),
   mergeBinary: (partPath: string, destPath: string | null) =>
     invoke<MergeResult>("merge_binary", { partPath, destPath }),
+  exportVaultBackup: (destPath: string, passphrase: string) =>
+    invoke<BackupExportResult>("export_vault_backup", { destPath, passphrase }),
+  importVaultBackup: (srcPath: string, passphrase: string, merge: boolean) =>
+    invoke<BackupImportResult>("import_vault_backup", {
+      srcPath,
+      passphrase,
+      merge,
+    }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

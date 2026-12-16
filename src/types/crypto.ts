@@ -238,3 +238,17 @@ export interface MergeResult {
   partCount: number;
   totalSize: number;
 }
+
+export interface BackupExportResult {
+  outputPath: string;
+  pqcKeyCount: number;
+  signingKeyCount: number;
+  noteCount: number;
+  fileSize: number;
+}
+
+export interface BackupImportResult {
+  pqcKeyCount: number;
+  signingKeyCount: number;
+  noteCount: number;
+}

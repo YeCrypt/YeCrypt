@@ -320,6 +320,32 @@ impl NotesVault {
         self.save_locked(&guard)?;
         Ok(())
     }
+
+    pub fn snapshot(&self) -> Result<Vec<EncryptedNoteRecord>> {
+        let guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access notes vault".into()))?;
+        Ok(guard.clone())
+    }
+
+    pub fn restore(&self, incoming: Vec<EncryptedNoteRecord>, merge: bool) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access notes vault".into()))?;
+        if !merge {
+            *guard = incoming;
+        } else {
+            for rec in incoming {
+                if !guard.iter().any(|r| r.id == rec.id) {
+                    guard.push(rec);
+                }
+            }
+        }
+        self.save_locked(&guard)?;
+        Ok(guard.len())
+    }
 }
 
 #[cfg(test)]

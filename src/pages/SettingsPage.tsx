@@ -1,14 +1,20 @@
 import { useEffect, useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  Archive,
   CheckCircle2,
+  Download,
   Flame,
   Lock,
   Monitor,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Unlock,
+  Upload,
 } from "lucide-react";
-import { api } from "../lib/tauri";
+import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { api, formatBytes } from "../lib/tauri";
 import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
 
 interface SettingsPageProps {
@@ -31,6 +37,9 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [maxAttempts, setMaxAttempts] = useState(5);
 
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+  const [backupPass, setBackupPass] = useState("");
+  const [backupMerge, setBackupMerge] = useState(true);
+  const [showGenModal, setShowGenModal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +128,58 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         enable
           ? "Windows .yec file association & Explorer context menu installed."
           : "Windows integration removed."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setError(null);
+    setMessage(null);
+    if (backupPass.length < 8) {
+      setError("Backup passphrase must be at least 8 characters.");
+      return;
+    }
+    const dest = await save({
+      title: "Export Full Vault Backup",
+      defaultPath: "yecrypt-vault-backup.yec-backup",
+      filters: [{ name: "YeCrypt Vault Backup", extensions: ["yec-backup"] }],
+    });
+    if (!dest) return;
+    setBusy(true);
+    try {
+      const res = await api.exportVaultBackup(dest, backupPass);
+      setMessage(
+        `Full vault backup exported (${formatBytes(res.fileSize)}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, and ${res.noteCount} secure notes.`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportBackup = async () => {
+    setError(null);
+    setMessage(null);
+    if (!backupPass) {
+      setError("Enter the backup passphrase to decrypt and restore the vault.");
+      return;
+    }
+    const src = await open({
+      title: "Select Full Vault Backup",
+      multiple: false,
+      filters: [{ name: "YeCrypt Vault Backup", extensions: ["yec-backup"] }],
+    });
+    if (!src || Array.isArray(src)) return;
+    setBusy(true);
+    try {
+      const res = await api.importVaultBackup(src, backupPass, backupMerge);
+      setMessage(
+        `Vault restored (${backupMerge ? "merged" : "replaced"}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, and ${res.noteCount} secure notes active.`
       );
     } catch (err) {
       setError(String(err));
@@ -422,6 +483,92 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
       </section>
+
+      {/* Full Vault Backup (.yec-backup) */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+            <Archive className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Full Vault Backup (.yec-backup)
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Export or restore all ML-KEM-1024 keys, ML-DSA-87 signing keys, and Encrypted Secure Notes in one Argon2id + XChaCha20-Poly1305 archive.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-400">
+                Backup Passphrase (min. 8 chars)
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowGenModal(true)}
+                className="flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+              >
+                <Sparkles className="h-3 w-3" />
+                Generate
+              </button>
+            </div>
+            <input
+              type="password"
+              value={backupPass}
+              onChange={(e) => setBackupPass(e.target.value)}
+              placeholder="Strong passphrase to encrypt/decrypt backup..."
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Restore Mode
+            </label>
+            <select
+              value={backupMerge ? "merge" : "replace"}
+              onChange={(e) => setBackupMerge(e.target.value === "merge")}
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-400 focus:outline-none"
+            >
+              <option value="merge">Merge with existing vault (keep current items)</option>
+              <option value="replace">Replace existing vault (overwrite with backup)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
+          <button
+            type="button"
+            disabled={busy || !backupPass}
+            onClick={() => void handleImportBackup()}
+            className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-40"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Restore .yec-backup
+          </button>
+          <button
+            type="button"
+            disabled={busy || backupPass.length < 8}
+            onClick={() => void handleExportBackup()}
+            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export .yec-backup
+          </button>
+        </div>
+      </section>
+
+      <PasswordGeneratorModal
+        open={showGenModal}
+        onClose={() => setShowGenModal(false)}
+        onUseSecret={(secret) => {
+          setBackupPass(secret);
+          setShowGenModal(false);
+        }}
+      />
     </div>
   );
 }

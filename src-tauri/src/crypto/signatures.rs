@@ -141,6 +141,32 @@ impl SigningVault {
         self.save_locked(&guard)?;
         Ok(())
     }
+
+    pub fn snapshot(&self) -> Result<Vec<StoredSigningKeyRecord>> {
+        let guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access signing vault".into()))?;
+        Ok(guard.clone())
+    }
+
+    pub fn restore(&self, incoming: Vec<StoredSigningKeyRecord>, merge: bool) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access signing vault".into()))?;
+        if !merge {
+            *guard = incoming;
+        } else {
+            for rec in incoming {
+                if !guard.iter().any(|r| r.id == rec.id) {
+                    guard.push(rec);
+                }
+            }
+        }
+        self.save_locked(&guard)?;
+        Ok(guard.len())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
