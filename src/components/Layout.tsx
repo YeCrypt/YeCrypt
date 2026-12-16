@@ -1,6 +1,5 @@
 import { NavLink, Outlet } from "react-router";
 import {
-  Atom,
   Binary,
   FileSignature,
   Flame,
@@ -26,7 +25,6 @@ const navItems = [
   { to: "/split", label: "Split / Merge", icon: Scissors },
   { to: "/hashes", label: "File Hashes", icon: Hash },
   { to: "/shredder", label: "Shredder", icon: Flame },
-  { to: "/architecture", label: "Architecture", icon: Atom },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 

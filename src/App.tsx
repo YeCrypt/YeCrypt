@@ -4,7 +4,6 @@ import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
 import { api } from "./lib/tauri";
-import { ArchitecturePage } from "./pages/ArchitecturePage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
 import { HashesPage } from "./pages/HashesPage";
@@ -117,7 +116,6 @@ function AppShell() {
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="shredder" element={<ShredderPage />} />
-          <Route path="architecture" element={<ArchitecturePage />} />
           <Route
             path="settings"
             element={
