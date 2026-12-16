@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   Settings,
+  Split,
   StickyNote,
   Unlock,
 } from "lucide-react";
@@ -18,6 +19,7 @@ const navItems = [
   { to: "/decrypt", label: "Decrypt", icon: Unlock },
   { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
   { to: "/notes", label: "Secure Notes", icon: StickyNote },
+  { to: "/shamir", label: "Secret Sharing", icon: Split },
   { to: "/signatures", label: "Signatures", icon: FileSignature },
   { to: "/inspect", label: "Binary Inspector", icon: Binary },
   { to: "/hashes", label: "File Hashes", icon: Hash },

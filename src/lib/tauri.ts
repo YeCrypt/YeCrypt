@@ -130,6 +130,10 @@ export const api = {
     }),
   deleteSecureNote: (noteId: string) =>
     invoke<void>("delete_secure_note", { noteId }),
+  shamirSplit: (secret: string, threshold: number, total: number) =>
+    invoke<string[]>("shamir_split", { secret, threshold, total }),
+  shamirCombine: (shares: string[]) =>
+    invoke<string>("shamir_combine", { shares }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

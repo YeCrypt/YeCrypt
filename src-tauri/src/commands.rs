@@ -12,6 +12,7 @@ use crate::crypto::hasher::{
     compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
 };
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
+use crate::crypto::shamir::{combine_shares, split_secret};
 use crate::crypto::shredder::shred_path;
 use crate::crypto::signatures::{
     generate_signing_keypair, sign_file_hybrid, verify_file_hybrid, SignResult,
@@ -305,6 +306,16 @@ pub async fn decrypt_secure_note(
 #[tauri::command]
 pub fn delete_secure_note(notes: State<'_, NotesVault>, note_id: String) -> Result<()> {
     notes.delete_note(&note_id)
+}
+
+#[tauri::command]
+pub fn shamir_split(secret: String, threshold: u8, total: u8) -> Result<Vec<String>> {
+    split_secret(&secret, threshold, total)
+}
+
+#[tauri::command]
+pub fn shamir_combine(shares: Vec<String>) -> Result<String> {
+    combine_shares(&shares)
 }
 
 #[tauri::command]

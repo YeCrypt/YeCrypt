@@ -3,6 +3,7 @@ pub mod generator;
 pub mod hasher;
 pub mod kdf;
 pub mod pqc;
+pub mod shamir;
 pub mod shredder;
 pub mod signatures;
 pub mod types;
@@ -357,5 +358,35 @@ mod tests {
         assert!(!bad_rep.valid && !bad_rep.file_matches);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shamir_split_and_combine_3_of_5() {
+        let secret = "Correct-Horse-Battery-Staple-Quantum-2026!";
+        let shares = super::shamir::split_secret(secret, 3, 5).unwrap();
+        assert_eq!(shares.len(), 5);
+
+        // Any 3 shares reconstruct the exact secret
+        let rec1 = super::shamir::combine_shares(&[
+            shares[0].clone(),
+            shares[2].clone(),
+            shares[4].clone(),
+        ])
+        .unwrap();
+        assert_eq!(rec1, secret);
+
+        // Only 2 shares must fail
+        assert!(super::shamir::combine_shares(&[shares[1].clone(), shares[3].clone()]).is_err());
+
+        // Tampered share must fail checksum
+        let mut tampered = shares[0].clone();
+        tampered.pop();
+        tampered.push(if shares[0].ends_with('A') { 'B' } else { 'A' });
+        assert!(super::shamir::combine_shares(&[
+            tampered,
+            shares[1].clone(),
+            shares[2].clone(),
+        ])
+        .is_err());
     }
 }
