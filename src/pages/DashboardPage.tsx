@@ -125,13 +125,6 @@ const quickActionGroups = [
         icon: Split,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
-      {
-        to: "/audit",
-        title: "Security Audit",
-        desc: "Vault posture score (0–100%)",
-        icon: Activity,
-        accent: "text-cyan-400 bg-cyan-500/10",
-      },
     ],
   },
   {
@@ -199,13 +192,6 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/history",
-        title: "Audit History",
-        desc: "Local log & SHA3-256 verify",
-        icon: History,
-        accent: "text-indigo-400 bg-indigo-500/10",
-      },
-      {
         to: "/settings",
         title: "Security & Settings",
         desc: "Lock, Backup & Windows",
@@ -218,6 +204,25 @@ const quickActionGroups = [
         desc: "Version & crypto stack",
         icon: Info,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+    ],
+  },
+  {
+    title: "Audit",
+    items: [
+      {
+        to: "/audit",
+        title: "Security Audit",
+        desc: "Vault posture score (0–100%)",
+        icon: Activity,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/history",
+        title: "Audit History",
+        desc: "Local log & SHA3-256 verify",
+        icon: History,
+        accent: "text-indigo-400 bg-indigo-500/10",
       },
     ],
   },

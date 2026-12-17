@@ -72,7 +72,6 @@ const navSections: NavSection[] = [
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/env", label: "Env Variables", icon: FileCode2 },
       { to: "/shamir", label: "Secret Sharing", icon: Split },
-      { to: "/audit", label: "Security Audit", icon: Activity },
     ],
   },
   {
@@ -91,6 +90,12 @@ const navSections: NavSection[] = [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "Binary Inspector", icon: Binary },
+    ],
+  },
+  {
+    title: "Audit",
+    items: [
+      { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/history", label: "Audit History", icon: History },
     ],
   },
