@@ -5,8 +5,11 @@ import {
   CheckCircle2,
   Download,
   Flame,
+  FolderSync,
+  HardDrive,
   Lock,
   Monitor,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -16,7 +19,11 @@ import {
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
-import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
+import type {
+  LockConfigPublic,
+  PortableStatus,
+  WindowsIntegrationStatus,
+} from "../types/crypto";
 
 interface SettingsPageProps {
   onLockChanged?: (cfg: LockConfigPublic) => void;
@@ -38,6 +45,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [maxAttempts, setMaxAttempts] = useState(5);
 
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+  const [portable, setPortable] = useState<PortableStatus | null>(null);
+  const [migrateVault, setMigrateVault] = useState(true);
   const [backupPass, setBackupPass] = useState("");
   const [backupMerge, setBackupMerge] = useState(true);
   const [showGenModal, setShowGenModal] = useState(false);
@@ -56,6 +65,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       setMaxAttempts(cfg.maxAttempts);
     }).catch(() => {});
     api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
+    api.getPortableStatus().then(setPortable).catch(() => {});
   }, []);
 
   const handleEnableLock = async (e: React.FormEvent) => {
@@ -132,6 +142,46 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         enable
           ? "Windows .yec file association & Explorer context menu installed."
           : "Windows integration removed."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelectPortableDir = async () => {
+    setError(null);
+    setMessage(null);
+    const dir = await open({
+      directory: true,
+      multiple: false,
+      title: "Select USB Drive or Custom Vault Folder",
+    });
+    if (!dir || Array.isArray(dir)) return;
+    setBusy(true);
+    try {
+      const next = await api.setPortableVaultDir(dir, migrateVault);
+      setPortable(next);
+      setMessage(
+        "Portable vault folder configured. Click 'Restart YeCrypt Now' to switch active storage."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetPortableDir = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const next = await api.setPortableVaultDir(null, migrateVault);
+      setPortable(next);
+      setMessage(
+        "Vault storage reset to default AppData. Click 'Restart YeCrypt Now' to apply."
       );
     } catch (err) {
       setError(String(err));
@@ -484,6 +534,97 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             Install Windows Integration
+          </button>
+        </div>
+      </section>
+
+      {/* Portable Vault Mode (USB / Custom Folder) */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
+              <HardDrive className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Portable Vault Mode (USB / Custom Folder)
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Store keys, Secure Notes, 2FA codes, and history on an external USB drive instead of AppData — or place a <code className="text-cyan-400">YeCrypt-Vault</code> folder next to <code className="text-cyan-400">yecrypt.exe</code> for zero-trace auto-boot.
+              </p>
+            </div>
+          </div>
+
+          {portable && (
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                portable.mode === "appdata"
+                  ? "bg-zinc-900 text-zinc-300"
+                  : "bg-emerald-500/15 text-emerald-300"
+              }`}
+            >
+              {portable.mode === "exe-adjacent"
+                ? "USB Auto-Portable"
+                : portable.mode === "custom-folder"
+                ? "Custom Folder"
+                : "Default AppData"}
+            </span>
+          )}
+        </div>
+
+        {portable && (
+          <div className="space-y-2 rounded-xl border border-zinc-800/80 bg-black/70 p-4 text-xs">
+            <div className="flex items-center gap-2 text-zinc-400">
+              <FolderSync className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Active Vault Directory:</span>
+            </div>
+            <p className="font-mono break-all text-zinc-200">{portable.activeDir}</p>
+            {portable.customDir && portable.restartRequired && (
+              <p className="text-amber-300">
+                Pending switch to: <span className="font-mono">{portable.customDir}</span>
+              </p>
+            )}
+          </div>
+        )}
+
+        <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-300">
+          <input
+            type="checkbox"
+            checked={migrateVault}
+            onChange={(e) => setMigrateVault(e.target.checked)}
+            className="h-4 w-4 accent-cyan-400"
+          />
+          <span>Copy existing keys, Secure Notes, 2FA &amp; lock config to the new folder</span>
+        </label>
+
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
+          {portable?.restartRequired && (
+            <button
+              type="button"
+              onClick={() => void api.relaunchApp()}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Restart YeCrypt Now
+            </button>
+          )}
+          {portable?.mode !== "appdata" && (
+            <button
+              type="button"
+              disabled={busy || portable?.mode === "exe-adjacent"}
+              onClick={() => void handleResetPortableDir()}
+              className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-40"
+            >
+              Reset to AppData
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || portable?.mode === "exe-adjacent"}
+            onClick={() => void handleSelectPortableDir()}
+            className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            Select USB / Custom Folder
           </button>
         </div>
       </section>

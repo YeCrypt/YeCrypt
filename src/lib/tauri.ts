@@ -27,6 +27,7 @@ import type {
   OtpBatchImportResult,
   OtpCodeView,
   PathInfo,
+  PortableStatus,
   SignResult,
   SigningKeySummary,
   SplitResult,
@@ -194,6 +195,13 @@ export const api = {
       outputPath,
       expectedSha3256,
     }),
+  getPortableStatus: () => invoke<PortableStatus>("get_portable_status"),
+  setPortableVaultDir: (customDir: string | null, migrateExisting: boolean) =>
+    invoke<PortableStatus>("set_portable_vault_dir", {
+      customDir,
+      migrateExisting,
+    }),
+  relaunchApp: () => invoke<void>("relaunch_app"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

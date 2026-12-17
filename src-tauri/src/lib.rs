@@ -6,6 +6,7 @@ pub mod error;
 pub mod history;
 pub mod lock;
 pub mod notes;
+pub mod portable;
 pub mod vault;
 
 use std::path::Path;
@@ -17,8 +18,16 @@ use crypto::signatures::SigningVault;
 use history::OperationHistory;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
+use portable::resolve_active_vault_dir;
+use std::path::PathBuf;
 use tauri::Manager;
 use vault::KeyVault;
+
+pub struct ActiveVaultPaths {
+    pub app_data_dir: PathBuf,
+    pub active_dir: PathBuf,
+    pub mode: String,
+}
 
 fn parse_launch_action() -> Option<LaunchAction> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -65,23 +74,30 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let vault = KeyVault::load(app_data_dir.clone())
+            let (active_dir, mode, _) = resolve_active_vault_dir(&app_data_dir);
+
+            let vault = KeyVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let signing_vault = SigningVault::load(app_data_dir.clone())
+            let signing_vault = SigningVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let master_lock = MasterLockState::load(app_data_dir.clone())
+            let master_lock = MasterLockState::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let attempt_tracker = BinaryAttemptTracker::load(app_data_dir.clone())
+            let attempt_tracker = BinaryAttemptTracker::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let notes_vault = NotesVault::load(app_data_dir.clone())
+            let notes_vault = NotesVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let auth_vault =
-                AuthenticatorVault::load_or_init(app_data_dir.join("authenticator_vault.json"))
+                AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let op_history =
-                OperationHistory::load_or_init(app_data_dir.join("operation_history.json"))
+                OperationHistory::load_or_init(active_dir.join("operation_history.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
+            app.manage(ActiveVaultPaths {
+                app_data_dir,
+                active_dir,
+                mode,
+            });
             app.manage(vault);
             app.manage(signing_vault);
             app.manage(master_lock);
@@ -146,6 +162,9 @@ pub fn run() {
             commands::set_history_enabled,
             commands::clear_history,
             commands::verify_history_item,
+            commands::get_portable_status,
+            commands::set_portable_vault_dir,
+            commands::relaunch_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

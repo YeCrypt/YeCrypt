@@ -350,3 +350,11 @@ export interface HistoryVerifyResult {
   currentSha3256: string | null;
   currentSize: number | null;
 }
+
+export interface PortableStatus {
+  mode: "exe-adjacent" | "custom-folder" | "appdata";
+  activeDir: string;
+  defaultDir: string;
+  customDir: string | null;
+  restartRequired: boolean;
+}

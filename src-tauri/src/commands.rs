@@ -43,7 +43,9 @@ use crate::history::{
 };
 use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
+use crate::portable::{get_portable_status_impl, set_custom_vault_dir_impl, PortableStatus};
 use crate::vault::KeyVault;
+use crate::ActiveVaultPaths;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -855,4 +857,28 @@ pub async fn verify_history_item(
     })
     .await
     .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn get_portable_status(paths: State<'_, ActiveVaultPaths>) -> PortableStatus {
+    get_portable_status_impl(&paths.app_data_dir, &paths.active_dir, &paths.mode)
+}
+
+#[tauri::command]
+pub fn set_portable_vault_dir(
+    paths: State<'_, ActiveVaultPaths>,
+    custom_dir: Option<String>,
+    migrate_existing: bool,
+) -> Result<PortableStatus> {
+    set_custom_vault_dir_impl(
+        &paths.app_data_dir,
+        &paths.active_dir,
+        custom_dir,
+        migrate_existing,
+    )
+}
+
+#[tauri::command]
+pub fn relaunch_app(app: AppHandle) {
+    app.restart();
 }
