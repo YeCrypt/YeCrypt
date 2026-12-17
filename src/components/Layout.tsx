@@ -25,11 +25,13 @@ import {
   LockKeyhole,
   MessageSquareLock,
   Scissors,
+  Search,
   Settings,
   ShieldCheck,
   Split,
   StickyNote,
   Unlock,
+  X,
 } from "lucide-react";
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
@@ -111,6 +113,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarQuery, setSidebarQuery] = useState("");
   const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
@@ -217,6 +220,22 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     ActiveIcon = Info;
   }
 
+  const normalizedQuery = sidebarQuery.trim().toLowerCase();
+  const visibleSections = normalizedQuery
+    ? navSections
+        .map((section) => {
+          const sectionMatches =
+            section.title?.toLowerCase().includes(normalizedQuery) ?? false;
+          const items = sectionMatches
+            ? section.items
+            : section.items.filter((item) =>
+                item.label.toLowerCase().includes(normalizedQuery)
+              );
+          return { ...section, items };
+        })
+        .filter((section) => section.items.length > 0)
+    : navSections;
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
@@ -229,9 +248,42 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           />
         </div>
 
-        <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
-          {navSections.map((section, idx) => {
-            const isCollapsed = Boolean(section.title && collapsedSections[section.title]);
+        <div className="px-3 pb-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={sidebarQuery}
+              onChange={(e) => setSidebarQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setSidebarQuery("");
+              }}
+              placeholder="Search tools..."
+              className="w-full rounded-xl border border-zinc-800/80 bg-black/70 py-1.5 pl-8 pr-7 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none"
+            />
+            {sidebarQuery && (
+              <button
+                type="button"
+                onClick={() => setSidebarQuery("")}
+                aria-label="Clear sidebar search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-2">
+          {visibleSections.length === 0 ? (
+            <p className="px-3 py-4 text-center text-xs text-zinc-500">
+              No matching tools.
+            </p>
+          ) : (
+            visibleSections.map((section, idx) => {
+              const isCollapsed = normalizedQuery
+                ? false
+                : Boolean(section.title && collapsedSections[section.title]);
             return (
               <div
                 key={section.title ?? `section-${idx}`}
@@ -280,7 +332,8 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                 )}
               </div>
             );
-          })}
+          })
+          )}
         </nav>
       </aside>
 

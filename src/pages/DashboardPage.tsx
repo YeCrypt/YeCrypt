@@ -22,12 +22,14 @@ import {
   MessageSquareLock,
   MonitorCheck,
   Scissors,
+  Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Split,
   StickyNote,
   Unlock,
+  X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
@@ -236,6 +238,7 @@ export function DashboardPage() {
   const [noteCount, setNoteCount] = useState(0);
   const [lockCfg, setLockCfg] = useState<LockConfigPublic | null>(null);
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -258,6 +261,23 @@ export function DashboardPage() {
 
   const winReady =
     Boolean(winStatus?.yecAssociated) && Boolean(winStatus?.contextMenuInstalled);
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredGroups = normalizedSearch
+    ? quickActionGroups
+        .map((group) => {
+          const groupMatch = group.title.toLowerCase().includes(normalizedSearch);
+          const items = groupMatch
+            ? group.items
+            : group.items.filter(
+                (item) =>
+                  item.title.toLowerCase().includes(normalizedSearch) ||
+                  item.desc.toLowerCase().includes(normalizedSearch)
+              );
+          return { ...group, items };
+        })
+        .filter((group) => group.items.length > 0)
+    : quickActionGroups;
 
   return (
     <div className="space-y-6">
@@ -352,8 +372,37 @@ export function DashboardPage() {
         </Link>
       </section>
 
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSearchQuery("");
+          }}
+          placeholder="Search tools, vaults, ciphers, or features..."
+          className="w-full rounded-2xl border border-zinc-800/80 bg-[#09090d] py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery("")}
+            aria-label="Clear dashboard search"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-zinc-500 hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
       <div className="space-y-5">
-        {quickActionGroups.map((group) => (
+        {filteredGroups.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">
+            No tools match &ldquo;{searchQuery}&rdquo;.
+          </div>
+        ) : (
+          filteredGroups.map((group) => (
           <section key={group.title} className="space-y-2.5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
               {group.title}
@@ -381,7 +430,8 @@ export function DashboardPage() {
               })}
             </div>
           </section>
-        ))}
+          ))
+        )}
       </div>
     </div>
   );
