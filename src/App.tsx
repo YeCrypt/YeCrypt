@@ -14,6 +14,7 @@ import { EncryptPage } from "./pages/EncryptPage";
 import { EnvVaultPage } from "./pages/EnvVaultPage";
 import { FolderManifestPage } from "./pages/FolderManifestPage";
 import { HashesPage } from "./pages/HashesPage";
+import { HiddenDiskPage } from "./pages/HiddenDiskPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
@@ -102,6 +103,7 @@ function AppShell() {
     if (!lockCfg.enabled || isLocked) return;
     timerRef.current = window.setTimeout(() => {
       clearSession();
+      void api.dismountAllHiddenDisks().catch(() => {});
       setIsLocked(true);
     }, lockCfg.timeoutMinutes * 60 * 1000);
   }, [lockCfg.enabled, lockCfg.timeoutMinutes, isLocked, clearSession]);
@@ -157,6 +159,7 @@ function AppShell() {
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route path="stego" element={<StegoPage />} />
+          <Route path="disks" element={<HiddenDiskPage />} />
           <Route path="metadata" element={<MetadataPage />} />
           <Route path="traces" element={<TraceCleanerPage />} />
           <Route path="shredder" element={<ShredderPage />} />

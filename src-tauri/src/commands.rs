@@ -24,6 +24,9 @@ use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, Gene
 use crate::crypto::hasher::{
     compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
 };
+use crate::crypto::hidden_disk::{
+    create_hidden_disk, DiskEntryInfo, HiddenDiskCreateResult,
+};
 use crate::crypto::manifest::{
     create_folder_manifest, verify_folder_manifest, ManifestCreateResult, ManifestVerifyReport,
 };
@@ -80,6 +83,7 @@ use crate::trace_cleaner::{
 };
 use crate::vault::KeyVault;
 use crate::watcher::{StartWatchRequest, WatchFolderState, WatchStatus};
+use crate::webdav_mount::{MountedDiskInfo, MountedDiskManager};
 use crate::ActiveVaultPaths;
 
 #[derive(Debug, Clone, Serialize)]
@@ -1776,4 +1780,126 @@ pub fn activate_license(
 #[tauri::command]
 pub fn clear_license(lic: State<'_, LicenseStore>) -> Result<()> {
     lic.clear()
+}
+
+#[tauri::command]
+pub async fn create_hidden_disk_cmd(
+    history: State<'_, OperationHistory>,
+    container_path: String,
+    size_mb: u64,
+    outer_passphrase: String,
+    hidden_passphrase: Option<String>,
+    hidden_percent: u8,
+) -> Result<HiddenDiskCreateResult> {
+    let p_clone = container_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        create_hidden_disk(
+            Path::new(&p_clone),
+            size_mb,
+            &outer_passphrase,
+            hidden_passphrase.as_deref().filter(|s| !s.is_empty()),
+            hidden_percent,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    history.record(
+        "Create Hidden Disk",
+        &container_path,
+        None,
+        &format!(
+            "{} MB{}",
+            size_mb,
+            if res.hidden_capacity_bytes.is_some() {
+                " · Outer + Invisible Hidden Volume"
+            } else {
+                " · Outer Volume"
+            }
+        ),
+    );
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn mount_hidden_disk(
+    disks: State<'_, MountedDiskManager>,
+    container_path: String,
+    passphrase: String,
+    protect_hidden_passphrase: Option<String>,
+    drive_letter: Option<String>,
+) -> Result<MountedDiskInfo> {
+    let mgr = (*disks).clone();
+    tokio::task::spawn_blocking(move || {
+        mgr.mount(
+            &container_path,
+            &passphrase,
+            protect_hidden_passphrase.as_deref().filter(|s| !s.is_empty()),
+            drive_letter,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn dismount_hidden_disk(disks: State<'_, MountedDiskManager>, mount_id: String) -> Result<()> {
+    disks.dismount(&mount_id)
+}
+
+#[tauri::command]
+pub fn dismount_all_hidden_disks(disks: State<'_, MountedDiskManager>) -> Result<usize> {
+    disks.dismount_all()
+}
+
+#[tauri::command]
+pub fn list_mounted_disks(disks: State<'_, MountedDiskManager>) -> Result<Vec<MountedDiskInfo>> {
+    disks.list()
+}
+
+#[tauri::command]
+pub fn disk_list_entries(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    dir_path: String,
+) -> Result<Vec<DiskEntryInfo>> {
+    disks.list_entries(&mount_id, &dir_path)
+}
+
+#[tauri::command]
+pub fn disk_create_dir(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    dir_path: String,
+) -> Result<()> {
+    disks.create_dir(&mount_id, &dir_path)
+}
+
+#[tauri::command]
+pub fn disk_import_file(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    host_path: String,
+    disk_dir: String,
+) -> Result<DiskEntryInfo> {
+    disks.import_file(&mount_id, &host_path, &disk_dir)
+}
+
+#[tauri::command]
+pub fn disk_extract_file(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    disk_path: String,
+    host_dest: String,
+) -> Result<()> {
+    disks.extract_file(&mount_id, &disk_path, &host_dest)
+}
+
+#[tauri::command]
+pub fn disk_delete_entry(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    disk_path: String,
+) -> Result<()> {
+    disks.delete_entry(&mount_id, &disk_path)
 }

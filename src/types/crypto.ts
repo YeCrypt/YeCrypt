@@ -679,3 +679,33 @@ export interface TraceCleanResult {
   clipboardCleared: boolean;
   durationMs: number;
 }
+
+export type DiskVolumeKind = "outer" | "hidden";
+
+export interface DiskEntryInfo {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modifiedUnix: number;
+}
+
+export interface HiddenDiskCreateResult {
+  containerPath: string;
+  totalBytes: number;
+  outerCapacityBytes: number;
+  hiddenCapacityBytes: number | null;
+}
+
+export interface MountedDiskInfo {
+  mountId: string;
+  containerPath: string;
+  kind: DiskVolumeKind;
+  protectHidden: boolean;
+  driveLetter: string | null;
+  webdavUrl: string;
+  explorerMounted: boolean;
+  mountNote: string | null;
+  usedBytes: number;
+  writableBytes: number;
+}

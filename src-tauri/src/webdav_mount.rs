@@ -1,0 +1,524 @@
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::crypto::hidden_disk::{
+    normalize_disk_path, unlock_hidden_disk, DiskEntryInfo, DiskVolumeKind, UnlockedDiskVolume,
+};
+use crate::error::{Result, YeCryptError};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MountedDiskInfo {
+    pub mount_id: String,
+    pub container_path: String,
+    pub kind: DiskVolumeKind,
+    pub protect_hidden: bool,
+    pub drive_letter: Option<String>,
+    pub webdav_url: String,
+    pub explorer_mounted: bool,
+    pub mount_note: Option<String>,
+    pub used_bytes: u64,
+    pub writable_bytes: u64,
+}
+
+struct MountedEntry {
+    mount_id: String,
+    container_path: String,
+    kind: DiskVolumeKind,
+    protect_hidden: bool,
+    drive_letter: Option<String>,
+    port: u16,
+    explorer_mounted: bool,
+    mount_note: Option<String>,
+    volume: Arc<Mutex<UnlockedDiskVolume>>,
+    stop_flag: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Default)]
+pub struct MountedDiskManager {
+    mounts: Arc<Mutex<HashMap<String, MountedEntry>>>,
+}
+
+impl MountedDiskManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn mount(
+        &self,
+        container_path: &str,
+        passphrase: &str,
+        protect_hidden_passphrase: Option<&str>,
+        drive_letter: Option<String>,
+    ) -> Result<MountedDiskInfo> {
+        let vol = unlock_hidden_disk(
+            Path::new(container_path),
+            passphrase,
+            protect_hidden_passphrase,
+        )?;
+        let kind = vol.kind;
+        let protect_hidden = vol.protect_hidden;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| YeCryptError::Io(e))?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
+
+        let volume = Arc::new(Mutex::new(vol));
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let mount_id = format!(
+            "disk_{}_{}",
+            chrono::Utc::now().timestamp_millis(),
+            port
+        );
+
+        let srv_vol = Arc::clone(&volume);
+        let srv_stop = Arc::clone(&stop_flag);
+        thread::spawn(move || {
+            run_webdav_loop(listener, srv_vol, srv_stop);
+        });
+
+        let normalized_drive = drive_letter
+            .map(|d| d.trim().to_uppercase())
+            .filter(|d| !d.is_empty())
+            .map(|d| if d.ends_with(':') { d } else { format!("{d}:") });
+
+        let webdav_url = format!("http://127.0.0.1:{port}/");
+        let (explorer_mounted, mount_note) = match &normalized_drive {
+            Some(drv) => try_map_windows_drive(drv, &webdav_url),
+            None => (false, None),
+        };
+
+        let entry = MountedEntry {
+            mount_id: mount_id.clone(),
+            container_path: container_path.to_string(),
+            kind,
+            protect_hidden,
+            drive_letter: normalized_drive,
+            port,
+            explorer_mounted,
+            mount_note,
+            volume,
+            stop_flag,
+        };
+
+        let info = entry_to_info(&entry)?;
+        let mut guard = self
+            .mounts
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
+        guard.insert(mount_id, entry);
+        Ok(info)
+    }
+
+    pub fn list(&self) -> Result<Vec<MountedDiskInfo>> {
+        let guard = self
+            .mounts
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
+        let mut out = Vec::new();
+        for entry in guard.values() {
+            out.push(entry_to_info(entry)?);
+        }
+        out.sort_by(|a, b| a.mount_id.cmp(&b.mount_id));
+        Ok(out)
+    }
+
+    pub fn dismount(&self, mount_id: &str) -> Result<()> {
+        let entry = {
+            let mut guard = self
+                .mounts
+                .lock()
+                .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
+            guard.remove(mount_id)
+        };
+        if let Some(e) = entry {
+            teardown_entry(e);
+        }
+        Ok(())
+    }
+
+    pub fn dismount_all(&self) -> Result<usize> {
+        let entries: Vec<MountedEntry> = {
+            let mut guard = self
+                .mounts
+                .lock()
+                .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
+            guard.drain().map(|(_, v)| v).collect()
+        };
+        let count = entries.len();
+        for e in entries {
+            teardown_entry(e);
+        }
+        Ok(count)
+    }
+
+    fn get_volume(&self, mount_id: &str) -> Result<Arc<Mutex<UnlockedDiskVolume>>> {
+        let guard = self
+            .mounts
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
+        guard
+            .get(mount_id)
+            .map(|e| Arc::clone(&e.volume))
+            .ok_or_else(|| YeCryptError::InvalidPath("Mounted disk not found".into()))
+    }
+
+    pub fn list_entries(&self, mount_id: &str, dir_path: &str) -> Result<Vec<DiskEntryInfo>> {
+        let vol = self.get_volume(mount_id)?;
+        let guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.list_entries(dir_path)
+    }
+
+    pub fn create_dir(&self, mount_id: &str, dir_path: &str) -> Result<()> {
+        let vol = self.get_volume(mount_id)?;
+        let mut guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.create_dir(dir_path)
+    }
+
+    pub fn import_file(&self, mount_id: &str, host_path: &str, disk_dir: &str) -> Result<DiskEntryInfo> {
+        let src = Path::new(host_path);
+        if !src.is_file() {
+            return Err(YeCryptError::InvalidPath(format!("File not found: {host_path}")));
+        }
+        let name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| YeCryptError::InvalidPath("Invalid filename".into()))?;
+        let data = std::fs::read(src)?;
+        let base = normalize_disk_path(disk_dir);
+        let target = if base == "/" {
+            format!("/{name}")
+        } else {
+            format!("{base}/{name}")
+        };
+
+        let vol = self.get_volume(mount_id)?;
+        let mut guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.write_file(&target, data)?;
+        guard
+            .get_entry(&target)
+            .ok_or_else(|| YeCryptError::InvalidPath("Written file missing".into()))
+    }
+
+    pub fn extract_file(&self, mount_id: &str, disk_path: &str, host_dest: &str) -> Result<()> {
+        let vol = self.get_volume(mount_id)?;
+        let data = {
+            let guard = vol
+                .lock()
+                .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+            guard.read_file(disk_path)?
+        };
+        std::fs::write(host_dest, &data)?;
+        Ok(())
+    }
+
+    pub fn delete_entry(&self, mount_id: &str, disk_path: &str) -> Result<()> {
+        let vol = self.get_volume(mount_id)?;
+        let mut guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.delete_entry(disk_path)
+    }
+}
+
+fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
+    let guard = entry
+        .volume
+        .lock()
+        .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+    Ok(MountedDiskInfo {
+        mount_id: entry.mount_id.clone(),
+        container_path: entry.container_path.clone(),
+        kind: entry.kind,
+        protect_hidden: entry.protect_hidden,
+        drive_letter: entry.drive_letter.clone(),
+        webdav_url: format!("http://127.0.0.1:{}/", entry.port),
+        explorer_mounted: entry.explorer_mounted,
+        mount_note: entry.mount_note.clone(),
+        used_bytes: guard.used_bytes(),
+        writable_bytes: guard.writable_limit,
+    })
+}
+
+fn teardown_entry(entry: MountedEntry) {
+    entry.stop_flag.store(true, Ordering::SeqCst);
+    let _ = TcpStream::connect(format!("127.0.0.1:{}", entry.port));
+    if entry.explorer_mounted {
+        if let Some(drv) = &entry.drive_letter {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = std::process::Command::new("net")
+                    .args(["use", drv, "/delete", "/y"])
+                    .output();
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = drv;
+            }
+        }
+    }
+}
+
+fn try_map_windows_drive(drive: &str, webdav_url: &str) -> (bool, Option<String>) {
+    #[cfg(target_os = "windows")]
+    {
+        let out = std::process::Command::new("net")
+            .args(["use", drive, webdav_url, "/persistent:no"])
+            .output();
+        match out {
+            Ok(res) if res.status.success() => (true, None),
+            Ok(res) => {
+                let err = String::from_utf8_lossy(&res.stderr).trim().to_string();
+                (
+                    false,
+                    Some(if err.is_empty() {
+                        "Explorer drive mapping unavailable (WebClient service may be disabled). Use the In-App Disk Browser below.".into()
+                    } else {
+                        format!("In-App Disk Browser active (Explorer net use: {err})")
+                    }),
+                )
+            }
+            Err(e) => (
+                false,
+                Some(format!("In-App Disk Browser active (net use error: {e})")),
+            ),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (drive, webdav_url);
+        (false, Some("Drive letter mapping is Windows-only; use In-App Disk Browser.".into()))
+    }
+}
+
+fn run_webdav_loop(
+    listener: TcpListener,
+    volume: Arc<Mutex<UnlockedDiskVolume>>,
+    stop_flag: Arc<AtomicBool>,
+) {
+    while !stop_flag.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                if stop_flag.load(Ordering::SeqCst) {
+                    break;
+                }
+                let vol = Arc::clone(&volume);
+                thread::spawn(move || {
+                    let _ = handle_webdav_conn(stream, vol);
+                });
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(60));
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+fn url_decode(s: &str) -> String {
+    let mut out = Vec::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn handle_webdav_conn(
+    mut stream: TcpStream,
+    volume: Arc<Mutex<UnlockedDiskVolume>>,
+) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut req_line = String::new();
+    if reader.read_line(&mut req_line)? == 0 {
+        return Ok(());
+    }
+    let parts: Vec<&str> = req_line.trim_end().split_whitespace().collect();
+    if parts.len() < 2 {
+        return Ok(());
+    }
+    let method = parts[0].to_uppercase();
+    let raw_target = parts[1].split('?').next().unwrap_or("/");
+    let disk_path = normalize_disk_path(&url_decode(raw_target));
+
+    let mut headers: HashMap<String, String> = HashMap::new();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; content_len.min(64 * 1024 * 1024)];
+    if !body.is_empty() {
+        reader.read_exact(&mut body)?;
+    }
+
+    match method.as_str() {
+        "OPTIONS" => {
+            let resp = "HTTP/1.1 200 OK\r\nAllow: OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, MKCOL, MOVE\r\nDAV: 1, 2\r\nMS-Author-Via: DAV\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(resp.as_bytes())?;
+        }
+        "PROPFIND" => {
+            let depth = headers.get("depth").map(|s| s.as_str()).unwrap_or("1");
+            let xml = {
+                let guard = volume.lock().unwrap();
+                build_propfind_xml(&guard, &disk_path, depth)
+            };
+            match xml {
+                Some(doc) => {
+                    let hdr = format!(
+                        "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        doc.len()
+                    );
+                    stream.write_all(hdr.as_bytes())?;
+                    stream.write_all(doc.as_bytes())?;
+                }
+                None => {
+                    stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+                }
+            }
+        }
+        "GET" | "HEAD" => {
+            let guard = volume.lock().unwrap();
+            if let Ok(data) = guard.read_file(&disk_path) {
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    data.len()
+                );
+                stream.write_all(hdr.as_bytes())?;
+                if method == "GET" {
+                    stream.write_all(&data)?;
+                }
+            } else {
+                stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+        }
+        "PUT" => {
+            let mut guard = volume.lock().unwrap();
+            let existed = guard.exists(&disk_path);
+            if guard.write_file(&disk_path, body).is_ok() {
+                let status = if existed { "204 No Content" } else { "201 Created" };
+                let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(resp.as_bytes())?;
+            } else {
+                stream.write_all(b"HTTP/1.1 507 Insufficient Storage\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+        }
+        "MKCOL" => {
+            let mut guard = volume.lock().unwrap();
+            if guard.create_dir(&disk_path).is_ok() {
+                stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            } else {
+                stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+        }
+        "DELETE" => {
+            let mut guard = volume.lock().unwrap();
+            if guard.delete_entry(&disk_path).is_ok() {
+                stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            } else {
+                stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+        }
+        "MOVE" => {
+            let dest_hdr = headers.get("destination").cloned().unwrap_or_default();
+            let dest_path_raw = dest_hdr
+                .split("://")
+                .nth(1)
+                .and_then(|s| s.find('/').map(|idx| &s[idx..]))
+                .unwrap_or(&dest_hdr);
+            let dest_path = normalize_disk_path(&url_decode(dest_path_raw));
+            let mut guard = volume.lock().unwrap();
+            if guard.rename_entry(&disk_path, &dest_path).is_ok() {
+                stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            } else {
+                stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+        }
+        _ => {
+            stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+        }
+    }
+    Ok(())
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn build_propfind_xml(
+    vol: &UnlockedDiskVolume,
+    disk_path: &str,
+    depth: &str,
+) -> Option<String> {
+    let entry = vol.get_entry(disk_path)?;
+    let mut items = vec![entry.clone()];
+    if depth != "0" && entry.is_dir {
+        if let Ok(children) = vol.list_entries(disk_path) {
+            items.extend(children);
+        }
+    }
+
+    let mut xml = String::from(
+        r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">"#,
+    );
+    for item in items {
+        let href = xml_escape(&item.path);
+        let res_type = if item.is_dir {
+            "<D:resourcetype><D:collection/></D:resourcetype>"
+        } else {
+            "<D:resourcetype/>"
+        };
+        let len_tag = if item.is_dir {
+            String::new()
+        } else {
+            format!("<D:getcontentlength>{}</D:getcontentlength>", item.size)
+        };
+        xml.push_str(&format!(
+            "<D:response><D:href>{href}</D:href><D:propstat><D:prop>{res_type}{len_tag}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+        ));
+    }
+    xml.push_str("</D:multistatus>");
+    Some(xml)
+}

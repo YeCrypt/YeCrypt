@@ -15,6 +15,7 @@ pub mod portable;
 pub mod trace_cleaner;
 pub mod vault;
 pub mod watcher;
+pub mod webdav_mount;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -33,6 +34,7 @@ use portable::resolve_active_vault_dir;
 use tauri::Manager;
 use vault::KeyVault;
 use watcher::WatchFolderState;
+use webdav_mount::MountedDiskManager;
 
 pub struct ActiveVaultPaths {
     pub app_data_dir: PathBuf,
@@ -138,6 +140,7 @@ pub fn run() {
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
+            app.manage(MountedDiskManager::new());
             app.manage(EphemeralTracker(Mutex::new(Vec::new())));
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
@@ -248,6 +251,16 @@ pub fn run() {
             commands::get_license_status,
             commands::activate_license,
             commands::clear_license,
+            commands::create_hidden_disk_cmd,
+            commands::mount_hidden_disk,
+            commands::dismount_hidden_disk,
+            commands::dismount_all_hidden_disks,
+            commands::list_mounted_disks,
+            commands::disk_list_entries,
+            commands::disk_create_dir,
+            commands::disk_import_file,
+            commands::disk_extract_file,
+            commands::disk_delete_entry,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

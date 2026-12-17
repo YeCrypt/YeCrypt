@@ -3,6 +3,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddOtpRequest,
   ArchiveListingResult,
+  DiskEntryInfo,
+  HiddenDiskCreateResult,
+  MountedDiskInfo,
   AuditExportResult,
   BackupExportResult,
   BackupImportResult,
@@ -384,6 +387,34 @@ export const api = {
   activateLicense: (token: string) =>
     invoke<LicenseStatus>("activate_license", { token }),
   clearLicense: () => invoke<void>("clear_license"),
+  createHiddenDisk: (params: {
+    containerPath: string;
+    sizeMb: number;
+    outerPassphrase: string;
+    hiddenPassphrase: string | null;
+    hiddenPercent: number;
+  }) => invoke<HiddenDiskCreateResult>("create_hidden_disk_cmd", params),
+  mountHiddenDisk: (params: {
+    containerPath: string;
+    passphrase: string;
+    protectHiddenPassphrase: string | null;
+    driveLetter: string | null;
+  }) => invoke<MountedDiskInfo>("mount_hidden_disk", params),
+  dismountHiddenDisk: (mountId: string) =>
+    invoke<void>("dismount_hidden_disk", { mountId }),
+  dismountAllHiddenDisks: () =>
+    invoke<number>("dismount_all_hidden_disks"),
+  listMountedDisks: () => invoke<MountedDiskInfo[]>("list_mounted_disks"),
+  diskListEntries: (mountId: string, dirPath: string) =>
+    invoke<DiskEntryInfo[]>("disk_list_entries", { mountId, dirPath }),
+  diskCreateDir: (mountId: string, dirPath: string) =>
+    invoke<void>("disk_create_dir", { mountId, dirPath }),
+  diskImportFile: (mountId: string, hostPath: string, diskDir: string) =>
+    invoke<DiskEntryInfo>("disk_import_file", { mountId, hostPath, diskDir }),
+  diskExtractFile: (mountId: string, diskPath: string, hostDest: string) =>
+    invoke<void>("disk_extract_file", { mountId, diskPath, hostDest }),
+  diskDeleteEntry: (mountId: string, diskPath: string) =>
+    invoke<void>("disk_delete_entry", { mountId, diskPath }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

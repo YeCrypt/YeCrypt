@@ -1,6 +1,7 @@
 pub mod container;
 pub mod generator;
 pub mod hasher;
+pub mod hidden_disk;
 pub mod kdf;
 pub mod manifest;
 pub mod metadata;

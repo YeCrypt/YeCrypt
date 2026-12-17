@@ -15,6 +15,7 @@ import {
   Flame,
   FolderCheck,
   FolderCog,
+  HardDrive,
   Hash,
   History,
   Info,
@@ -78,6 +79,7 @@ const navSections: NavSection[] = [
     title: "Privacy & Stealth",
     items: [
       { to: "/stego", label: "Steganography", icon: EyeOff },
+      { to: "/disks", label: "Hidden Disks", icon: HardDrive },
       { to: "/metadata", label: "Metadata Stripper", icon: Eraser },
       { to: "/traces", label: "OS Trace Cleaner", icon: BrushCleaning },
       { to: "/shredder", label: "Shredder", icon: Flame },
