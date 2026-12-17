@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
@@ -89,6 +90,31 @@ interface LayoutProps {
 
 export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
   let activeSection: string | null = null;
   let activeLabel = "Dashboard";
   let ActiveIcon: LucideIcon = LayoutDashboard;
@@ -159,7 +185,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
 
       {/* Main Column: Top Header + Content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/70 bg-[#070709]/90 px-6 backdrop-blur-xl">
+        <header className="relative z-40 flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/70 bg-[#070709]/90 px-6 backdrop-blur-xl">
           <div className="flex items-center gap-2 text-xs">
             <ActiveIcon className="h-4 w-4 text-cyan-400" />
             {activeSection && (
@@ -190,31 +216,57 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                 <span>Lock</span>
               </button>
             )}
-            <Link
-              to="/settings"
-              title="Security & Settings"
-              className="rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-white"
-            >
-              <Settings className="h-4 w-4" />
-            </Link>
-            <Link
-              to="/about"
-              title="About YeCrypt"
-              className="rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-white"
-            >
-              <Info className="h-4 w-4" />
-            </Link>
-            <Link
-              to="/"
-              title="YeCrypt Dashboard"
-              className="ml-1 flex items-center justify-center rounded-xl p-0.5 transition hover:brightness-110"
-            >
-              <img
-                src={yecryptIcon}
-                alt="YeCrypt"
-                className="h-7 w-7 select-none object-contain"
-              />
-            </Link>
+            <div ref={menuRef} className="relative ml-1">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                title="YeCrypt Menu"
+                className={`flex items-center justify-center rounded-xl border p-1 transition ${
+                  menuOpen
+                    ? "border-cyan-500/40 bg-cyan-500/10"
+                    : "border-transparent hover:border-zinc-800 hover:bg-zinc-900"
+                }`}
+              >
+                <img
+                  src={yecryptIcon}
+                  alt="YeCrypt"
+                  className="h-7 w-7 select-none object-contain"
+                />
+              </button>
+
+              {menuOpen && (
+                <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-zinc-800 bg-[#09090d] p-1.5 shadow-2xl">
+                  <div className="border-b border-zinc-800/70 px-3 py-2">
+                    <p className="text-xs font-semibold text-white">YeCrypt Vault</p>
+                    <p className="text-[10px] text-zinc-500">Post-Quantum Suite v0.1.0</p>
+                  </div>
+
+                  <div className="py-1">
+                    {[
+                      { to: "/", label: "Dashboard", icon: LayoutDashboard },
+                      { to: "/settings", label: "Settings", icon: Settings },
+                      { to: "/about", label: "About YeCrypt", icon: Info },
+                    ].map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <button
+                          key={item.to}
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            navigate(item.to);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
+                        >
+                          <ItemIcon className="h-3.5 w-3.5 text-zinc-400" />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

@@ -8,32 +8,40 @@ const cryptoStack = [
     value: "ML-KEM-1024 (NIST FIPS 203) + X25519 Hybrid",
   },
   {
-    label: "Digital Signatures",
-    value: "ML-DSA-87 (NIST FIPS 204) + Ed25519 Hybrid",
+    label: "Digital Signatures & Snapshots",
+    value: "ML-DSA-87 (NIST FIPS 204) + Ed25519 · .yec-manifest",
   },
   {
     label: "Authenticated Encryption",
     value: "XChaCha20-Poly1305 & AES-256-GCM (AEAD)",
   },
   {
-    label: "Key Derivation",
-    value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512",
+    label: "Key Derivation & Password Audit",
+    value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512 · Offline Check",
+  },
+  {
+    label: "Text Armor & Time-Lock",
+    value: "PGP-Style Armored Messages · Expiry Deadline & Self-Destroy",
   },
   {
     label: "2FA & Secret Sharing",
-    value: "RFC 6238 TOTP / RFC 4226 HOTP · Shamir GF(2^8)",
-  },
-  {
-    label: "Integrity & Hashing",
-    value: "20 Algorithms (SHA-2, SHA-3, BLAKE3, BLAKE2, xxHash, CRC)",
+    value: "TOTP / HOTP (Google & Proton import) · Shamir GF(2^8) · Air-Gap QR",
   },
   {
     label: "Steganography",
     value: "PNG RGB-LSB & WAV 16-bit PCM LSB (SHA3-256 verified)",
   },
   {
-    label: "Privacy & Metadata",
-    value: "Lossless EXIF/GPS/XMP/IPTC/ID3 Stripper & Multi-Pass Shredder",
+    label: "Privacy & Stealth",
+    value: "Lossless EXIF/XMP/ID3 Stripper · 1/3/7-Pass Shredder · Ephemeral Sandbox",
+  },
+  {
+    label: "Vaults, Portable & Automation",
+    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · .yec-backup",
+  },
+  {
+    label: "Integrity, Hashing & Audit",
+    value: "20 Hash Algos · Checksum Verify · Security Score · Audit History",
   },
 ];
 
@@ -41,17 +49,17 @@ const guarantees = [
   {
     icon: ShieldCheck,
     title: "100% Offline & Zero Telemetry",
-    desc: "All encryption, key generation, QR decoding, and 2FA code computation run locally on your machine with no network calls.",
+    desc: "All encryption, password checks, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
   },
   {
     icon: Lock,
-    title: "Memory Scrubbing & Auto-Lock",
-    desc: "Sensitive key material is wrapped in Zeroizing buffers, clipboard clears after 30s, and Ctrl+Shift+L locks the vault immediately.",
+    title: "Memory Scrubbing, Decoy & Ephemeral Wipe",
+    desc: "Key material uses Zeroizing buffers, clipboard clears in 30s, Decoy Lock opens a clean vault, and Ctrl+Shift+L shreds ephemeral temp files.",
   },
   {
     icon: KeyRound,
-    title: "Portable Encrypted Backups",
-    desc: "Export and restore PQC keys, signing keys, Secure Notes, and 2FA entries in a single Argon2id + XChaCha20-Poly1305 .yec-backup.",
+    title: "Portable USB & Encrypted Backups",
+    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or migrate keys, notes, and 2FA codes in one .yec-backup archive.",
   },
 ];
 
