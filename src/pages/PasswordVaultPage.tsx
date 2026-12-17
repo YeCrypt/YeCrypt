@@ -433,7 +433,7 @@ export function PasswordVaultPage() {
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Optional encrypted notes (backup codes, security questions)..."
-          className="w-full rounded-xl border border-zinc-800/80 bg-black p-3.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+          className="w-full resize-none rounded-xl border border-zinc-800/80 bg-black p-3.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
         />
 
         <div className="flex justify-end">
