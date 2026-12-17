@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
   Copy,
@@ -6,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileUp,
   KeyRound,
   Lock,
   Plus,
@@ -49,6 +51,7 @@ export function PasswordVaultPage() {
 
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("All");
+  const [shredCsvAfterImport, setShredCsvAfterImport] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -237,6 +240,40 @@ export function PasswordVaultPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleImportCsv = async () => {
+    setError(null);
+    if (!selectedKeyId) {
+      setError("Create or select an ML-KEM-1024 keypair in PQC Key Vault first.");
+      return;
+    }
+    const chosen = await open({
+      multiple: false,
+      title: "Import Passwords CSV (Chrome, Bitwarden, 1Password, Proton Pass)",
+      filters: [{ name: "CSV Passwords Export", extensions: ["csv"] }],
+    });
+    if (!chosen || Array.isArray(chosen)) return;
+
+    setBusy(true);
+    try {
+      const res = await api.importPasswordsCsv(
+        selectedKeyId,
+        entryPassphrase,
+        chosen,
+        shredCsvAfterImport
+      );
+      setNotice(
+        `Imported ${res.importedCount} login(s) from ${res.detectedFormat}${
+          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""
+        }${res.shredded ? " — original CSV shredded (3-pass)." : "."}`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const filteredMetadata = useMemo(() => {
     const q = search.trim().toLowerCase();
     return metadata.filter((m) => {
@@ -266,17 +303,40 @@ export function PasswordVaultPage() {
             Store logins encrypted with ML-KEM-1024 + XChaCha20-Poly1305 and included automatically in .yec-backup.
           </p>
         </div>
-        {metadata.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#09090d] px-3 py-2 text-xs text-zinc-300"
+            title="Irreversibly shred the source .csv file with 3-pass wipe after import"
+          >
+            <input
+              type="checkbox"
+              checked={shredCsvAfterImport}
+              onChange={(e) => setShredCsvAfterImport(e.target.checked)}
+              className="h-3.5 w-3.5 accent-rose-500"
+            />
+            <span>Shred CSV</span>
+          </label>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void handleUnlockAll()}
-            className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
+            disabled={busy || !selectedKeyId}
+            onClick={() => void handleImportCsv()}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
           >
-            <Unlock className="h-3.5 w-3.5" />
-            Unlock All Entries
+            <FileUp className="h-3.5 w-3.5" />
+            Import CSV (Chrome / Bitwarden / 1Password / Proton)
           </button>
-        )}
+          {metadata.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleUnlockAll()}
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+              <Unlock className="h-3.5 w-3.5" />
+              Unlock All Entries
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Vault Key & Passphrase */}

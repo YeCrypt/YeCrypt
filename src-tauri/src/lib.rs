@@ -156,6 +156,7 @@ pub fn run() {
             commands::save_password_entry,
             commands::decrypt_password_entry,
             commands::delete_password_entry,
+            commands::import_passwords_csv,
             commands::shamir_split,
             commands::shamir_combine,
             commands::split_binary,

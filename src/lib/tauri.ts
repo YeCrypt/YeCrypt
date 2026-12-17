@@ -33,6 +33,7 @@ import type {
   OtpBatchImportResult,
   OtpCodeView,
   PasswordCheckReport,
+  PasswordCsvImportResult,
   PasswordEntryMetadata,
   PathInfo,
   PortableStatus,
@@ -192,6 +193,18 @@ export const api = {
     }),
   deletePasswordEntry: (entryId: string) =>
     invoke<void>("delete_password_entry", { entryId }),
+  importPasswordsCsv: (
+    keyId: string,
+    entryPassphrase: string,
+    csvPath: string,
+    shredSource: boolean
+  ) =>
+    invoke<PasswordCsvImportResult>("import_passwords_csv", {
+      keyId,
+      entryPassphrase,
+      csvPath,
+      shredSource,
+    }),
   shamirSplit: (secret: string, threshold: number, total: number) =>
     invoke<string[]>("shamir_split", { secret, threshold, total }),
   shamirCombine: (shares: string[]) =>

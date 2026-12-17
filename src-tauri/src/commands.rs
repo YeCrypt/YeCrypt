@@ -59,7 +59,9 @@ use crate::history::{
 };
 use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
-use crate::passwords::{DecryptedPasswordEntry, PasswordEntryMetadata, PasswordVault};
+use crate::passwords::{
+    DecryptedPasswordEntry, PasswordCsvImportResult, PasswordEntryMetadata, PasswordVault,
+};
 use crate::portable::{
     create_or_switch_profile_impl, get_portable_status_impl, list_vault_profiles_impl,
     set_custom_vault_dir_impl, PortableStatus, VaultProfileInfo,
@@ -536,6 +538,43 @@ pub fn delete_password_entry(
     entry_id: String,
 ) -> Result<()> {
     passwords.delete_entry(&entry_id)
+}
+
+#[tauri::command]
+pub async fn import_passwords_csv(
+    vault: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    history: State<'_, OperationHistory>,
+    key_id: String,
+    entry_passphrase: String,
+    csv_path: String,
+    shred_source: bool,
+) -> Result<PasswordCsvImportResult> {
+    let key_record = vault.get(&key_id)?;
+    let pw_vault = (*passwords).clone();
+    let csv_name = Path::new(&csv_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| csv_path.clone());
+    let res = tokio::task::spawn_blocking(move || {
+        pw_vault.import_csv(&key_record, &entry_passphrase, &csv_path, shred_source)
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    history.record(
+        "Import Passwords",
+        &csv_name,
+        None,
+        &format!(
+            "{} · {} imported, {} skipped{}",
+            res.detected_format,
+            res.imported_count,
+            res.skipped_count,
+            if res.shredded { " · CSV shredded" } else { "" }
+        ),
+    );
+    Ok(res)
 }
 
 #[tauri::command]

@@ -274,6 +274,13 @@ export interface DecryptedPasswordEntry {
   updatedAt: string;
 }
 
+export interface PasswordCsvImportResult {
+  importedCount: number;
+  skippedCount: number;
+  shredded: boolean;
+  detectedFormat: string;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];
