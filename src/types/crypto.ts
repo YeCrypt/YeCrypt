@@ -397,3 +397,30 @@ export interface WatchStatus {
   lastError: string | null;
   recentEvents: WatchEvent[];
 }
+
+export interface AuditCheck {
+  id: string;
+  title: string;
+  status: "pass" | "warn" | "fail";
+  pointsEarned: number;
+  maxPoints: number;
+  summary: string;
+  recommendation: string;
+  actionRoute: string;
+}
+
+export interface SecurityAuditReport {
+  score: number;
+  grade: string;
+  pqcTotal: number;
+  pqcUnprotected: number;
+  sigTotal: number;
+  sigUnprotected: number;
+  otpTotal: number;
+  otpSha1Count: number;
+  masterLockEnabled: boolean;
+  selfDestroyEnabled: boolean;
+  lastBackupAt: string | null;
+  daysSinceBackup: number | null;
+  checks: AuditCheck[];
+}

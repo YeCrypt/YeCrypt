@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod authenticator;
 pub mod backup;
 pub mod commands;
@@ -172,6 +173,7 @@ pub fn run() {
             commands::get_watch_status,
             commands::start_watch_folder,
             commands::stop_watch_folder,
+            commands::get_security_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

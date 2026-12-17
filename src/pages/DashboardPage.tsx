@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
+  Activity,
   Binary,
   Eraser,
   EyeOff,
@@ -89,6 +90,13 @@ const quickActionGroups = [
         desc: "K-of-N split over GF(2^8)",
         icon: Split,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/audit",
+        title: "Security Audit",
+        desc: "Vault posture score (0–100%)",
+        icon: Activity,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],
   },

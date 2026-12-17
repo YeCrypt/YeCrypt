@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
+use crate::audit::{record_backup_timestamp, run_security_audit, SecurityAuditReport};
 use crate::authenticator::{
     AddOtpRequest, AuthenticatorVault, OtpBatchImportResult, OtpCodeView,
 };
@@ -666,6 +667,7 @@ pub fn generate_secret(req: GenerateSecretRequest) -> Result<GeneratedSecret> {
 
 #[tauri::command]
 pub fn export_vault_backup(
+    paths: State<'_, ActiveVaultPaths>,
     vault: State<'_, KeyVault>,
     signing: State<'_, SigningVault>,
     notes: State<'_, NotesVault>,
@@ -673,7 +675,9 @@ pub fn export_vault_backup(
     dest_path: String,
     passphrase: String,
 ) -> Result<BackupExportResult> {
-    export_full_backup(&vault, &signing, &notes, &auth, &dest_path, &passphrase)
+    let res = export_full_backup(&vault, &signing, &notes, &auth, &dest_path, &passphrase)?;
+    record_backup_timestamp(&paths.active_dir);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -900,4 +904,15 @@ pub fn start_watch_folder(
 #[tauri::command]
 pub fn stop_watch_folder(watcher: State<'_, WatchFolderState>) -> WatchStatus {
     watcher.stop()
+}
+
+#[tauri::command]
+pub fn get_security_audit(
+    paths: State<'_, ActiveVaultPaths>,
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    auth: State<'_, AuthenticatorVault>,
+    lock: State<'_, MasterLockState>,
+) -> Result<SecurityAuditReport> {
+    run_security_audit(&paths.active_dir, &vault, &signing, &auth, &lock)
 }

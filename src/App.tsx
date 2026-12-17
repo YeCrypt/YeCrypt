@@ -6,6 +6,7 @@ import { clearClipboardNow } from "./lib/clipboard";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
 import { AboutPage } from "./pages/AboutPage";
+import { AuditPage } from "./pages/AuditPage";
 import { AuthenticatorPage } from "./pages/AuthenticatorPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
@@ -130,6 +131,7 @@ function AppShell() {
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="shamir" element={<ShamirPage />} />
+          <Route path="audit" element={<AuditPage />} />
           <Route path="signatures" element={<SignaturesPage />} />
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="split" element={<SplitPage />} />

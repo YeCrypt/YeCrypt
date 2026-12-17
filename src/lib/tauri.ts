@@ -28,6 +28,7 @@ import type {
   OtpCodeView,
   PathInfo,
   PortableStatus,
+  SecurityAuditReport,
   SignResult,
   SigningKeySummary,
   SplitResult,
@@ -208,6 +209,7 @@ export const api = {
   startWatchFolder: (req: StartWatchRequest) =>
     invoke<WatchStatus>("start_watch_folder", { req }),
   stopWatchFolder: () => invoke<WatchStatus>("stop_watch_folder"),
+  getSecurityAudit: () => invoke<SecurityAuditReport>("get_security_audit"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

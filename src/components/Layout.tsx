@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   Binary,
   ChevronRight,
   Eraser,
@@ -55,6 +56,7 @@ const navSections: NavSection[] = [
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/shamir", label: "Secret Sharing", icon: Split },
+      { to: "/audit", label: "Security Audit", icon: Activity },
     ],
   },
   {
