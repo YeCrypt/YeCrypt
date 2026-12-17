@@ -17,6 +17,13 @@ use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, Gene
 use crate::crypto::hasher::{
     compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
 };
+use crate::crypto::metadata::{
+    inspect_file_metadata, strip_file_metadata, MetadataReport, MetadataStripResult,
+};
+use crate::crypto::stego::{
+    embed_in_carrier, extract_from_carrier, measure_stego_capacity, StegoCapacityReport,
+    StegoEmbedResult, StegoExtractResult,
+};
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
 use crate::crypto::shamir::{combine_shares, split_secret};
 use crate::crypto::shredder::shred_path;
@@ -671,4 +678,56 @@ pub fn increment_hotp(auth: State<'_, AuthenticatorVault>, id: String) -> Result
 #[tauri::command]
 pub fn delete_otp_entry(auth: State<'_, AuthenticatorVault>, id: String) -> Result<()> {
     auth.delete_entry(&id)
+}
+
+#[tauri::command]
+pub async fn stego_capacity(carrier_path: String) -> Result<StegoCapacityReport> {
+    tokio::task::spawn_blocking(move || measure_stego_capacity(Path::new(&carrier_path)))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn stego_embed(
+    carrier_path: String,
+    payload_path: String,
+    output_path: String,
+) -> Result<StegoEmbedResult> {
+    tokio::task::spawn_blocking(move || {
+        embed_in_carrier(
+            Path::new(&carrier_path),
+            Path::new(&payload_path),
+            Path::new(&output_path),
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn stego_extract(
+    carrier_path: String,
+    output_path: String,
+) -> Result<StegoExtractResult> {
+    tokio::task::spawn_blocking(move || {
+        extract_from_carrier(Path::new(&carrier_path), Path::new(&output_path))
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn inspect_metadata(path: String) -> Result<MetadataReport> {
+    tokio::task::spawn_blocking(move || inspect_file_metadata(Path::new(&path)))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn strip_metadata(src_path: String, dest_path: String) -> Result<MetadataStripResult> {
+    tokio::task::spawn_blocking(move || {
+        strip_file_metadata(Path::new(&src_path), Path::new(&dest_path))
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }

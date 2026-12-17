@@ -5,6 +5,7 @@ import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
+import { AboutPage } from "./pages/AboutPage";
 import { AuthenticatorPage } from "./pages/AuthenticatorPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
@@ -12,12 +13,14 @@ import { EncryptPage } from "./pages/EncryptPage";
 import { HashesPage } from "./pages/HashesPage";
 import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
+import { MetadataPage } from "./pages/MetadataPage";
 import { NotesPage } from "./pages/NotesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShamirPage } from "./pages/ShamirPage";
 import { ShredderPage } from "./pages/ShredderPage";
 import { SignaturesPage } from "./pages/SignaturesPage";
 import { SplitPage } from "./pages/SplitPage";
+import { StegoPage } from "./pages/StegoPage";
 import type { LockConfigPublic } from "./types/crypto";
 
 function AppShell() {
@@ -128,6 +131,8 @@ function AppShell() {
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
+          <Route path="stego" element={<StegoPage />} />
+          <Route path="metadata" element={<MetadataPage />} />
           <Route path="shredder" element={<ShredderPage />} />
           <Route
             path="settings"
@@ -138,6 +143,7 @@ function AppShell() {
               />
             }
           />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       </Routes>
       {panicToast && (

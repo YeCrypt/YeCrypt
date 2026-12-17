@@ -291,3 +291,40 @@ export interface OtpBatchImportResult {
   skippedCount: number;
   entries: OtpCodeView[];
 }
+
+export interface StegoCapacityReport {
+  carrierKind: string;
+  capacityBytes: number;
+  carrierSize: number;
+}
+
+export interface StegoEmbedResult {
+  outputPath: string;
+  carrierKind: string;
+  payloadSize: number;
+  capacityBytes: number;
+  outputSize: number;
+}
+
+export interface StegoExtractResult {
+  outputPath: string;
+  carrierKind: string;
+  payloadSize: number;
+  sha3256Hex: string;
+}
+
+export interface MetadataReport {
+  format: string;
+  fileSize: number;
+  foundTags: string[];
+  hasMetadata: boolean;
+}
+
+export interface MetadataStripResult {
+  outputPath: string;
+  format: string;
+  originalSize: number;
+  cleanedSize: number;
+  bytesRemoved: number;
+  removedTags: string[];
+}

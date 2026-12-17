@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
   Binary,
+  Eraser,
+  EyeOff,
   FileSignature,
   Flame,
   Hash,
+  Info,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -81,6 +84,32 @@ const quickActionGroups = [
     ],
   },
   {
+    title: "Privacy & Stealth",
+    items: [
+      {
+        to: "/stego",
+        title: "Steganography",
+        desc: "Hide .yec in PNG / WAV",
+        icon: EyeOff,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/metadata",
+        title: "Metadata Stripper",
+        desc: "Lossless EXIF & tag wipe",
+        icon: Eraser,
+        accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/shredder",
+        title: "Secure Shredder",
+        desc: "1 / 3 / 7-pass file wipe",
+        icon: Flame,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+    ],
+  },
+  {
     title: "Utilities & System",
     items: [
       {
@@ -105,18 +134,18 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/shredder",
-        title: "Secure Shredder",
-        desc: "1 / 3 / 7-pass file wipe",
-        icon: Flame,
-        accent: "text-rose-400 bg-rose-500/10",
-      },
-      {
         to: "/settings",
         title: "Security & Settings",
         desc: "Lock, Backup & Windows",
         icon: Settings,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/about",
+        title: "About YeCrypt",
+        desc: "Version & crypto stack",
+        icon: Info,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],
   },

@@ -19,6 +19,8 @@ import type {
   LaunchAction,
   LockConfigPublic,
   MergeResult,
+  MetadataReport,
+  MetadataStripResult,
   NoteMetadata,
   OtpBatchImportResult,
   OtpCodeView,
@@ -26,6 +28,9 @@ import type {
   SignResult,
   SigningKeySummary,
   SplitResult,
+  StegoCapacityReport,
+  StegoEmbedResult,
+  StegoExtractResult,
   VerifyLockResult,
   VerifySignatureReport,
   WindowsIntegrationStatus,
@@ -164,6 +169,20 @@ export const api = {
     invoke<OtpBatchImportResult>("import_otp_file", { content, category }),
   incrementHotp: (id: string) => invoke<OtpCodeView>("increment_hotp", { id }),
   deleteOtpEntry: (id: string) => invoke<void>("delete_otp_entry", { id }),
+  stegoCapacity: (carrierPath: string) =>
+    invoke<StegoCapacityReport>("stego_capacity", { carrierPath }),
+  stegoEmbed: (carrierPath: string, payloadPath: string, outputPath: string) =>
+    invoke<StegoEmbedResult>("stego_embed", {
+      carrierPath,
+      payloadPath,
+      outputPath,
+    }),
+  stegoExtract: (carrierPath: string, outputPath: string) =>
+    invoke<StegoExtractResult>("stego_extract", { carrierPath, outputPath }),
+  inspectMetadata: (path: string) =>
+    invoke<MetadataReport>("inspect_metadata", { path }),
+  stripMetadata: (srcPath: string, destPath: string) =>
+    invoke<MetadataStripResult>("strip_metadata", { srcPath, destPath }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

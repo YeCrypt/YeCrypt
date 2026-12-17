@@ -2,11 +2,13 @@ pub mod container;
 pub mod generator;
 pub mod hasher;
 pub mod kdf;
+pub mod metadata;
 pub mod pqc;
 pub mod shamir;
 pub mod shredder;
 pub mod signatures;
 pub mod splitter;
+pub mod stego;
 pub mod types;
 
 #[cfg(test)]
@@ -445,6 +447,108 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fs::read(&dec.restored_path).unwrap(), payload);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stego_png_and_wav_roundtrip() {
+        let dir = temp_dir("stego");
+        let payload_path = dir.join("secret.yec");
+        let secret = b"YECR-mock-encrypted-payload-1234567890-abcdef";
+        fs::write(&payload_path, secret).unwrap();
+
+        // 1. PNG carrier (100x100 RGB-LSB -> ~3700 bytes capacity)
+        let png_in = dir.join("cover.png");
+        let png_out = dir.join("stego.png");
+        let png_ext = dir.join("extracted_png.yec");
+        let img = image::RgbaImage::from_pixel(100, 100, image::Rgba([40, 80, 120, 255]));
+        img.save(&png_in).unwrap();
+
+        let cap = super::stego::measure_stego_capacity(&png_in).unwrap();
+        assert!(cap.capacity_bytes > 3000);
+        super::stego::embed_in_carrier(&png_in, &payload_path, &png_out).unwrap();
+        let ext = super::stego::extract_from_carrier(&png_out, &png_ext).unwrap();
+        assert_eq!(ext.payload_size, secret.len() as u64);
+        assert_eq!(fs::read(&png_ext).unwrap(), secret);
+
+        // 2. WAV carrier (16-bit PCM, 2000 samples -> ~200 bytes capacity)
+        let wav_in = dir.join("cover.wav");
+        let wav_out = dir.join("stego.wav");
+        let wav_ext = dir.join("extracted_wav.yec");
+        let samples = 2000u32;
+        let data_size = samples * 2;
+        let mut wav = Vec::with_capacity(44 + data_size as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_size).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&(44100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_size.to_le_bytes());
+        wav.resize(44 + data_size as usize, 0);
+        fs::write(&wav_in, &wav).unwrap();
+
+        super::stego::embed_in_carrier(&wav_in, &payload_path, &wav_out).unwrap();
+        super::stego::extract_from_carrier(&wav_out, &wav_ext).unwrap();
+        assert_eq!(fs::read(&wav_ext).unwrap(), secret);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn metadata_strip_png_and_jpeg_lossless() {
+        let dir = temp_dir("metadata");
+
+        // Minimal synthetic JPEG with APP1 (EXIF) + COM + SOS
+        let jpg_in = dir.join("photo.jpg");
+        let jpg_out = dir.join("photo_clean.jpg");
+        let mut jpg = Vec::new();
+        jpg.extend_from_slice(&[0xff, 0xd8]); // SOI
+        jpg.extend_from_slice(&[0xff, 0xe1, 0x00, 0x08, b'E', b'x', b'i', b'f', 0, 0]); // APP1
+        jpg.extend_from_slice(&[0xff, 0xfe, 0x00, 0x05, b'G', b'P', b'S']); // COM
+        jpg.extend_from_slice(&[0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]); // SOS + EOI
+        fs::write(&jpg_in, &jpg).unwrap();
+
+        let rep = super::metadata::inspect_file_metadata(&jpg_in).unwrap();
+        assert!(rep.has_metadata);
+        assert_eq!(rep.found_tags.len(), 2);
+
+        let strip = super::metadata::strip_file_metadata(&jpg_in, &jpg_out).unwrap();
+        assert_eq!(strip.removed_tags.len(), 2);
+        assert!(strip.bytes_removed > 0);
+
+        let rep_after = super::metadata::inspect_file_metadata(&jpg_out).unwrap();
+        assert!(!rep_after.has_metadata);
+
+        // PNG with tEXt chunk injected before IEND
+        let png_base = dir.join("base.png");
+        let png_meta = dir.join("with_text.png");
+        let png_clean = dir.join("clean.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]))
+            .save(&png_base)
+            .unwrap();
+        let raw_png = fs::read(&png_base).unwrap();
+        let iend_pos = raw_png.len() - 12;
+        let mut injected = raw_png[..iend_pos].to_vec();
+        let text_data = b"Author\0Secret";
+        injected.extend_from_slice(&(text_data.len() as u32).to_be_bytes());
+        injected.extend_from_slice(b"tEXt");
+        injected.extend_from_slice(text_data);
+        injected.extend_from_slice(&[0u8; 4]); // dummy CRC
+        injected.extend_from_slice(&raw_png[iend_pos..]);
+        fs::write(&png_meta, &injected).unwrap();
+
+        let png_strip = super::metadata::strip_file_metadata(&png_meta, &png_clean).unwrap();
+        assert_eq!(png_strip.removed_tags, vec!["tEXt"]);
+        assert!(!super::metadata::inspect_file_metadata(&png_clean)
+            .unwrap()
+            .has_metadata);
 
         let _ = fs::remove_dir_all(&dir);
     }

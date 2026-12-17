@@ -1,10 +1,14 @@
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import {
   Binary,
+  ChevronRight,
+  Eraser,
+  EyeOff,
   FileSignature,
   Flame,
   Hash,
+  Info,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -51,18 +55,20 @@ const navSections: NavSection[] = [
     ],
   },
   {
+    title: "Privacy & Stealth",
+    items: [
+      { to: "/stego", label: "Steganography", icon: EyeOff },
+      { to: "/metadata", label: "Metadata Stripper", icon: Eraser },
+      { to: "/shredder", label: "Shredder", icon: Flame },
+    ],
+  },
+  {
     title: "Utilities",
     items: [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "Binary Inspector", icon: Binary },
-      { to: "/shredder", label: "Shredder", icon: Flame },
     ],
-  },
-  {
-    title: null,
-    divider: true,
-    items: [{ to: "/settings", label: "Settings", icon: Settings }],
   },
 ];
 
@@ -72,6 +78,30 @@ interface LayoutProps {
 }
 
 export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
+  const { pathname } = useLocation();
+  let activeSection: string | null = null;
+  let activeLabel = "Dashboard";
+  let ActiveIcon: LucideIcon = LayoutDashboard;
+
+  for (const section of navSections) {
+    for (const item of section.items) {
+      if (item.to === pathname) {
+        activeSection = section.title;
+        activeLabel = item.label;
+        ActiveIcon = item.icon;
+      }
+    }
+  }
+  if (pathname === "/settings") {
+    activeSection = "System";
+    activeLabel = "Settings";
+    ActiveIcon = Settings;
+  } else if (pathname === "/about") {
+    activeSection = "System";
+    activeLabel = "About";
+    ActiveIcon = Info;
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
@@ -122,28 +152,64 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
             </div>
           ))}
         </nav>
-
-        {lockEnabled && (
-          <div className="m-3">
-            <button
-              type="button"
-              onClick={onLockNow}
-              title="Panic Lock & Clear Clipboard (Ctrl+Shift+L)"
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs font-semibold text-cyan-300 transition hover:border-cyan-500/40"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>Lock Vault (Ctrl+Shift+L)</span>
-            </button>
-          </div>
-        )}
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,var(--tw-gradient-stops))] from-indigo-950/15 via-black to-black p-6 lg:p-8">
-        <div className="mx-auto max-w-5xl">
-          <Outlet />
-        </div>
-      </main>
+      {/* Main Column: Top Header + Content */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/70 bg-[#070709]/90 px-6 backdrop-blur-xl">
+          <div className="flex items-center gap-2 text-xs">
+            <ActiveIcon className="h-4 w-4 text-cyan-400" />
+            {activeSection && (
+              <>
+                <span className="font-medium text-zinc-500">{activeSection}</span>
+                <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+              </>
+            )}
+            <span className="text-sm font-semibold text-white">{activeLabel}</span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span
+              title="ML-KEM-1024 (FIPS 203) + ML-DSA-87 (FIPS 204)"
+              className="hidden items-center gap-1.5 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-cyan-300 md:inline-flex"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+              NIST FIPS 203 · 204
+            </span>
+            {lockEnabled && (
+              <button
+                type="button"
+                onClick={onLockNow}
+                title="Panic Lock & Clear Clipboard (Ctrl+Shift+L)"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-cyan-300 transition hover:border-cyan-500/40"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Lock</span>
+              </button>
+            )}
+            <Link
+              to="/settings"
+              title="Security & Settings"
+              className="rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-white"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/about"
+              title="About YeCrypt"
+              className="rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-white"
+            >
+              <Info className="h-4 w-4" />
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,var(--tw-gradient-stops))] from-indigo-950/15 via-black to-black p-6 lg:p-8">
+          <div className="mx-auto max-w-5xl">
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

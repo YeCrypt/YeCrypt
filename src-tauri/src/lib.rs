@@ -131,6 +131,11 @@ pub fn run() {
             commands::import_otp_file,
             commands::increment_hotp,
             commands::delete_otp_entry,
+            commands::stego_capacity,
+            commands::stego_embed,
+            commands::stego_extract,
+            commands::inspect_metadata,
+            commands::strip_metadata,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");
