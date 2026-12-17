@@ -91,6 +91,14 @@ export function InspectorPage() {
                   ? `Armed (max ${report.maxFailedAttempts} attempts)`
                   : "Disabled",
               ],
+              [
+                "Expiration Policy",
+                report.expiresAtUnix > 0
+                  ? `${new Date(report.expiresAtUnix * 1000).toLocaleString()}${
+                      report.isExpired ? " (EXPIRED)" : ""
+                    }${report.shredOnExpiry ? " · Auto-Shred" : ""}`
+                  : "Never",
+              ],
             ].map(([k, v]) => (
               <div
                 key={k}

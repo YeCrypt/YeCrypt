@@ -244,7 +244,7 @@ export function DecryptPage() {
         }));
       } catch (err) {
         const msg = String(err);
-        if (msg.includes("SELF-DESTROY TRIGGERED")) {
+        if (msg.includes("SELF-DESTROYED") || msg.includes("SELF-DESTROY TRIGGERED")) {
           setOutcomes((prev) => ({
             ...prev,
             [item.path]: { status: "destroyed", error: msg },

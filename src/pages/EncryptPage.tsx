@@ -61,6 +61,11 @@ export function EncryptPage() {
   const [shredPasses, setShredPasses] = useState<number>(3);
   const [selfDestroy, setSelfDestroy] = useState(false);
   const [maxFailedAttempts, setMaxFailedAttempts] = useState<number>(3);
+  const [expiryPreset, setExpiryPreset] = useState<
+    "none" | "24h" | "48h" | "7d" | "30d" | "custom"
+  >("none");
+  const [customExpiry, setCustomExpiry] = useState("");
+  const [shredOnExpiry, setShredOnExpiry] = useState(false);
   const [presets, setPresets] = useState<EncryptionPreset[]>(() =>
     loadEncryptionPresets()
   );
@@ -317,6 +322,22 @@ export function EncryptPage() {
       return;
     }
 
+    const nowSec = Math.floor(Date.now() / 1000);
+    let expiresAtUnix = 0;
+    if (expiryPreset === "24h") expiresAtUnix = nowSec + 86400;
+    else if (expiryPreset === "48h") expiresAtUnix = nowSec + 172800;
+    else if (expiryPreset === "7d") expiresAtUnix = nowSec + 604800;
+    else if (expiryPreset === "30d") expiresAtUnix = nowSec + 2592000;
+    else if (expiryPreset === "custom" && customExpiry) {
+      const parsed = Math.floor(new Date(customExpiry).getTime() / 1000);
+      if (Number.isFinite(parsed) && parsed > nowSec) {
+        expiresAtUnix = parsed;
+      } else {
+        setError("Custom expiration date must be in the future.");
+        return;
+      }
+    }
+
     setBusy(true);
     const initial: Record<string, ItemOutcome> = {};
     for (const t of targets) initial[t.path] = { status: "pending" };
@@ -352,6 +373,8 @@ export function EncryptPage() {
           shredOriginal,
           shredPasses,
           maxFailedAttempts: selfDestroy ? maxFailedAttempts : 0,
+          expiresAtUnix,
+          shredOnExpiry: expiresAtUnix > 0 ? shredOnExpiry : false,
         });
         setOutcomes((prev) => ({
           ...prev,
@@ -1007,6 +1030,64 @@ export function EncryptPage() {
               </select>
             )}
           </div>
+        </div>
+
+        {/* Time-Locked Expiration Policy */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            expiryPreset !== "none"
+              ? "border-amber-500/40 bg-amber-500/5"
+              : "border-zinc-800/80 bg-black/60"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Time-Locked Expiration (.yec Deadline)
+              </p>
+              <p className="text-xs text-zinc-400">
+                Embeds an authenticated expiration timestamp in the header; decryption is blocked once expired.
+              </p>
+            </div>
+            <select
+              value={expiryPreset}
+              onChange={(e) =>
+                setExpiryPreset(
+                  e.target.value as "none" | "24h" | "48h" | "7d" | "30d" | "custom"
+                )
+              }
+              className="rounded-xl border border-zinc-800 bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 focus:border-amber-400 focus:outline-none"
+            >
+              <option value="none">No expiration</option>
+              <option value="24h">Valid for 24 hours</option>
+              <option value="48h">Valid for 48 hours</option>
+              <option value="7d">Valid for 7 days</option>
+              <option value="30d">Valid for 30 days</option>
+              <option value="custom">Custom date &amp; time</option>
+            </select>
+          </div>
+
+          {expiryPreset !== "none" && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/60 pt-3">
+              {expiryPreset === "custom" && (
+                <input
+                  type="datetime-local"
+                  value={customExpiry}
+                  onChange={(e) => setCustomExpiry(e.target.value)}
+                  className="rounded-xl border border-zinc-800 bg-black px-3 py-1.5 text-xs text-zinc-100 focus:border-amber-400 focus:outline-none"
+                />
+              )}
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-amber-200">
+                <input
+                  type="checkbox"
+                  checked={shredOnExpiry}
+                  onChange={(e) => setShredOnExpiry(e.target.checked)}
+                  className="h-4 w-4 accent-amber-400"
+                />
+                <span>Auto-shred binary if decryption is attempted after expiry</span>
+              </label>
+            </div>
+          )}
         </div>
       </section>
 

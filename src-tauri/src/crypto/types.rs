@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 4] = b"YECR";
-pub const FORMAT_VERSION: u16 = 2;
+pub const FORMAT_VERSION: u16 = 3;
 pub const DEFAULT_CHUNK_SIZE: usize = 64 * 1024; // 64 KiB
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +121,8 @@ pub struct BinaryHeader {
     pub compressed: bool,
     pub has_keyfile: bool,
     pub max_failed_attempts: u8,
+    pub expires_at_unix: u64,
+    pub shred_on_expiry: bool,
     pub chunk_size: u32,
     pub base_nonce: [u8; 24],
     pub kdf: Option<KdfHeaderParams>,
@@ -146,6 +148,10 @@ pub struct EncryptRequest {
     pub shred_passes: u8,
     #[serde(default)]
     pub max_failed_attempts: u8,
+    #[serde(default)]
+    pub expires_at_unix: u64,
+    #[serde(default)]
+    pub shred_on_expiry: bool,
 }
 
 fn default_shred_passes() -> u8 {
@@ -206,6 +212,9 @@ pub struct InspectReport {
     pub pqc_info: Option<String>,
     pub has_keyfile: bool,
     pub max_failed_attempts: u8,
+    pub expires_at_unix: u64,
+    pub shred_on_expiry: bool,
+    pub is_expired: bool,
     pub recipient_count: usize,
     pub recipient_fingerprints_hex: Vec<String>,
     pub header_hash_hex: String,

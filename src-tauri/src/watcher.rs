@@ -261,6 +261,8 @@ fn process_watch_cycle(
             shred_original: cfg.shred_original,
             shred_passes: cfg.shred_passes,
             max_failed_attempts: cfg.max_failed_attempts,
+            expires_at_unix: 0,
+            shred_on_expiry: false,
         };
 
         match encrypt_to_binary(&enc_req, |_| {}) {

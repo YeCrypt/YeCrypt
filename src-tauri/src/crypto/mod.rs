@@ -150,6 +150,8 @@ mod tests {
             shred_original: false,
             shred_passes: 3,
             max_failed_attempts: 0,
+            expires_at_unix: 0,
+            shred_on_expiry: false,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::SingleFile);
@@ -204,6 +206,8 @@ mod tests {
             shred_original: false,
             shred_passes: 3,
             max_failed_attempts: 0,
+            expires_at_unix: 0,
+            shred_on_expiry: false,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::FolderArchive);
@@ -259,6 +263,8 @@ mod tests {
             shred_original: false,
             shred_passes: 3,
             max_failed_attempts: 0,
+            expires_at_unix: 0,
+            shred_on_expiry: false,
         };
         encrypt_to_binary(&enc_req, |_| {}).unwrap();
 
@@ -419,6 +425,8 @@ mod tests {
                 shred_original: false,
                 shred_passes: 3,
                 max_failed_attempts: 0,
+                expires_at_unix: 0,
+                shred_on_expiry: false,
             },
             |_| {},
         )
@@ -549,6 +557,97 @@ mod tests {
         assert!(!super::metadata::inspect_file_metadata(&png_clean)
             .unwrap()
             .has_metadata);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn time_locked_expiry_blocks_and_shreds() {
+        let dir = temp_dir("expiry");
+        let src = dir.join("secret.txt");
+        let bin_block = dir.join("expired_block.yec");
+        let bin_shred = dir.join("expired_shred.yec");
+        let out_dir = dir.join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(&src, b"time-sensitive payload").unwrap();
+
+        let past_ts = 1_577_836_800u64;
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: src.display().to_string(),
+                output_path: bin_block.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                passphrase: Some("exp-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: past_ts,
+                shred_on_expiry: false,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let rep = inspect_binary(&bin_block.display().to_string()).unwrap();
+        assert_eq!(rep.expires_at_unix, past_ts);
+        assert!(rep.is_expired);
+
+        let dec_err = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin_block.display().to_string(),
+                output_dir: out_dir.display().to_string(),
+                passphrase: Some("exp-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+            },
+            None,
+            |_| {},
+        );
+        assert!(dec_err.is_err());
+        assert!(bin_block.exists());
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: src.display().to_string(),
+                output_path: bin_shred.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                passphrase: Some("exp-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: past_ts,
+                shred_on_expiry: true,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let dec_shred = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin_shred.display().to_string(),
+                output_dir: out_dir.display().to_string(),
+                passphrase: Some("exp-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+            },
+            None,
+            |_| {},
+        );
+        assert!(dec_shred.is_err());
+        assert!(!bin_shred.exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

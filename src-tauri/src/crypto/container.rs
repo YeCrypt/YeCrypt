@@ -57,6 +57,8 @@ fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
     buf.push(u8::from(header.compressed));
     buf.push(u8::from(header.has_keyfile));
     buf.push(header.max_failed_attempts);
+    buf.extend_from_slice(&header.expires_at_unix.to_le_bytes());
+    buf.push(u8::from(header.shred_on_expiry));
     buf.extend_from_slice(&header.chunk_size.to_le_bytes());
     buf.extend_from_slice(&header.base_nonce);
 
@@ -112,6 +114,14 @@ fn read_exact_u32<R: Read>(r: &mut R) -> Result<u32> {
     Ok(u32::from_le_bytes(b))
 }
 
+fn read_exact_u64<R: Read>(r: &mut R) -> Result<u64> {
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b).map_err(|_| {
+        YeCryptError::InvalidFormat("Truncated or invalid header".into())
+    })?;
+    Ok(u64::from_le_bytes(b))
+}
+
 fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic).map_err(|_| {
@@ -124,7 +134,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     }
 
     let version = read_exact_u16(reader)?;
-    if version != FORMAT_VERSION {
+    if version != 2 && version != FORMAT_VERSION {
         return Err(YeCryptError::InvalidFormat(format!(
             "Unsupported format version: {version}"
         )));
@@ -136,6 +146,11 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     let compressed = read_exact_u8(reader)? != 0;
     let has_keyfile = read_exact_u8(reader)? != 0;
     let max_failed_attempts = read_exact_u8(reader)?;
+    let (expires_at_unix, shred_on_expiry) = if version >= 3 {
+        (read_exact_u64(reader)?, read_exact_u8(reader)? != 0)
+    } else {
+        (0, false)
+    };
     let chunk_size = read_exact_u32(reader)?;
     if chunk_size == 0 || chunk_size > 16 * 1024 * 1024 {
         return Err(YeCryptError::InvalidFormat("Invalid chunk size".into()));
@@ -218,6 +233,8 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         compressed,
         has_keyfile,
         max_failed_attempts,
+        expires_at_unix,
+        shred_on_expiry,
         chunk_size,
         base_nonce,
         kdf,
@@ -533,6 +550,8 @@ where
         compressed: req.compress,
         has_keyfile,
         max_failed_attempts: req.max_failed_attempts,
+        expires_at_unix: req.expires_at_unix,
+        shred_on_expiry: req.shred_on_expiry,
         chunk_size: DEFAULT_CHUNK_SIZE as u32,
         base_nonce,
         kdf: kdf_header,
@@ -744,6 +763,33 @@ where
     let mut reader = BufReader::new(File::open(input_path)?);
     let (header, header_bytes) = parse_header(&mut reader)?;
     let header_hash = sha3_256_bytes(&header_bytes);
+
+    if header.expires_at_unix > 0 {
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if now_unix > header.expires_at_unix {
+            drop(reader);
+            if header.shred_on_expiry {
+                if strip_part_suffix(orig_input).is_some() {
+                    if let Ok((_, parts)) = discover_parts(orig_input) {
+                        for part in parts {
+                            let _ = shred_path(&part, 3);
+                        }
+                    }
+                } else {
+                    let _ = shred_path(orig_input, 3);
+                }
+                return Err(YeCryptError::InvalidPath(
+                    "EXPIRED & SELF-DESTROYED: This binary passed its expiration deadline and was permanently shredded.".into(),
+                ));
+            }
+            return Err(YeCryptError::InvalidKey(
+                "EXPIRED: This binary has passed its expiration deadline and can no longer be decrypted.".into(),
+            ));
+        }
+    }
 
     progress_cb(CryptoProgress {
         stage: "Authenticating and deriving keys".into(),
@@ -1081,6 +1127,14 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
         pqc_info,
         has_keyfile: header.has_keyfile,
         max_failed_attempts: header.max_failed_attempts,
+        expires_at_unix: header.expires_at_unix,
+        shred_on_expiry: header.shred_on_expiry,
+        is_expired: header.expires_at_unix > 0
+            && std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+                > header.expires_at_unix,
         recipient_count: header.recipients.len(),
         recipient_fingerprints_hex,
         header_hash_hex: hex::encode(header_hash),

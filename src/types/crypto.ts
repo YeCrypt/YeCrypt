@@ -25,6 +25,8 @@ export interface EncryptRequest {
   shredOriginal: boolean;
   shredPasses: number;
   maxFailedAttempts: number;
+  expiresAtUnix?: number;
+  shredOnExpiry?: boolean;
 }
 
 export interface DecryptRequest {
@@ -73,6 +75,9 @@ export interface InspectReport {
   pqcInfo: string | null;
   hasKeyfile: boolean;
   maxFailedAttempts: number;
+  expiresAtUnix: number;
+  shredOnExpiry: boolean;
+  isExpired: boolean;
   recipientCount: number;
   recipientFingerprintsHex: string[];
   headerHashHex: string;
@@ -372,6 +377,8 @@ export interface StartWatchRequest {
   shredOriginal: boolean;
   shredPasses: number;
   maxFailedAttempts: number;
+  expiresAtUnix?: number;
+  shredOnExpiry?: boolean;
 }
 
 export interface WatchEvent {
