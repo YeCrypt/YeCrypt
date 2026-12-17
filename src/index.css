@@ -16,13 +16,16 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #030305;
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #18181b;
+    background: transparent;
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background: #27272a;
+  }
+  ::-webkit-scrollbar-thumb:active {
+    background: #3f3f46;
   }
 }
