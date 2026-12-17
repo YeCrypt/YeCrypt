@@ -767,7 +767,7 @@ export function HiddenDiskPage() {
             <div className="grid gap-3 md:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  Volume Passphrase (auto-detects Outer or Hidden)
+                  Volume Passphrase
                 </label>
                 <input
                   type={showMountPasses ? "text" : "password"}
