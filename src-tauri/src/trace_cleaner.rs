@@ -111,6 +111,18 @@ fn collect_explorer_caches(explorer_dir: &Path) -> Vec<(PathBuf, u64)> {
     files
 }
 
+fn is_runtime_temp_file(name_lower: &str) -> bool {
+    name_lower.contains("webview")
+        || name_lower.contains("msedge")
+        || name_lower.contains("mojo")
+        || name_lower.contains("chrome")
+        || name_lower.contains("crashpad")
+        || name_lower.contains("yecrypt")
+        || name_lower.starts_with("etilqs")
+        || name_lower.ends_with(".pma")
+        || name_lower.ends_with(".lock")
+}
+
 fn collect_temp_files(temp_dir: &Path) -> Vec<(PathBuf, u64)> {
     let mut files = Vec::new();
     if !temp_dir.is_dir() {
@@ -120,6 +132,14 @@ fn collect_temp_files(temp_dir: &Path) -> Vec<(PathBuf, u64)> {
         for entry in rd.filter_map(|e| e.ok()) {
             let p = entry.path();
             if p.is_file() {
+                let name_lower = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if is_runtime_temp_file(&name_lower) {
+                    continue;
+                }
                 let size = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
                 files.push((p, size));
             }
