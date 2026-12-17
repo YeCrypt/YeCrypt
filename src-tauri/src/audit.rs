@@ -5,8 +5,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::authenticator::{AuthenticatorVault, OtpAlgorithm};
-use crate::crypto::signatures::SigningVault;
-use crate::error::Result;
+use crate::crypto::signatures::{sign_file_hybrid, SigningVault, StoredSigningKeyRecord};
+use crate::error::{Result, YeCryptError};
+use crate::history::HistorySnapshot;
 use crate::lock::MasterLockState;
 use crate::vault::KeyVault;
 
@@ -336,6 +337,170 @@ pub fn run_security_audit(
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditExportResult {
+    pub report_path: String,
+    pub signature_path: Option<String>,
+    pub format: String,
+    pub signed: bool,
+    pub signer_label: Option<String>,
+    pub entry_count: usize,
+    pub score: u8,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuditExportJson<'a> {
+    app: &'static str,
+    generated_at: &'a str,
+    security_audit: &'a SecurityAuditReport,
+    audit_history: &'a HistorySnapshot,
+}
+
+fn escape_md_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace(['\r', '\n'], " ")
+}
+
+pub fn format_audit_markdown(
+    report: &SecurityAuditReport,
+    history: &HistorySnapshot,
+    generated_at: &str,
+) -> String {
+    let mut md = String::new();
+    md.push_str("# YeCrypt Security & Compliance Audit Report\n\n");
+    md.push_str(&format!("- **Generated (UTC):** `{generated_at}`\n"));
+    md.push_str(&format!(
+        "- **Security Posture Score:** **{} / 100 (Grade {})**\n",
+        report.score, report.grade
+    ));
+    md.push_str(&format!(
+        "- **PQC Keys (ML-KEM-1024):** {} total ({} unprotected)\n",
+        report.pqc_total, report.pqc_unprotected
+    ));
+    md.push_str(&format!(
+        "- **Signing Keys (ML-DSA-87):** {} total ({} unprotected)\n",
+        report.sig_total, report.sig_unprotected
+    ));
+    md.push_str(&format!(
+        "- **2FA Accounts:** {} total ({} SHA1)\n",
+        report.otp_total, report.otp_sha1_count
+    ));
+    md.push_str(&format!(
+        "- **Master Lock / Self-Destroy:** {} / {}\n",
+        if report.master_lock_enabled { "Enabled" } else { "Disabled" },
+        if report.self_destroy_enabled { "Armed" } else { "Disabled" }
+    ));
+    md.push_str(&format!(
+        "- **Last .yec-backup:** {}\n\n",
+        report.last_backup_at.as_deref().unwrap_or("Never")
+    ));
+
+    md.push_str("## Security Posture Checks\n\n");
+    md.push_str("| Status | Check | Score | Summary | Recommendation |\n");
+    md.push_str("| --- | --- | --- | --- | --- |\n");
+    for c in &report.checks {
+        md.push_str(&format!(
+            "| {} | {} | {}/{} | {} | {} |\n",
+            c.status.to_uppercase(),
+            escape_md_cell(&c.title),
+            c.points_earned,
+            c.max_points,
+            escape_md_cell(&c.summary),
+            escape_md_cell(&c.recommendation),
+        ));
+    }
+
+    md.push_str("\n## Operation Audit History\n\n");
+    md.push_str(&format!(
+        "- **History Recording:** {}\n",
+        if history.enabled { "Enabled" } else { "Paused" }
+    ));
+    md.push_str(&format!("- **Total Entries:** {}\n\n", history.entries.len()));
+
+    if history.entries.is_empty() {
+        md.push_str("_No recorded operations._\n");
+    } else {
+        md.push_str("| Timestamp | Operation | Target | SHA3-256 | Details |\n");
+        md.push_str("| --- | --- | --- | --- | --- |\n");
+        for e in &history.entries {
+            let hash = e
+                .sha3_256
+                .as_deref()
+                .map(|h| format!("`{}`", &h[..h.len().min(16)]))
+                .unwrap_or_else(|| "—".into());
+            md.push_str(&format!(
+                "| `{}` | {} | {} | {} | {} |\n",
+                escape_md_cell(&e.timestamp),
+                escape_md_cell(&e.operation),
+                escape_md_cell(&e.target_name),
+                hash,
+                escape_md_cell(&e.details),
+            ));
+        }
+    }
+
+    md
+}
+
+pub fn export_audit_report(
+    report: &SecurityAuditReport,
+    history: &HistorySnapshot,
+    output_path: &str,
+    format: &str,
+    signing_key: Option<&StoredSigningKeyRecord>,
+    key_passphrase: Option<&str>,
+) -> Result<AuditExportResult> {
+    let generated_at = Utc::now().to_rfc3339();
+    let fmt = match format.trim().to_ascii_lowercase().as_str() {
+        "json" => "json",
+        "md" | "markdown" => "md",
+        other => {
+            return Err(YeCryptError::InvalidFormat(format!(
+                "Unsupported audit report format: {other}"
+            )));
+        }
+    };
+
+    let content = if fmt == "json" {
+        let bundle = AuditExportJson {
+            app: "YeCrypt Post-Quantum Vault",
+            generated_at: &generated_at,
+            security_audit: report,
+            audit_history: history,
+        };
+        serde_json::to_string_pretty(&bundle)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?
+    } else {
+        format_audit_markdown(report, history, &generated_at)
+    };
+
+    if let Some(parent) = Path::new(output_path).parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    fs::write(output_path, content.as_bytes())?;
+
+    let (signature_path, signed, signer_label) = if let Some(rec) = signing_key {
+        let sig_path = format!("{output_path}.yecsig");
+        sign_file_hybrid(output_path, &sig_path, rec, key_passphrase)?;
+        (Some(sig_path), true, Some(rec.label.clone()))
+    } else {
+        (None, false, None)
+    };
+
+    Ok(AuditExportResult {
+        report_path: output_path.to_string(),
+        signature_path,
+        format: fmt.to_string(),
+        signed,
+        signer_label,
+        entry_count: history.entries.len(),
+        score: report.score,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +540,68 @@ mod tests {
         assert!(rep2.last_backup_at.is_some());
         assert_eq!(rep2.days_since_backup, Some(0));
         assert!(rep2.score > rep1.score);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_signed_audit_report_md_and_json() {
+        use crate::crypto::signatures::{generate_signing_keypair, verify_file_hybrid};
+        use crate::history::OperationHistory;
+
+        let dir = std::env::temp_dir().join(format!(
+            "yecrypt_audit_export_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        let vault = KeyVault::load(dir.clone()).unwrap();
+        let signing = SigningVault::load(dir.clone()).unwrap();
+        let auth = AuthenticatorVault::load_or_init(dir.join("authenticator_vault.json")).unwrap();
+        let lock = MasterLockState::load(dir.clone()).unwrap();
+        let history = OperationHistory::load_or_init(dir.join("operation_history.json")).unwrap();
+        history.record("Encrypt", "secret.txt", None, "XChaCha20-Poly1305");
+
+        let sig_kp = generate_signing_keypair("Compliance Signer", Some("sig-pass")).unwrap();
+        let rep = run_security_audit(&dir, &vault, &signing, &auth, &lock).unwrap();
+        let hist_snap = history.snapshot().unwrap();
+
+        let md_path = dir.join("audit_report.md");
+        let res_md = export_audit_report(
+            &rep,
+            &hist_snap,
+            &md_path.display().to_string(),
+            "md",
+            Some(&sig_kp),
+            Some("sig-pass"),
+        )
+        .unwrap();
+        assert!(res_md.signed);
+        let sig_path = res_md.signature_path.unwrap();
+        let ver = verify_file_hybrid(&md_path.display().to_string(), &sig_path).unwrap();
+        assert!(ver.valid);
+        let md_text = fs::read_to_string(&md_path).unwrap();
+        assert!(md_text.contains("YeCrypt Security & Compliance Audit Report"));
+        assert!(md_text.contains("secret.txt"));
+
+        let json_path = dir.join("audit_report.json");
+        let res_json = export_audit_report(
+            &rep,
+            &hist_snap,
+            &json_path.display().to_string(),
+            "json",
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(!res_json.signed);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&json_path).unwrap()).unwrap();
+        assert_eq!(parsed["securityAudit"]["score"], rep.score);
+        assert_eq!(parsed["auditHistory"]["entries"].as_array().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

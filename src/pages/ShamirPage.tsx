@@ -14,6 +14,7 @@ import {
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
+import { useVaultSession } from "../lib/session";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 
@@ -29,6 +30,7 @@ export function ShamirPage() {
   const [exportedPath, setExportedPath] = useState<string | null>(null);
   const [qrShare, setQrShare] = useState<{ index: number; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { privacyBlur } = useVaultSession();
 
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(exportedPath, () => setExportedPath(null), 5000);
@@ -174,7 +176,13 @@ export function ShamirPage() {
                   <span className="text-[10px] font-semibold uppercase text-indigo-300">
                     Share {idx + 1} of {total}
                   </span>
-                  <p className="break-all font-mono text-xs text-cyan-300">{s}</p>
+                  <p
+                    className={`break-all font-mono text-xs text-cyan-300 transition-[filter] duration-150 ${
+                      privacyBlur ? "blur-md select-none" : ""
+                    }`}
+                  >
+                    {s}
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -279,7 +287,13 @@ export function ShamirPage() {
                 )}
               </button>
             </div>
-            <p className="break-all font-mono text-sm text-white">{recovered}</p>
+            <p
+              className={`break-all font-mono text-sm text-white transition-[filter] duration-150 ${
+                privacyBlur ? "blur-md select-none" : ""
+              }`}
+            >
+              {recovered}
+            </p>
           </div>
         )}
 

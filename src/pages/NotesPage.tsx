@@ -33,7 +33,8 @@ export function NotesPage() {
 
   useAutoDismiss(error, () => setError(null), 6000);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
-  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
+    useVaultSession();
 
   const loadAll = async () => {
     try {
@@ -291,7 +292,11 @@ export function NotesPage() {
                 </div>
 
                 {dec && (
-                  <pre className="whitespace-pre-wrap wrap-break-word rounded-xl border border-zinc-800/80 bg-black p-4 font-mono text-xs text-cyan-200">
+                  <pre
+                    className={`whitespace-pre-wrap wrap-break-word rounded-xl border border-zinc-800/80 bg-black p-4 font-mono text-xs text-cyan-200 transition-[filter] duration-150 ${
+                      privacyBlur ? "blur-md select-none" : ""
+                    }`}
+                  >
                     {dec.content}
                   </pre>
                 )}

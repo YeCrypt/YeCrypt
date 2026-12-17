@@ -20,6 +20,7 @@ import { QrCodeModal } from "../components/QrCodeModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
+import { useVaultSession } from "../lib/session";
 import type { OtpAlgorithm, OtpCodeView, OtpType } from "../types/crypto";
 
 const CATEGORIES = ["All", "General", "Work", "Development", "Finance", "Crypto", "Personal"];
@@ -88,6 +89,7 @@ export function AuthenticatorPage() {
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear(30);
+  const { privacyBlur } = useVaultSession();
 
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(notice, () => setNotice(null), 5000);
@@ -683,9 +685,9 @@ export function AuthenticatorPage() {
                   className="my-4 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-left transition hover:border-cyan-500/40"
                 >
                   <span
-                    className={`font-mono text-2xl font-bold tracking-widest ${
+                    className={`font-mono text-2xl font-bold tracking-widest transition-[filter] duration-150 ${
                       urgent ? "text-rose-300" : "text-cyan-300"
-                    }`}
+                    } ${privacyBlur ? "blur-md select-none" : ""}`}
                   >
                     {formatOtpCode(item.code)}
                   </span>

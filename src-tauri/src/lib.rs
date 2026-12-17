@@ -175,6 +175,7 @@ pub fn run() {
             commands::start_watch_folder,
             commands::stop_watch_folder,
             commands::get_security_audit,
+            commands::export_audit_report_cmd,
             commands::create_folder_manifest_cmd,
             commands::verify_folder_manifest_cmd,
             commands::encrypt_text_message,

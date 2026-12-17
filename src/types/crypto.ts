@@ -530,3 +530,13 @@ export interface EphemeralOpenResult {
   originalName: string;
   sessionCount: number;
 }
+
+export interface AuditExportResult {
+  reportPath: string;
+  signaturePath: string | null;
+  format: string;
+  signed: boolean;
+  signerLabel: string | null;
+  entryCount: number;
+  score: number;
+}

@@ -26,7 +26,8 @@ import type {
 export function TextCryptoPage() {
   const [tab, setTab] = useState<"encrypt" | "decrypt">("encrypt");
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
-  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
+    useVaultSession();
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
 
   // Encrypt state
@@ -490,7 +491,11 @@ export function TextCryptoPage() {
                   )}
                 </button>
               </div>
-              <p className="whitespace-pre-wrap wrap-break-word text-sm text-white">
+              <p
+                className={`whitespace-pre-wrap wrap-break-word text-sm text-white transition-[filter] duration-150 ${
+                  privacyBlur ? "blur-md select-none" : ""
+                }`}
+              >
                 {decryptedResult.plaintext}
               </p>
             </div>

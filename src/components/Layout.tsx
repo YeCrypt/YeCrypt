@@ -6,6 +6,7 @@ import {
   Binary,
   ChevronRight,
   Eraser,
+  Eye,
   EyeOff,
   FileSignature,
   Flame,
@@ -26,6 +27,7 @@ import {
   Unlock,
 } from "lucide-react";
 import yecryptIcon from "../assets/yecrypt-icon.png";
+import { useVaultSession } from "../lib/session";
 
 interface NavSection {
   title: string | null;
@@ -91,6 +93,7 @@ interface LayoutProps {
 export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -205,6 +208,25 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
               <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
               NIST FIPS 203 · 204
             </span>
+            <button
+              type="button"
+              onClick={toggleManualPrivacy}
+              title="Privacy Screen Blur — blurs 2FA codes, Secure Notes, and sensitive fields (also auto-triggers when window loses focus)"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                manualPrivacy
+                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
+                  : privacyBlur
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+              }`}
+            >
+              {privacyBlur ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              <span>{manualPrivacy ? "Privacy On" : "Privacy"}</span>
+            </button>
             {lockEnabled && (
               <button
                 type="button"

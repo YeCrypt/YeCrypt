@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddOtpRequest,
   ArchiveListingResult,
+  AuditExportResult,
   BackupExportResult,
   BackupImportResult,
   ChecksumVerifyReport,
@@ -257,6 +258,18 @@ export const api = {
   listEphemeralSessions: () => invoke<string[]>("list_ephemeral_sessions"),
   saveBase64Png: (destPath: string, dataUrl: string) =>
     invoke<void>("save_base64_png", { destPath, dataUrl }),
+  exportAuditReport: (
+    outputPath: string,
+    format: "md" | "json",
+    signingKeyId: string | null,
+    keyPassphrase: string | null
+  ) =>
+    invoke<AuditExportResult>("export_audit_report_cmd", {
+      outputPath,
+      format,
+      signingKeyId,
+      keyPassphrase,
+    }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

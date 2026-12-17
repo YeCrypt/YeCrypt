@@ -6,7 +6,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
-use crate::audit::{record_backup_timestamp, run_security_audit, SecurityAuditReport};
+use crate::audit::{
+    export_audit_report, record_backup_timestamp, run_security_audit, AuditExportResult,
+    SecurityAuditReport,
+};
 use crate::authenticator::{
     AddOtpRequest, AuthenticatorVault, OtpBatchImportResult, OtpCodeView,
 };
@@ -974,6 +977,63 @@ pub fn get_security_audit(
     lock: State<'_, MasterLockState>,
 ) -> Result<SecurityAuditReport> {
     run_security_audit(&paths.active_dir, &vault, &signing, &auth, &lock)
+}
+
+#[tauri::command]
+pub async fn export_audit_report_cmd(
+    paths: State<'_, ActiveVaultPaths>,
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    auth: State<'_, AuthenticatorVault>,
+    lock: State<'_, MasterLockState>,
+    history: State<'_, OperationHistory>,
+    output_path: String,
+    format: String,
+    signing_key_id: Option<String>,
+    key_passphrase: Option<String>,
+) -> Result<AuditExportResult> {
+    let report = run_security_audit(&paths.active_dir, &vault, &signing, &auth, &lock)?;
+    let hist_snapshot = history.snapshot()?;
+    let signing_rec = match signing_key_id {
+        Some(ref id) if !id.trim().is_empty() => Some(signing.get(id.trim())?),
+        _ => None,
+    };
+
+    let out_clone = output_path.clone();
+    let fmt_clone = format.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        export_audit_report(
+            &report,
+            &hist_snapshot,
+            &out_clone,
+            &fmt_clone,
+            signing_rec.as_ref(),
+            key_passphrase.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    let report_name = Path::new(&output_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| output_path.clone());
+    history.record(
+        "Export Audit",
+        &report_name,
+        Some(&res.report_path),
+        &format!(
+            "{} · Score {}/100 · {}",
+            res.format.to_uppercase(),
+            res.score,
+            if res.signed {
+                "Signed (ML-DSA-87)"
+            } else {
+                "Unsigned"
+            }
+        ),
+    );
+    Ok(res)
 }
 
 #[tauri::command]

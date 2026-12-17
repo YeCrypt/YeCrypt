@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
+import { AuditExportPanel } from "../components/AuditExportPanel";
 import type { SecurityAuditReport } from "../types/crypto";
 
 export function AuditPage() {
@@ -208,6 +209,8 @@ export function AuditPage() {
               </button>
             </div>
           </section>
+
+          <AuditExportPanel />
         </>
       )}
     </div>
