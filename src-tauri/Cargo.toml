@@ -2,7 +2,9 @@
 name = "yecrypt"
 version = "0.1.0"
 description = "Post-Quantum File & Folder Binary Encryptor"
+authors = ["YeDawa"]
 edition = "2021"
+default-run = "yecrypt"
 
 [lib]
 name = "yecrypt_lib"

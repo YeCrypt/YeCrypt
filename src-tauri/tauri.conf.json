@@ -28,6 +28,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "YeDawa",
+    "copyright": "Copyright © 2026 YeDawa",
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"

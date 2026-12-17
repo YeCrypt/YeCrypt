@@ -330,6 +330,15 @@ export interface HardwareKeySummary {
   prfSupported: boolean;
 }
 
+export interface InMemoryPreviewResult {
+  originalName: string;
+  mimeType: string;
+  previewKind: "image" | "pdf" | "text";
+  byteSize: number;
+  dataB64: string | null;
+  textContent: string | null;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];

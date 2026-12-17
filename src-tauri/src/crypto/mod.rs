@@ -17,7 +17,8 @@ pub mod types;
 #[cfg(test)]
 mod tests {
     use super::container::{
-        decrypt_from_binary, encrypt_to_binary, inspect_binary, list_archive_from_binary,
+        decrypt_from_binary, decrypt_to_memory_preview, encrypt_to_binary, inspect_binary,
+        list_archive_from_binary,
     };
     use super::pqc::generate_hybrid_keypair;
     use super::types::*;
@@ -972,6 +973,105 @@ mod tests {
         .unwrap();
         assert!(dec.original_name.starts_with("vault_"));
         assert!(PathBuf::from(&dec.restored_path).join("w2.pdf").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn in_memory_preview_zero_disk_write_image_and_archive_text() {
+        let dir = temp_dir("mem_preview");
+        let png_src = dir.join("secret.png");
+        fs::write(&png_src, b"\x89PNG\r\n\x1a\nfake-png-body").unwrap();
+        let png_yec = dir.join("secret.png.yec");
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: png_src.display().to_string(),
+                output_path: png_yec.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                compression_algo: Some(CompressionAlgo::Zstd),
+                zstd_level: Some(ZstdLevel::Fast),
+                passphrase: Some("mem-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: 0,
+                shred_on_expiry: false,
+                anonymize_metadata: false,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let prev = decrypt_to_memory_preview(
+            &DecryptRequest {
+                input_path: png_yec.display().to_string(),
+                output_dir: String::new(),
+                passphrase: Some("mem-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: None,
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(prev.preview_kind, "image");
+        assert_eq!(prev.mime_type, "image/png");
+        assert!(prev.data_b64.is_some());
+
+        // Folder archive single-entry text preview
+        let folder = dir.join("proj");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.md"), b"# Top Secret").unwrap();
+        let folder_yec = dir.join("proj.yec");
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: folder.display().to_string(),
+                output_path: folder_yec.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                compression_algo: Some(CompressionAlgo::Zstd),
+                zstd_level: Some(ZstdLevel::Fast),
+                passphrase: Some("mem-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: 0,
+                shred_on_expiry: false,
+                anonymize_metadata: false,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let prev_txt = decrypt_to_memory_preview(
+            &DecryptRequest {
+                input_path: folder_yec.display().to_string(),
+                output_dir: String::new(),
+                passphrase: Some("mem-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: Some(vec!["proj/notes.md".into()]),
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(prev_txt.preview_kind, "text");
+        assert_eq!(prev_txt.text_content.as_deref(), Some("# Top Secret"));
 
         let _ = fs::remove_dir_all(&dir);
     }

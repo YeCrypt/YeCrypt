@@ -25,6 +25,7 @@ import type {
   HardwareKeySummary,
   HistorySnapshot,
   HistoryVerifyResult,
+  InMemoryPreviewResult,
   InspectReport,
   KeyPairSummary,
   LaunchAction,
@@ -69,6 +70,8 @@ export const api = {
   encryptTarget: (req: EncryptRequest) => invoke<EncryptResult>("encrypt_target", { req }),
   decryptTarget: (req: DecryptRequest) => invoke<DecryptResult>("decrypt_target", { req }),
   listYecArchive: (req: DecryptRequest) => invoke<ArchiveListingResult>("list_yec_archive", { req }),
+  previewYecInMemory: (req: DecryptRequest) =>
+    invoke<InMemoryPreviewResult>("preview_yec_in_memory", { req }),
   inspectTarget: (filePath: string) => invoke<InspectReport>("inspect_target", { filePath }),
   hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>

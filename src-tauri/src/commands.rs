@@ -17,7 +17,8 @@ use crate::backup::{
     export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
 };
 use crate::crypto::container::{
-    decrypt_from_binary, encrypt_to_binary, inspect_binary, list_archive_from_binary,
+    decrypt_from_binary, decrypt_to_memory_preview, encrypt_to_binary, inspect_binary,
+    list_archive_from_binary,
 };
 use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, GeneratedSecret};
 use crate::crypto::hasher::{
@@ -51,7 +52,7 @@ use crate::crypto::splitter::{
 };
 use crate::crypto::types::{
     ArchiveListingResult, DecryptRequest, DecryptResult, EncryptRequest, EncryptResult,
-    InspectReport, KeyPairSummary,
+    InMemoryPreviewResult, InspectReport, KeyPairSummary,
 };
 use crate::env_vault::{
     scan_env_files, scan_hardcoded_secrets, DecryptedEnvEntry, EnvEntryMetadata, EnvScanItem,
@@ -240,6 +241,32 @@ pub async fn list_yec_archive(
 
     let res = tokio::task::spawn_blocking(move || {
         list_archive_from_binary(&req, key_record.as_ref(), |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+
+    apply_binary_attempt_policy(res, inspect_info.as_ref(), &tracker, &input_path_clone)
+}
+
+#[tauri::command]
+pub async fn preview_yec_in_memory(
+    app: AppHandle,
+    vault: State<'_, KeyVault>,
+    tracker: State<'_, BinaryAttemptTracker>,
+    req: DecryptRequest,
+) -> Result<InMemoryPreviewResult> {
+    let key_record = match &req.key_id {
+        Some(id) if !id.is_empty() => Some(vault.get(id)?),
+        _ => None,
+    };
+
+    let inspect_info = inspect_binary(&req.input_path).ok();
+    let input_path_clone = req.input_path.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
+        decrypt_to_memory_preview(&req, key_record.as_ref(), |progress| {
             let _ = app.emit("crypto://progress", progress);
         })
     })

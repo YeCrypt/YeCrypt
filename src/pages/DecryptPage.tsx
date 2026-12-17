@@ -17,6 +17,7 @@ import {
   Unlock,
   X,
 } from "lucide-react";
+import { SecureViewerModal } from "../components/SecureViewerModal";
 import { api, formatBytes } from "../lib/tauri";
 import { useVaultSession } from "../lib/session";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -25,6 +26,7 @@ import type {
   ArchiveListingResult,
   CryptoProgress,
   DecryptResult,
+  InMemoryPreviewResult,
   InspectReport,
   KeyPairSummary,
 } from "../types/crypto";
@@ -63,6 +65,7 @@ export function DecryptPage() {
   const [archiveListing, setArchiveListing] = useState<ArchiveListingResult | null>(null);
   const [selectedArchivePaths, setSelectedArchivePaths] = useState<string[]>([]);
   const [archiveFilter, setArchiveFilter] = useState("");
+  const [previewData, setPreviewData] = useState<InMemoryPreviewResult | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(ephemeralNotice, () => setEphemeralNotice(null), 5000);
@@ -458,6 +461,42 @@ export function DecryptPage() {
         ...prev,
         [singleArchiveItem.path]: { status: "error", error: String(err) },
       }));
+    } finally {
+      setBatchLabel("");
+      setBusy(false);
+    }
+  };
+
+  const handlePreviewInMemory = async (selectedEntry?: string) => {
+    if (queue.length !== 1) return;
+    const item = queue[0];
+    setError(null);
+    setBusy(true);
+    setBatchLabel(selectedEntry || item.name);
+    setProgress({
+      stage: "Decrypting in memory (zero disk writes)",
+      percent: 15,
+      processedBytes: 0,
+      totalBytes: item.report.fileSize,
+    });
+    try {
+      const { itemNeedsPass, itemNeedsPqc, effectiveKey, effectiveKeyPass } =
+        resolveSingleCredentials(item);
+      const res = await api.previewYecInMemory({
+        inputPath: item.path,
+        outputDir: "",
+        passphrase: itemNeedsPass ? passphrase : null,
+        keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
+        keyPassphrase: effectiveKeyPass,
+        keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
+        selectedPaths: selectedEntry ? [selectedEntry] : undefined,
+      });
+      if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
+      }
+      setPreviewData(res);
+    } catch (err) {
+      setError(String(err));
     } finally {
       setBatchLabel("");
       setBusy(false);
@@ -874,8 +913,23 @@ export function DecryptPage() {
                       )}
                       <span className="truncate font-mono">{entry.path}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] text-zinc-500">
-                      {entry.isDir ? "DIR" : formatBytes(entry.size)}
+                    <span className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-zinc-500">
+                      <span>{entry.isDir ? "DIR" : formatBytes(entry.size)}</span>
+                      {!entry.isDir && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void handlePreviewInMemory(entry.path);
+                          }}
+                          title="Preview in Memory (zero disk writes)"
+                          className="rounded-md border border-zinc-800 bg-zinc-900 p-1 text-cyan-400 hover:border-cyan-500/40 hover:text-cyan-300"
+                        >
+                          <Eye className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   </label>
                 );
@@ -925,6 +979,17 @@ export function DecryptPage() {
             Browse Archive
           </button>
         )}
+        {queue.length === 1 && !singleArchiveItem && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handlePreviewInMemory()}
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-40"
+          >
+            <Eye className="h-4 w-4" />
+            Preview in Memory
+          </button>
+        )}
         {queue.length === 1 && (
           <button
             type="button"
@@ -950,6 +1015,11 @@ export function DecryptPage() {
             : "Decrypt Binary"}
         </button>
       </div>
+
+      <SecureViewerModal
+        preview={previewData}
+        onClose={() => setPreviewData(null)}
+      />
     </div>
   );
 }

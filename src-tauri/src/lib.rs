@@ -134,6 +134,7 @@ pub fn run() {
             commands::encrypt_target,
             commands::decrypt_target,
             commands::list_yec_archive,
+            commands::preview_yec_in_memory,
             commands::inspect_target,
             commands::hash_file,
             commands::export_checksums,

@@ -30,8 +30,8 @@ use crate::crypto::splitter::{discover_parts, merge_part_files, strip_part_suffi
 use crate::crypto::types::{
     ArchiveEntryInfo, ArchiveListingResult, BinaryHeader, CipherSuite, CompressionAlgo,
     CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest, EncryptResult,
-    EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcRecipientSlot, SourceKind,
-    ZstdLevel, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
+    EncryptedMetadata, InMemoryPreviewResult, InspectReport, KdfHeaderParams, KeyMode,
+    PqcRecipientSlot, SourceKind, ZstdLevel, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
 };
 use crate::error::{Result, YeCryptError};
 
@@ -954,11 +954,21 @@ struct AuthenticatedPayload {
     _guards: Vec<TempFileGuard>,
 }
 
-fn decrypt_to_authenticated_temp<F>(
+struct AuthenticatedPayloadMeta {
+    header: BinaryHeader,
+    metadata: EncryptedMetadata,
+    total_file_size: u64,
+    started: Instant,
+    _guards: Vec<TempFileGuard>,
+}
+
+fn decrypt_to_sink<W: Write, F>(
     req: &DecryptRequest,
     key_record: Option<&StoredKeyRecord>,
+    sink: &mut W,
+    max_plain_bytes: Option<usize>,
     progress_cb: &mut F,
-) -> Result<AuthenticatedPayload>
+) -> Result<AuthenticatedPayloadMeta>
 where
     F: FnMut(CryptoProgress),
 {
@@ -1142,13 +1152,9 @@ where
     let metadata: EncryptedMetadata = serde_json::from_slice(&meta_plain)
         .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
 
-    // Decrypt payload chunks to a temp file first (ensures full authentication before final extraction)
-    let temp_plain_path = make_temp_path("dec_plain");
-    guards.push(TempFileGuard(temp_plain_path.clone()));
-    let mut temp_writer = BufWriter::new(File::create(&temp_plain_path)?);
-
     let mut chunk_index: u64 = 1;
     let mut bytes_read: u64 = header_bytes.len() as u64 + 4 + meta_len as u64;
+    let mut plain_written: usize = 0;
     let mut len_buf = [0u8; 4];
 
     loop {
@@ -1187,7 +1193,16 @@ where
             &header_hash,
             &ct,
         )?;
-        temp_writer.write_all(&plain)?;
+        plain_written += plain.len();
+        if let Some(limit) = max_plain_bytes {
+            if plain_written > limit {
+                return Err(YeCryptError::InvalidPath(format!(
+                    "In-memory preview is limited to {} MiB",
+                    limit / (1024 * 1024)
+                )));
+            }
+        }
+        sink.write_all(&plain)?;
 
         bytes_read += 4 + ct_len as u64;
         let pct = if total_file_size > 0 {
@@ -1207,15 +1222,166 @@ where
             break;
         }
     }
-    temp_writer.flush()?;
+    sink.flush()?;
 
-    Ok(AuthenticatedPayload {
+    Ok(AuthenticatedPayloadMeta {
         header,
         metadata,
-        plain_path: temp_plain_path,
         total_file_size,
         started,
         _guards: guards,
+    })
+}
+
+fn decrypt_to_authenticated_temp<F>(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+    progress_cb: &mut F,
+) -> Result<AuthenticatedPayload>
+where
+    F: FnMut(CryptoProgress),
+{
+    let temp_plain_path = make_temp_path("dec_plain");
+    let mut temp_writer = BufWriter::new(File::create(&temp_plain_path)?);
+    let mut meta = decrypt_to_sink(req, key_record, &mut temp_writer, None, progress_cb)?;
+    meta._guards.push(TempFileGuard(temp_plain_path.clone()));
+
+    Ok(AuthenticatedPayload {
+        header: meta.header,
+        metadata: meta.metadata,
+        plain_path: temp_plain_path,
+        total_file_size: meta.total_file_size,
+        started: meta.started,
+        _guards: meta._guards,
+    })
+}
+
+fn detect_preview_kind(name: &str, bytes: &[u8]) -> (&'static str, &'static str) {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => ("image", "image/png"),
+        "jpg" | "jpeg" => ("image", "image/jpeg"),
+        "webp" => ("image", "image/webp"),
+        "gif" => ("image", "image/gif"),
+        "svg" => ("image", "image/svg+xml"),
+        "pdf" => ("pdf", "application/pdf"),
+        _ => {
+            if !bytes[..bytes.len().min(4096)].contains(&0)
+                && std::str::from_utf8(bytes).is_ok()
+            {
+                ("text", "text/plain")
+            } else {
+                ("unsupported", "application/octet-stream")
+            }
+        }
+    }
+}
+
+pub fn decrypt_to_memory_preview<F>(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+    mut progress_cb: F,
+) -> Result<InMemoryPreviewResult>
+where
+    F: FnMut(CryptoProgress),
+{
+    const MAX_PREVIEW_BYTES: usize = 32 * 1024 * 1024;
+    let mut raw_mem = Zeroizing::new(Vec::<u8>::new());
+    let meta = decrypt_to_sink(
+        req,
+        key_record,
+        &mut *raw_mem,
+        Some(MAX_PREVIEW_BYTES),
+        &mut progress_cb,
+    )?;
+
+    let mut decompressed = Zeroizing::new(Vec::<u8>::new());
+    {
+        let cursor = std::io::Cursor::new(raw_mem.as_slice());
+        match meta.header.compression_algo {
+            CompressionAlgo::Zstd => {
+                let mut decoder = zstd::stream::read::Decoder::new(cursor)?;
+                std::io::copy(&mut decoder, &mut *decompressed)?;
+            }
+            CompressionAlgo::Deflate => {
+                let mut decoder = DeflateDecoder::new(cursor);
+                std::io::copy(&mut decoder, &mut *decompressed)?;
+            }
+            CompressionAlgo::None => {
+                decompressed.extend_from_slice(&raw_mem);
+            }
+        }
+    }
+
+    let (display_name, file_bytes): (String, Zeroizing<Vec<u8>>) = match meta.header.source_kind {
+        SourceKind::SingleFile => (meta.metadata.original_name, decompressed),
+        SourceKind::FolderArchive => {
+            let target_sel = req
+                .selected_paths
+                .as_ref()
+                .and_then(|v| v.first())
+                .ok_or_else(|| {
+                    YeCryptError::InvalidPath(
+                        "Select a file inside the Archive File Browser to preview in memory".into(),
+                    )
+                })?;
+            let cursor = std::io::Cursor::new(decompressed.as_slice());
+            let mut archive = tar::Archive::new(cursor);
+            let mut found: Option<(String, Zeroizing<Vec<u8>>)> = None;
+            for entry_res in archive.entries()? {
+                let mut entry = entry_res?;
+                let rel_path = entry.path()?.into_owned();
+                let rel_norm = normalize_archive_rel_path(&rel_path)?;
+                if entry_matches_selection(&rel_norm, std::slice::from_ref(target_sel))
+                    && !entry.header().entry_type().is_dir()
+                {
+                    let mut buf = Zeroizing::new(Vec::new());
+                    entry.read_to_end(&mut buf)?;
+                    found = Some((rel_norm, buf));
+                    break;
+                }
+            }
+            found.ok_or_else(|| {
+                YeCryptError::InvalidPath("Selected archive entry is not a previewable file".into())
+            })?
+        }
+    };
+
+    let (kind, mime) = detect_preview_kind(&display_name, &file_bytes);
+    if kind == "unsupported" {
+        return Err(YeCryptError::InvalidFormat(format!(
+            "In-memory preview supports PNG, JPG, WebP, GIF, SVG, PDF, and UTF-8 text/code files (got '{}').",
+            display_name
+        )));
+    }
+
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let byte_size = file_bytes.len();
+    let (data_b64, text_content) = if kind == "text" {
+        let s = String::from_utf8_lossy(&file_bytes).into_owned();
+        (None, Some(s))
+    } else {
+        (Some(B64.encode(file_bytes.as_slice())), None)
+    };
+
+    progress_cb(CryptoProgress {
+        stage: "Done".into(),
+        percent: 100,
+        processed_bytes: meta.total_file_size,
+        total_bytes: meta.total_file_size,
+    });
+
+    Ok(InMemoryPreviewResult {
+        original_name: display_name,
+        mime_type: mime.to_string(),
+        preview_kind: kind.to_string(),
+        byte_size,
+        data_b64,
+        text_content,
     })
 }
 

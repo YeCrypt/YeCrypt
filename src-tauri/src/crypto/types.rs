@@ -309,3 +309,14 @@ pub struct CryptoProgress {
     pub processed_bytes: u64,
     pub total_bytes: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InMemoryPreviewResult {
+    pub original_name: String,
+    pub mime_type: String,
+    pub preview_kind: String, // "image" | "pdf" | "text"
+    pub byte_size: usize,
+    pub data_b64: Option<String>,
+    pub text_content: Option<String>,
+}
