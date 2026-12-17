@@ -1,0 +1,679 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  Dices,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Plus,
+  Search,
+  ShieldAlert,
+  Trash2,
+  Unlock,
+} from "lucide-react";
+import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { useClipboardAutoClear } from "../lib/clipboard";
+import { useVaultSession } from "../lib/session";
+import { api } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
+import type {
+  DecryptedPasswordEntry,
+  KeyPairSummary,
+  PasswordEntryMetadata,
+} from "../types/crypto";
+
+const CATEGORIES = ["All", "Login", "Email", "Finance", "Work", "Crypto", "Server"];
+
+export function PasswordVaultPage() {
+  const [keys, setKeys] = useState<KeyPairSummary[]>([]);
+  const [selectedKeyId, setSelectedKeyId] = useState("");
+  const [keyPassphrase, setKeyPassphrase] = useState("");
+  const [entryPassphrase, setEntryPassphrase] = useState("");
+
+  const [metadata, setMetadata] = useState<PasswordEntryMetadata[]>([]);
+  const [unlocked, setUnlocked] = useState<Record<string, DecryptedPasswordEntry>>({});
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [service, setService] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showFormPassword, setShowFormPassword] = useState(false);
+  const [url, setUrl] = useState("");
+  const [category, setCategory] = useState("Login");
+  const [notes, setNotes] = useState("");
+  const [genOpen, setGenOpen] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [catFilter, setCatFilter] = useState("All");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(notice, () => setNotice(null), 4000);
+
+  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
+    useVaultSession();
+
+  const loadAll = async () => {
+    try {
+      const [kList, mList] = await Promise.all([
+        api.listKeys(),
+        api.listPasswordMetadata(),
+      ]);
+      setKeys(kList);
+      setMetadata(mList);
+      if (kList.length > 0 && !selectedKeyId) {
+        setSelectedKeyId(kList[0].id);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  useEffect(() => {
+    const onPanic = () => {
+      setUnlocked({});
+      setRevealedIds({});
+      setKeyPassphrase("");
+      setEntryPassphrase("");
+    };
+    window.addEventListener("yecrypt://panic", onPanic);
+    return () => window.removeEventListener("yecrypt://panic", onPanic);
+  }, []);
+
+  const selectedKey = keys.find((k) => k.id === selectedKeyId);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setService("");
+    setUsername("");
+    setPassword("");
+    setUrl("");
+    setCategory("Login");
+    setNotes("");
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!selectedKeyId) {
+      setError("Create or select an ML-KEM-1024 keypair in PQC Key Vault first.");
+      return;
+    }
+    if (!service.trim() || !password) {
+      setError("Service name and password are required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const meta = await api.savePasswordEntry({
+        keyId: selectedKeyId,
+        entryPassphrase,
+        entryId: editingId,
+        service: service.trim(),
+        username: username.trim(),
+        password,
+        url: url.trim(),
+        category,
+        notes,
+      });
+      const dec: DecryptedPasswordEntry = {
+        id: meta.id,
+        keyId: meta.keyId,
+        service: service.trim(),
+        username: username.trim(),
+        password,
+        url: url.trim(),
+        category,
+        notes,
+        createdAt: meta.createdAt,
+        updatedAt: meta.updatedAt,
+      };
+      setUnlocked((prev) => ({ ...prev, [meta.id]: dec }));
+      resetForm();
+      setNotice("Login entry encrypted with ML-KEM-1024 + XChaCha20-Poly1305.");
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDecryptOne = async (meta: PasswordEntryMetadata) => {
+    setError(null);
+    const key = keys.find((k) => k.id === meta.keyId) ?? selectedKey;
+    if (!key) {
+      setError("The PQC key used to encrypt this entry is not in the vault.");
+      return;
+    }
+    const effectiveKeyPass = key.hasPassphrase
+      ? getKeyPassphrase(key.id) ?? (keyPassphrase || null)
+      : null;
+
+    setBusy(true);
+    try {
+      const dec = await api.decryptPasswordEntry(
+        meta.id,
+        key.id,
+        effectiveKeyPass,
+        entryPassphrase
+      );
+      if (key.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(key.id, effectiveKeyPass);
+      }
+      setUnlocked((prev) => ({ ...prev, [meta.id]: dec }));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnlockAll = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const next: Record<string, DecryptedPasswordEntry> = { ...unlocked };
+      for (const m of metadata) {
+        if (next[m.id]) continue;
+        const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
+        if (!key) continue;
+        const effectiveKeyPass = key.hasPassphrase
+          ? getKeyPassphrase(key.id) ?? (keyPassphrase || null)
+          : null;
+        const dec = await api.decryptPasswordEntry(
+          m.id,
+          key.id,
+          effectiveKeyPass,
+          entryPassphrase
+        );
+        if (key.hasPassphrase && effectiveKeyPass) {
+          rememberKeyPassphrase(key.id, effectiveKeyPass);
+        }
+        next[m.id] = dec;
+      }
+      setUnlocked(next);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setError(null);
+    try {
+      await api.deletePasswordEntry(id);
+      setUnlocked((prev) => {
+        const copyMap = { ...prev };
+        delete copyMap[id];
+        return copyMap;
+      });
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const startEdit = (dec: DecryptedPasswordEntry) => {
+    setEditingId(dec.id);
+    setService(dec.service);
+    setUsername(dec.username);
+    setPassword(dec.password);
+    setUrl(dec.url);
+    setCategory(dec.category || "Login");
+    setNotes(dec.notes);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const filteredMetadata = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return metadata.filter((m) => {
+      const dec = unlocked[m.id];
+      if (!dec) {
+        return catFilter === "All" && !q;
+      }
+      if (catFilter !== "All" && dec.category !== catFilter) return false;
+      if (!q) return true;
+      return (
+        dec.service.toLowerCase().includes(q) ||
+        dec.username.toLowerCase().includes(q) ||
+        dec.url.toLowerCase().includes(q) ||
+        dec.notes.toLowerCase().includes(q)
+      );
+    });
+  }, [metadata, unlocked, search, catFilter]);
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            Post-Quantum Password Vault
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            Store logins encrypted with ML-KEM-1024 + XChaCha20-Poly1305 and included automatically in .yec-backup.
+          </p>
+        </div>
+        {metadata.length > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleUnlockAll()}
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
+          >
+            <Unlock className="h-3.5 w-3.5" />
+            Unlock All Entries
+          </button>
+        )}
+      </header>
+
+      {/* Vault Key & Passphrase */}
+      <section className="grid gap-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl md:grid-cols-3">
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+            ML-KEM-1024 Keypair
+          </label>
+          <select
+            value={selectedKeyId}
+            onChange={(e) => setSelectedKeyId(e.target.value)}
+            className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+          >
+            {keys.length === 0 && <option value="">-- No PQC keys in vault --</option>}
+            {keys.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label} ({k.fingerprintHex.slice(0, 10)}...)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+            Key Unlock Passphrase
+          </label>
+          {selectedKey?.hasPassphrase && isKeyUnlocked(selectedKey.id) ? (
+            <div className="flex h-9.5 items-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300">
+              Unlocked for session
+            </div>
+          ) : (
+            <input
+              type="password"
+              value={keyPassphrase}
+              onChange={(e) => setKeyPassphrase(e.target.value)}
+              disabled={!selectedKey?.hasPassphrase}
+              placeholder={
+                selectedKey?.hasPassphrase
+                  ? "Passphrase for PQC private key..."
+                  : "Key has no passphrase"
+              }
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none disabled:opacity-40"
+            />
+          )}
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+            Optional Entry Passphrase (2FA)
+          </label>
+          <input
+            type="password"
+            value={entryPassphrase}
+            onChange={(e) => setEntryPassphrase(e.target.value)}
+            placeholder="Extra Argon2id passphrase..."
+            className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+          />
+        </div>
+      </section>
+
+      {/* Add / Edit Entry */}
+      <form
+        onSubmit={handleSave}
+        className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+            {editingId ? "Edit Encrypted Login" : "New Encrypted Login"}
+          </h3>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs text-zinc-400 hover:text-white"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <input
+            type="text"
+            value={service}
+            onChange={(e) => setService(e.target.value)}
+            placeholder="Service / App (e.g. Proton Mail)"
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Username or Email"
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
+          >
+            {CATEGORIES.filter((c) => c !== "All").map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <input
+                type={showFormPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password..."
+                className="w-full rounded-xl border border-zinc-800/80 bg-black py-2.5 pl-3.5 pr-10 font-mono text-sm text-white focus:border-cyan-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowFormPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                title={showFormPassword ? "Hide password" : "Show password"}
+              >
+                {showFormPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGenOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:border-cyan-500/40"
+              title="Generate strong password"
+            >
+              <Dices className="h-4 w-4" />
+              Generate
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="URL (optional, e.g. https://mail.proton.me)"
+            className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+        </div>
+
+        <textarea
+          rows={2}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Optional encrypted notes (backup codes, security questions)..."
+          className="w-full rounded-xl border border-zinc-800/80 bg-black p-3.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+        />
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={busy || !selectedKeyId}
+            className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4" />
+            {editingId ? "Update Encrypted Login" : "Encrypt & Save Login"}
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+          {notice}
+        </div>
+      )}
+
+      {/* Filter */}
+      {metadata.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-60 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search unlocked logins..."
+              className="w-full rounded-xl border border-zinc-800/80 bg-[#09090d] py-2 pl-9 pr-3 text-xs text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCatFilter(c)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                  catFilter === c
+                    ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
+                    : "border border-zinc-800 bg-[#09090d] text-zinc-400 hover:text-white"
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Saved Entries */}
+      <section className="space-y-3">
+        {metadata.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-800/80 bg-[#09090d] py-12 text-center text-sm text-zinc-500">
+            No encrypted logins stored yet.
+          </div>
+        ) : (
+          filteredMetadata.map((m) => {
+            const dec = unlocked[m.id];
+            const keyLabel = keys.find((k) => k.id === m.keyId)?.label ?? m.keyId;
+            const isRevealed = Boolean(revealedIds[m.id]) && !privacyBlur;
+
+            return (
+              <div
+                key={m.id}
+                className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-lg"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
+                      {dec ? <Unlock className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        {dec ? dec.service : `Encrypted Login #${m.id}`}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        Key: {keyLabel}
+                        {dec
+                          ? ` \u2022 ${dec.category}`
+                          : " \u2022 Credentials & URL encrypted"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {dec && dec.url && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-black px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+                      <ExternalLink className="h-3 w-3 text-cyan-400" />
+                      {dec.url}
+                    </span>
+                  )}
+                </div>
+
+                {dec && (
+                  <div className="grid gap-3 rounded-xl border border-zinc-800/80 bg-black/70 p-4 md:grid-cols-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Username / Email
+                        </p>
+                        <p
+                          className={`truncate font-mono text-xs text-zinc-200 transition-[filter] duration-150 ${
+                            privacyBlur ? "blur-md select-none" : ""
+                          }`}
+                        >
+                          {dec.username || "—"}
+                        </p>
+                      </div>
+                      {dec.username && (
+                        <button
+                          type="button"
+                          onClick={() => void copy(`user-${dec.id}`, dec.username)}
+                          className="shrink-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                        >
+                          {copiedId === `user-${dec.id}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Password
+                        </p>
+                        <p
+                          className={`truncate font-mono text-xs text-cyan-300 transition-[filter] duration-150 ${
+                            privacyBlur ? "blur-md select-none" : ""
+                          }`}
+                        >
+                          {isRevealed ? dec.password : "••••••••••••••••"}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedIds((prev) => ({
+                              ...prev,
+                              [dec.id]: !prev[dec.id],
+                            }))
+                          }
+                          className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:text-white"
+                          title={isRevealed ? "Hide password" : "Reveal password"}
+                        >
+                          {isRevealed ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copy(`pw-${dec.id}`, dec.password)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                        >
+                          {copiedId === `pw-${dec.id}` ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>{remaining}s</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {dec.notes && (
+                      <div className="md:col-span-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Notes
+                        </p>
+                        <p
+                          className={`mt-0.5 whitespace-pre-wrap text-xs text-zinc-300 transition-[filter] duration-150 ${
+                            privacyBlur ? "blur-md select-none" : ""
+                          }`}
+                        >
+                          {dec.notes}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
+                  {dec ? (
+                    <button
+                      type="button"
+                      onClick={() => startEdit(dec)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                    >
+                      Edit
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDecryptOne(m)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Unlock Entry
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(m.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      <PasswordGeneratorModal
+        open={genOpen}
+        onClose={() => setGenOpen(false)}
+        onUseSecret={(s) => setPassword(s)}
+      />
+    </div>
+  );
+}

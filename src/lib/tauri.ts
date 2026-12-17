@@ -9,6 +9,7 @@ import type {
   ChecksumVerifyReport,
   CryptoProgress,
   DecryptedNote,
+  DecryptedPasswordEntry,
   DecryptRequest,
   DecryptResult,
   EncryptRequest,
@@ -32,6 +33,7 @@ import type {
   OtpBatchImportResult,
   OtpCodeView,
   PasswordCheckReport,
+  PasswordEntryMetadata,
   PathInfo,
   PortableStatus,
   SecurityAuditReport,
@@ -160,6 +162,33 @@ export const api = {
     }),
   deleteSecureNote: (noteId: string) =>
     invoke<void>("delete_secure_note", { noteId }),
+  listPasswordMetadata: () =>
+    invoke<PasswordEntryMetadata[]>("list_password_metadata"),
+  savePasswordEntry: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    entryId: string | null;
+    service: string;
+    username: string;
+    password: string;
+    url: string;
+    category: string;
+    notes: string;
+  }) => invoke<PasswordEntryMetadata>("save_password_entry", params),
+  decryptPasswordEntry: (
+    entryId: string,
+    keyId: string,
+    keyPassphrase: string | null,
+    entryPassphrase: string
+  ) =>
+    invoke<DecryptedPasswordEntry>("decrypt_password_entry", {
+      entryId,
+      keyId,
+      keyPassphrase,
+      entryPassphrase,
+    }),
+  deletePasswordEntry: (entryId: string) =>
+    invoke<void>("delete_password_entry", { entryId }),
   shamirSplit: (secret: string, threshold: number, total: number) =>
     invoke<string[]>("shamir_split", { secret, threshold, total }),
   shamirCombine: (shares: string[]) =>

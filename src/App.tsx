@@ -18,6 +18,7 @@ import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
 import { MetadataPage } from "./pages/MetadataPage";
 import { NotesPage } from "./pages/NotesPage";
+import { PasswordVaultPage } from "./pages/PasswordVaultPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShamirPage } from "./pages/ShamirPage";
 import { ShredderPage } from "./pages/ShredderPage";
@@ -133,6 +134,7 @@ function AppShell() {
           <Route path="text" element={<TextCryptoPage />} />
           <Route path="watch" element={<WatchFolderPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
+          <Route path="passwords" element={<PasswordVaultPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="shamir" element={<ShamirPage />} />

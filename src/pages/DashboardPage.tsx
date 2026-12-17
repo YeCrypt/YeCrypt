@@ -15,6 +15,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  LockKeyhole,
   MessageSquareLock,
   MonitorCheck,
   Scissors,
@@ -84,6 +85,13 @@ const quickActionGroups = [
         title: "PQC Key Vault",
         desc: "ML-KEM-1024 + X25519 keys",
         icon: KeyRound,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/passwords",
+        title: "Password Vault",
+        desc: "PQC logins & generator",
+        icon: LockKeyhole,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {

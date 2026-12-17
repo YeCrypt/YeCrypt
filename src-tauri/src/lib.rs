@@ -7,6 +7,7 @@ pub mod error;
 pub mod history;
 pub mod lock;
 pub mod notes;
+pub mod passwords;
 pub mod portable;
 pub mod vault;
 pub mod watcher;
@@ -20,6 +21,7 @@ use crypto::signatures::SigningVault;
 use history::OperationHistory;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
+use passwords::PasswordVault;
 use portable::resolve_active_vault_dir;
 use tauri::Manager;
 use vault::KeyVault;
@@ -88,6 +90,8 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let notes_vault = NotesVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let password_vault = PasswordVault::load(active_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let auth_vault =
                 AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -106,6 +110,7 @@ pub fn run() {
             app.manage(master_lock);
             app.manage(attempt_tracker);
             app.manage(notes_vault);
+            app.manage(password_vault);
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
@@ -146,6 +151,10 @@ pub fn run() {
             commands::save_secure_note,
             commands::decrypt_secure_note,
             commands::delete_secure_note,
+            commands::list_password_metadata,
+            commands::save_password_entry,
+            commands::decrypt_password_entry,
+            commands::delete_password_entry,
             commands::shamir_split,
             commands::shamir_combine,
             commands::split_binary,

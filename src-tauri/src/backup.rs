@@ -18,6 +18,7 @@ use crate::crypto::pqc::StoredKeyRecord;
 use crate::crypto::signatures::{SigningVault, StoredSigningKeyRecord};
 use crate::error::{Result, YeCryptError};
 use crate::notes::{EncryptedNoteRecord, NotesVault};
+use crate::passwords::{EncryptedPasswordRecord, PasswordVault};
 use crate::vault::KeyVault;
 
 const BACKUP_MAGIC: &[u8; 4] = b"YECB";
@@ -32,6 +33,8 @@ struct VaultBackupPayload {
     secure_notes: Vec<EncryptedNoteRecord>,
     #[serde(default)]
     otp_entries: Vec<OtpEntry>,
+    #[serde(default)]
+    password_entries: Vec<EncryptedPasswordRecord>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +45,7 @@ pub struct BackupExportResult {
     pub signing_key_count: usize,
     pub note_count: usize,
     pub otp_count: usize,
+    pub password_count: usize,
     pub file_size: u64,
 }
 
@@ -52,6 +56,7 @@ pub struct BackupImportResult {
     pub signing_key_count: usize,
     pub note_count: usize,
     pub otp_count: usize,
+    pub password_count: usize,
 }
 
 fn derive_backup_key(passphrase: &str, salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>> {
@@ -69,6 +74,7 @@ pub fn export_full_backup(
     signing: &SigningVault,
     notes: &NotesVault,
     auth: &AuthenticatorVault,
+    passwords: &PasswordVault,
     dest_path: &str,
     passphrase: &str,
 ) -> Result<BackupExportResult> {
@@ -82,11 +88,13 @@ pub fn export_full_backup(
     let signing_keys = signing.snapshot()?;
     let secure_notes = notes.snapshot()?;
     let otp_entries = auth.snapshot()?;
+    let password_entries = passwords.snapshot()?;
 
     let pqc_key_count = pqc_keys.len();
     let signing_key_count = signing_keys.len();
     let note_count = secure_notes.len();
     let otp_count = otp_entries.len();
+    let password_count = password_entries.len();
 
     let payload = VaultBackupPayload {
         version: BACKUP_VERSION,
@@ -95,6 +103,7 @@ pub fn export_full_backup(
         signing_keys,
         secure_notes,
         otp_entries,
+        password_entries,
     };
     let plain = Zeroizing::new(
         serde_json::to_vec(&payload).map_err(|e| YeCryptError::Serialization(e.to_string()))?,
@@ -138,6 +147,7 @@ pub fn export_full_backup(
         signing_key_count,
         note_count,
         otp_count,
+        password_count,
         file_size: out.len() as u64,
     })
 }
@@ -147,6 +157,7 @@ pub fn import_full_backup(
     signing: &SigningVault,
     notes: &NotesVault,
     auth: &AuthenticatorVault,
+    passwords: &PasswordVault,
     src_path: &str,
     passphrase: &str,
     merge: bool,
@@ -190,17 +201,20 @@ pub fn import_full_backup(
     let signing_key_count = payload.signing_keys.len();
     let note_count = payload.secure_notes.len();
     let otp_count = payload.otp_entries.len();
+    let password_count = payload.password_entries.len();
 
     vault.restore(payload.pqc_keys, merge)?;
     signing.restore(payload.signing_keys, merge)?;
     notes.restore(payload.secure_notes, merge)?;
     auth.restore(payload.otp_entries, merge)?;
+    passwords.restore(payload.password_entries, merge)?;
 
     Ok(BackupImportResult {
         pqc_key_count,
         signing_key_count,
         note_count,
         otp_count,
+        password_count,
     })
 }
 
@@ -221,6 +235,7 @@ mod tests {
         let s1 = SigningVault::load(dir1.clone()).unwrap();
         let n1 = NotesVault::load(dir1.clone()).unwrap();
         let a1 = AuthenticatorVault::load_or_init(dir1.join("authenticator_vault.json")).unwrap();
+        let p1 = PasswordVault::load(dir1.clone()).unwrap();
 
         let kp = generate_hybrid_keypair("Backup PQC", None).unwrap();
         v1.add(kp.clone()).unwrap();
@@ -233,6 +248,8 @@ mod tests {
             None,
         )
         .unwrap();
+        p1.save_entry(&kp, "", None, "GitHub", "user@example.com", "pw123!", "https://github.com", "Dev", "")
+            .unwrap();
 
         let bk_path = dir1.join("full.yec-backup");
         let exp = export_full_backup(
@@ -240,6 +257,7 @@ mod tests {
             &s1,
             &n1,
             &a1,
+            &p1,
             &bk_path.display().to_string(),
             "SuperSecretBackup99",
         )
@@ -248,11 +266,13 @@ mod tests {
         assert_eq!(exp.signing_key_count, 1);
         assert_eq!(exp.note_count, 1);
         assert_eq!(exp.otp_count, 1);
+        assert_eq!(exp.password_count, 1);
 
         let v2 = KeyVault::load(dir2.clone()).unwrap();
         let s2 = SigningVault::load(dir2.clone()).unwrap();
         let n2 = NotesVault::load(dir2.clone()).unwrap();
         let a2 = AuthenticatorVault::load_or_init(dir2.join("authenticator_vault.json")).unwrap();
+        let p2 = PasswordVault::load(dir2.clone()).unwrap();
 
         // Wrong password fails
         assert!(import_full_backup(
@@ -260,6 +280,7 @@ mod tests {
             &s2,
             &n2,
             &a2,
+            &p2,
             &bk_path.display().to_string(),
             "WrongPass123",
             true
@@ -271,6 +292,7 @@ mod tests {
             &s2,
             &n2,
             &a2,
+            &p2,
             &bk_path.display().to_string(),
             "SuperSecretBackup99",
             true,
@@ -280,10 +302,12 @@ mod tests {
         assert_eq!(imp.signing_key_count, 1);
         assert_eq!(imp.note_count, 1);
         assert_eq!(imp.otp_count, 1);
+        assert_eq!(imp.password_count, 1);
         assert_eq!(v2.list().unwrap().len(), 1);
         assert_eq!(s2.list().unwrap().len(), 1);
         assert_eq!(n2.list_metadata().unwrap().len(), 1);
         assert_eq!(a2.list_codes(None).unwrap().len(), 1);
+        assert_eq!(p2.list_metadata().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&dir1);
         let _ = fs::remove_dir_all(&dir2);

@@ -19,6 +19,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  LockKeyhole,
   MessageSquareLock,
   Scissors,
   Settings,
@@ -62,6 +63,7 @@ const navSections: NavSection[] = [
     title: "Vault & Secrets",
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
+      { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/shamir", label: "Secret Sharing", icon: Split },

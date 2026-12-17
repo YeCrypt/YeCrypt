@@ -254,6 +254,26 @@ export interface DecryptedNote {
   updatedAt: string;
 }
 
+export interface PasswordEntryMetadata {
+  id: string;
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedPasswordEntry {
+  id: string;
+  keyId: string;
+  service: string;
+  username: string;
+  password: string;
+  url: string;
+  category: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];
@@ -274,6 +294,7 @@ export interface BackupExportResult {
   signingKeyCount: number;
   noteCount: number;
   otpCount: number;
+  passwordCount: number;
   fileSize: number;
 }
 
@@ -282,6 +303,7 @@ export interface BackupImportResult {
   signingKeyCount: number;
   noteCount: number;
   otpCount: number;
+  passwordCount: number;
 }
 
 export type OtpType = "totp" | "hotp";

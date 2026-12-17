@@ -59,6 +59,7 @@ use crate::history::{
 };
 use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
+use crate::passwords::{DecryptedPasswordEntry, PasswordEntryMetadata, PasswordVault};
 use crate::portable::{
     create_or_switch_profile_impl, get_portable_status_impl, list_vault_profiles_impl,
     set_custom_vault_dir_impl, PortableStatus, VaultProfileInfo,
@@ -464,6 +465,77 @@ pub fn delete_secure_note(notes: State<'_, NotesVault>, note_id: String) -> Resu
 }
 
 #[tauri::command]
+pub fn list_password_metadata(
+    passwords: State<'_, PasswordVault>,
+) -> Result<Vec<PasswordEntryMetadata>> {
+    passwords.list_metadata()
+}
+
+#[tauri::command]
+pub async fn save_password_entry(
+    vault: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    key_id: String,
+    entry_passphrase: String,
+    entry_id: Option<String>,
+    service: String,
+    username: String,
+    password: String,
+    url: String,
+    category: String,
+    notes: String,
+) -> Result<PasswordEntryMetadata> {
+    let key_record = vault.get(&key_id)?;
+    let pw_vault = (*passwords).clone();
+    tokio::task::spawn_blocking(move || {
+        pw_vault.save_entry(
+            &key_record,
+            &entry_passphrase,
+            entry_id,
+            &service,
+            &username,
+            &password,
+            &url,
+            &category,
+            &notes,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn decrypt_password_entry(
+    vault: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    entry_id: String,
+    key_id: String,
+    key_passphrase: Option<String>,
+    entry_passphrase: String,
+) -> Result<DecryptedPasswordEntry> {
+    let key_record = vault.get(&key_id)?;
+    let pw_vault = (*passwords).clone();
+    tokio::task::spawn_blocking(move || {
+        pw_vault.decrypt_entry(
+            &entry_id,
+            &key_record,
+            key_passphrase.as_deref(),
+            &entry_passphrase,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn delete_password_entry(
+    passwords: State<'_, PasswordVault>,
+    entry_id: String,
+) -> Result<()> {
+    passwords.delete_entry(&entry_id)
+}
+
+#[tauri::command]
 pub fn shamir_split(secret: String, threshold: u8, total: u8) -> Result<Vec<String>> {
     split_secret(&secret, threshold, total)
 }
@@ -735,10 +807,19 @@ pub fn export_vault_backup(
     signing: State<'_, SigningVault>,
     notes: State<'_, NotesVault>,
     auth: State<'_, AuthenticatorVault>,
+    passwords: State<'_, PasswordVault>,
     dest_path: String,
     passphrase: String,
 ) -> Result<BackupExportResult> {
-    let res = export_full_backup(&vault, &signing, &notes, &auth, &dest_path, &passphrase)?;
+    let res = export_full_backup(
+        &vault,
+        &signing,
+        &notes,
+        &auth,
+        &passwords,
+        &dest_path,
+        &passphrase,
+    )?;
     record_backup_timestamp(&paths.active_dir);
     Ok(res)
 }
@@ -749,11 +830,21 @@ pub fn import_vault_backup(
     signing: State<'_, SigningVault>,
     notes: State<'_, NotesVault>,
     auth: State<'_, AuthenticatorVault>,
+    passwords: State<'_, PasswordVault>,
     src_path: String,
     passphrase: String,
     merge: bool,
 ) -> Result<BackupImportResult> {
-    import_full_backup(&vault, &signing, &notes, &auth, &src_path, &passphrase, merge)
+    import_full_backup(
+        &vault,
+        &signing,
+        &notes,
+        &auth,
+        &passwords,
+        &src_path,
+        &passphrase,
+        merge,
+    )
 }
 
 #[tauri::command]
