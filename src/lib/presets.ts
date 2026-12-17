@@ -1,4 +1,10 @@
-import type { CipherSuite, KdfPreset, KeyMode } from "../types/crypto";
+import type {
+  CipherSuite,
+  CompressionAlgo,
+  KdfPreset,
+  KeyMode,
+  ZstdLevel,
+} from "../types/crypto";
 
 export interface EncryptionPreset {
   id: string;
@@ -8,6 +14,8 @@ export interface EncryptionPreset {
   keyMode: KeyMode;
   kdfPreset: KdfPreset;
   compress: boolean;
+  compressionAlgo?: CompressionAlgo;
+  zstdLevel?: ZstdLevel;
   selectedKeyIds: string[];
   externalKeys: string[];
   keyfilePath: string;

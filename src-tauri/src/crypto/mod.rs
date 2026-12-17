@@ -155,6 +155,8 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            compression_algo: None,
+            zstd_level: None,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::SingleFile);
@@ -211,6 +213,8 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            compression_algo: None,
+            zstd_level: None,
         };
         let enc_res = encrypt_to_binary(&enc_req, |_| {}).unwrap();
         assert_eq!(enc_res.source_kind, SourceKind::FolderArchive);
@@ -268,6 +272,8 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            compression_algo: None,
+            zstd_level: None,
         };
         encrypt_to_binary(&enc_req, |_| {}).unwrap();
 
@@ -430,6 +436,8 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: 0,
                 shred_on_expiry: false,
+                compression_algo: None,
+                zstd_level: None,
             },
             |_| {},
         )
@@ -592,6 +600,8 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: past_ts,
                 shred_on_expiry: false,
+                compression_algo: None,
+                zstd_level: None,
             },
             |_| {},
         )
@@ -632,6 +642,8 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: past_ts,
                 shred_on_expiry: true,
+                compression_algo: None,
+                zstd_level: None,
             },
             |_| {},
         )
@@ -737,5 +749,62 @@ mod tests {
         )
         .unwrap();
         assert_eq!(dec.plaintext, "Meet at 09:00 UTC — post-quantum channel.");
+    }
+
+    #[test]
+    fn zstd_compression_roundtrip_all_levels() {
+        let dir = temp_dir("zstd");
+        let src = dir.join("big_notes.txt");
+        let out_dir = dir.join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        let data = b"YeCrypt Zstandard test payload repeated ".repeat(200);
+        fs::write(&src, &data).unwrap();
+
+        for level in [ZstdLevel::Fast, ZstdLevel::Balanced, ZstdLevel::Max] {
+            let bin = dir.join(format!("out_{:?}.yec", level));
+            encrypt_to_binary(
+                &EncryptRequest {
+                    input_path: src.display().to_string(),
+                    output_path: bin.display().to_string(),
+                    cipher: CipherSuite::XChaCha20Poly1305,
+                    key_mode: KeyMode::Passphrase,
+                    kdf_preset: KdfPreset::Standard,
+                    compress: true,
+                    compression_algo: Some(CompressionAlgo::Zstd),
+                    zstd_level: Some(level),
+                    passphrase: Some("zstd-secret".into()),
+                    recipient_public_keys_b64: vec![],
+                    keyfile_path: None,
+                    shred_original: false,
+                    shred_passes: 1,
+                    max_failed_attempts: 0,
+                    expires_at_unix: 0,
+                    shred_on_expiry: false,
+                },
+                |_| {},
+            )
+            .unwrap();
+
+            let rep = inspect_binary(&bin.display().to_string()).unwrap();
+            assert_eq!(rep.compression_label, "Zstandard (zstd)");
+            assert!(rep.compressed);
+
+            let dec = decrypt_from_binary(
+                &DecryptRequest {
+                    input_path: bin.display().to_string(),
+                    output_dir: out_dir.display().to_string(),
+                    passphrase: Some("zstd-secret".into()),
+                    key_id: None,
+                    key_passphrase: None,
+                    keyfile_path: None,
+                },
+                None,
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(fs::read(&dec.restored_path).unwrap(), data);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -46,3 +46,4 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+zstd = "0.13"

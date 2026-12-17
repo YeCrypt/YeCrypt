@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 4] = b"YECR";
-pub const FORMAT_VERSION: u16 = 3;
+pub const FORMAT_VERSION: u16 = 4;
 pub const DEFAULT_CHUNK_SIZE: usize = 64 * 1024; // 64 KiB
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,13 +112,53 @@ pub struct PqcRecipientSlot {
     pub wrapped_session_key: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum CompressionAlgo {
+    None = 0,
+    Deflate = 1,
+    Zstd = 2,
+}
+
+impl TryFrom<u8> for CompressionAlgo {
+    type Error = crate::error::YeCryptError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::None),
+            1 => Ok(Self::Deflate),
+            2 => Ok(Self::Zstd),
+            _ => Err(crate::error::YeCryptError::InvalidFormat(format!(
+                "Unknown CompressionAlgo: {value}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ZstdLevel {
+    Fast,
+    Balanced,
+    Max,
+}
+
+impl ZstdLevel {
+    pub fn level(self) -> i32 {
+        match self {
+            Self::Fast => 1,
+            Self::Balanced => 3,
+            Self::Max => 15,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BinaryHeader {
     pub version: u16,
     pub cipher: CipherSuite,
     pub key_mode: KeyMode,
     pub source_kind: SourceKind,
-    pub compressed: bool,
+    pub compression_algo: CompressionAlgo,
     pub has_keyfile: bool,
     pub max_failed_attempts: u8,
     pub expires_at_unix: u64,
@@ -138,6 +178,10 @@ pub struct EncryptRequest {
     pub key_mode: KeyMode,
     pub kdf_preset: KdfPreset,
     pub compress: bool,
+    #[serde(default)]
+    pub compression_algo: Option<CompressionAlgo>,
+    #[serde(default)]
+    pub zstd_level: Option<ZstdLevel>,
     pub passphrase: Option<String>,
     #[serde(default)]
     pub recipient_public_keys_b64: Vec<String>,
@@ -204,6 +248,7 @@ pub struct InspectReport {
     pub key_mode: String,
     pub source_kind: String,
     pub compressed: bool,
+    pub compression_label: String,
     pub chunk_size: u32,
     pub header_size: usize,
     pub payload_size: u64,

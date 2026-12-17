@@ -35,6 +35,7 @@ import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 import type {
   CipherSuite,
+  CompressionAlgo,
   CryptoProgress,
   EncryptResult,
   KdfPreset,
@@ -42,6 +43,7 @@ import type {
   KeyPairSummary,
   PasswordCheckReport,
   PathInfo,
+  ZstdLevel,
 } from "../types/crypto";
 
 interface ItemOutcome {
@@ -59,7 +61,8 @@ export function EncryptPage() {
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
   const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
-  const [compress, setCompress] = useState(true);
+  const [compressionAlgo, setCompressionAlgo] = useState<CompressionAlgo>("Zstd");
+  const [zstdLevel, setZstdLevel] = useState<ZstdLevel>("Balanced");
   const [shredOriginal, setShredOriginal] = useState(false);
   const [shredPasses, setShredPasses] = useState<number>(3);
   const [selfDestroy, setSelfDestroy] = useState(false);
@@ -265,7 +268,10 @@ export function EncryptPage() {
     setCipher(p.cipher);
     setKeyMode(p.keyMode);
     setKdfPreset(p.kdfPreset);
-    setCompress(p.compress);
+    setCompressionAlgo(
+      p.compressionAlgo ?? (p.compress ? "Deflate" : "None")
+    );
+    setZstdLevel(p.zstdLevel ?? "Balanced");
     setSelectedKeyIds(p.selectedKeyIds);
     setExternalKeys(p.externalKeys);
     setKeyfilePath(p.keyfilePath);
@@ -286,7 +292,9 @@ export function EncryptPage() {
       cipher,
       keyMode,
       kdfPreset,
-      compress,
+      compress: compressionAlgo !== "None",
+      compressionAlgo,
+      zstdLevel,
       selectedKeyIds,
       externalKeys,
       keyfilePath,
@@ -386,7 +394,9 @@ export function EncryptPage() {
           cipher,
           keyMode,
           kdfPreset,
-          compress,
+          compress: compressionAlgo !== "None",
+          compressionAlgo,
+          zstdLevel,
           passphrase: keyMode === "PqcHybrid" ? null : passphrase,
           recipientPublicKeysB64: pubKeys,
           keyfilePath: keyfilePath.trim() || null,
@@ -546,9 +556,6 @@ export function EncryptPage() {
                     onChange={(e) => setCustomSingleOutput(e.target.value)}
                     className="min-w-0 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
                   />
-                  <span className="rounded-xl border border-zinc-800/80 bg-black px-3 py-2 font-mono text-xs text-cyan-300">
-                    .yec
-                  </span>
                   <button
                     type="button"
                     onClick={handlePickOutput}
@@ -559,14 +566,9 @@ export function EncryptPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-xs text-zinc-400">
-                  Output binaries will be saved next to each source item with the{" "}
-                  <span className="font-mono text-cyan-300">{extension}</span> extension.
-                </div>
-                <span className="rounded-xl border border-zinc-800/80 bg-black px-3 py-1.5 font-mono text-xs text-cyan-300">
-                  .yec
-                </span>
+              <div className="text-xs text-zinc-400">
+                Output binaries will be saved next to each source item with the{" "}
+                <span className="font-mono text-cyan-300">{extension}</span> extension.
               </div>
             )}
           </div>
@@ -965,16 +967,34 @@ export function EncryptPage() {
             </select>
           </div>
 
-          <div className="flex items-end">
-            <label className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2">
-              <span className="text-sm text-zinc-200">Deflate Compression</span>
-              <input
-                type="checkbox"
-                checked={compress}
-                onChange={(e) => setCompress(e.target.checked)}
-                className="h-4 w-4 accent-indigo-500"
-              />
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Compression Algorithm
             </label>
+            <div className="flex gap-2">
+              <select
+                value={compressionAlgo}
+                onChange={(e) =>
+                  setCompressionAlgo(e.target.value as CompressionAlgo)
+                }
+                className="min-w-0 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
+              >
+                <option value="Zstd">Zstandard (zstd · Fast)</option>
+                <option value="Deflate">Deflate (Legacy)</option>
+                <option value="None">None (Store)</option>
+              </select>
+              {compressionAlgo === "Zstd" && (
+                <select
+                  value={zstdLevel}
+                  onChange={(e) => setZstdLevel(e.target.value as ZstdLevel)}
+                  className="rounded-xl border border-zinc-800/80 bg-black px-2.5 py-2 text-xs text-cyan-300 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="Fast">Fast</option>
+                  <option value="Balanced">Balanced</option>
+                  <option value="Max">Max</option>
+                </select>
+              )}
+            </div>
           </div>
         </div>
 

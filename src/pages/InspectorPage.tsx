@@ -80,7 +80,7 @@ export function InspectorPage() {
               ["Source Type", report.sourceKind],
               ["Total Size", formatBytes(report.fileSize)],
               ["Header / Chunks", `${report.headerSize} B \u2022 ~${report.estimatedChunks} chunk(s)`],
-              ["Deflate Compression", report.compressed ? "Enabled" : "Disabled"],
+              ["Compression", report.compressionLabel || (report.compressed ? "Enabled" : "None")],
               ["KDF", report.kdfInfo ?? "Not used"],
               ["Post-Quantum KEM", report.pqcInfo ?? "Not used"],
               ["Physical Keyfile (3FA)", report.hasKeyfile ? "Required" : "None"],

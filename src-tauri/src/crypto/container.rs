@@ -28,9 +28,9 @@ use crate::crypto::pqc::{
 use crate::crypto::shredder::shred_path;
 use crate::crypto::splitter::{discover_parts, merge_part_files, strip_part_suffix};
 use crate::crypto::types::{
-    BinaryHeader, CipherSuite, CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest,
-    EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcRecipientSlot,
-    SourceKind, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
+    BinaryHeader, CipherSuite, CompressionAlgo, CryptoProgress, DecryptRequest, DecryptResult,
+    EncryptRequest, EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode,
+    PqcRecipientSlot, SourceKind, ZstdLevel, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
 };
 use crate::error::{Result, YeCryptError};
 
@@ -54,7 +54,7 @@ fn serialize_header(header: &BinaryHeader) -> Vec<u8> {
     buf.push(header.cipher as u8);
     buf.push(header.key_mode as u8);
     buf.push(header.source_kind as u8);
-    buf.push(u8::from(header.compressed));
+    buf.push(header.compression_algo as u8);
     buf.push(u8::from(header.has_keyfile));
     buf.push(header.max_failed_attempts);
     buf.extend_from_slice(&header.expires_at_unix.to_le_bytes());
@@ -134,7 +134,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     }
 
     let version = read_exact_u16(reader)?;
-    if version != 2 && version != FORMAT_VERSION {
+    if version < 2 || version > FORMAT_VERSION {
         return Err(YeCryptError::InvalidFormat(format!(
             "Unsupported format version: {version}"
         )));
@@ -143,7 +143,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
     let cipher = CipherSuite::try_from(read_exact_u8(reader)?)?;
     let key_mode = KeyMode::try_from(read_exact_u8(reader)?)?;
     let source_kind = SourceKind::try_from(read_exact_u8(reader)?)?;
-    let compressed = read_exact_u8(reader)? != 0;
+    let compression_algo = CompressionAlgo::try_from(read_exact_u8(reader)?)?;
     let has_keyfile = read_exact_u8(reader)? != 0;
     let max_failed_attempts = read_exact_u8(reader)?;
     let (expires_at_unix, shred_on_expiry) = if version >= 3 {
@@ -230,7 +230,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<(BinaryHeader, Vec<u8>)> {
         cipher,
         key_mode,
         source_kind,
-        compressed,
+        compression_algo,
         has_keyfile,
         max_failed_attempts,
         expires_at_unix,
@@ -344,7 +344,8 @@ fn decrypt_chunk(
 
 fn prepare_payload_stream<F>(
     input_path: &Path,
-    compress: bool,
+    compression_algo: CompressionAlgo,
+    zstd_level: ZstdLevel,
     progress_cb: &mut F,
 ) -> Result<(PathBuf, Option<TempFileGuard>, SourceKind, EncryptedMetadata)>
 where
@@ -369,12 +370,17 @@ where
             created_at: chrono::Utc::now().to_rfc3339(),
         };
 
-        if !compress {
+        if compression_algo == CompressionAlgo::None {
             return Ok((input_path.to_path_buf(), None, SourceKind::SingleFile, metadata));
         }
 
         progress_cb(CryptoProgress {
-            stage: "Compressing file (Deflate)".into(),
+            stage: match compression_algo {
+                CompressionAlgo::Zstd => "Compressing file (Zstandard)",
+                CompressionAlgo::Deflate => "Compressing file (Deflate)",
+                CompressionAlgo::None => "Reading file",
+            }
+            .into(),
             percent: 15,
             processed_bytes: 0,
             total_bytes: original_size,
@@ -384,9 +390,19 @@ where
         let guard = TempFileGuard(temp_path.clone());
         let mut src = BufReader::new(File::open(input_path)?);
         let dst = BufWriter::new(File::create(&temp_path)?);
-        let mut encoder = DeflateEncoder::new(dst, Compression::fast());
-        std::io::copy(&mut src, &mut encoder)?;
-        encoder.finish()?.flush()?;
+        match compression_algo {
+            CompressionAlgo::Zstd => {
+                let mut encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
+                std::io::copy(&mut src, &mut encoder)?;
+                encoder.finish()?.flush()?;
+            }
+            CompressionAlgo::Deflate => {
+                let mut encoder = DeflateEncoder::new(dst, Compression::fast());
+                std::io::copy(&mut src, &mut encoder)?;
+                encoder.finish()?.flush()?;
+            }
+            CompressionAlgo::None => unreachable!(),
+        }
 
         Ok((temp_path, Some(guard), SourceKind::SingleFile, metadata))
     } else if input_path.is_dir() {
@@ -410,17 +426,27 @@ where
         let guard = TempFileGuard(temp_path.clone());
         let dst = BufWriter::new(File::create(&temp_path)?);
 
-        if compress {
-            let encoder = DeflateEncoder::new(dst, Compression::fast());
-            let mut builder = tar::Builder::new(encoder);
-            builder.append_dir_all(&original_name, input_path)?;
-            let encoder = builder.into_inner()?;
-            encoder.finish()?.flush()?;
-        } else {
-            let mut builder = tar::Builder::new(dst);
-            builder.append_dir_all(&original_name, input_path)?;
-            let mut w = builder.into_inner()?;
-            w.flush()?;
+        match compression_algo {
+            CompressionAlgo::Zstd => {
+                let encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
+                let mut builder = tar::Builder::new(encoder);
+                builder.append_dir_all(&original_name, input_path)?;
+                let encoder = builder.into_inner()?;
+                encoder.finish()?.flush()?;
+            }
+            CompressionAlgo::Deflate => {
+                let encoder = DeflateEncoder::new(dst, Compression::fast());
+                let mut builder = tar::Builder::new(encoder);
+                builder.append_dir_all(&original_name, input_path)?;
+                let encoder = builder.into_inner()?;
+                encoder.finish()?.flush()?;
+            }
+            CompressionAlgo::None => {
+                let mut builder = tar::Builder::new(dst);
+                builder.append_dir_all(&original_name, input_path)?;
+                let mut w = builder.into_inner()?;
+                w.flush()?;
+            }
         }
 
         let metadata = EncryptedMetadata {
@@ -446,8 +472,15 @@ where
     let input_path = Path::new(&req.input_path);
     let output_path = Path::new(&req.output_path);
 
+    let compression_algo = req.compression_algo.unwrap_or(if req.compress {
+        CompressionAlgo::Deflate
+    } else {
+        CompressionAlgo::None
+    });
+    let zstd_level = req.zstd_level.unwrap_or(ZstdLevel::Balanced);
+
     let (payload_path, _guard, source_kind, metadata) =
-        prepare_payload_stream(input_path, req.compress, &mut progress_cb)?;
+        prepare_payload_stream(input_path, compression_algo, zstd_level, &mut progress_cb)?;
 
     progress_cb(CryptoProgress {
         stage: "Deriving post-quantum keys".into(),
@@ -547,7 +580,7 @@ where
         cipher: req.cipher,
         key_mode: req.key_mode,
         source_kind,
-        compressed: req.compress,
+        compression_algo,
         has_keyfile,
         max_failed_attempts: req.max_failed_attempts,
         expires_at_unix: req.expires_at_unix,
@@ -690,7 +723,11 @@ where
     })
 }
 
-fn sanitize_archive_extract(tar_path: &Path, output_dir: &Path, compressed: bool) -> Result<PathBuf> {
+fn sanitize_archive_extract(
+    tar_path: &Path,
+    output_dir: &Path,
+    compression_algo: CompressionAlgo,
+) -> Result<PathBuf> {
     fs::create_dir_all(output_dir)?;
     let file = BufReader::new(File::open(tar_path)?);
 
@@ -721,12 +758,19 @@ fn sanitize_archive_extract(tar_path: &Path, output_dir: &Path, compressed: bool
         Ok(())
     };
 
-    if compressed {
-        let mut decoder = DeflateDecoder::new(file);
-        unpack_from(&mut decoder)?;
-    } else {
-        let mut r = file;
-        unpack_from(&mut r)?;
+    match compression_algo {
+        CompressionAlgo::Zstd => {
+            let mut decoder = zstd::stream::read::Decoder::new(file)?;
+            unpack_from(&mut decoder)?;
+        }
+        CompressionAlgo::Deflate => {
+            let mut decoder = DeflateDecoder::new(file);
+            unpack_from(&mut decoder)?;
+        }
+        CompressionAlgo::None => {
+            let mut r = file;
+            unpack_from(&mut r)?;
+        }
     }
 
     Ok(top_folder.unwrap_or_else(|| output_dir.to_path_buf()))
@@ -1000,19 +1044,29 @@ where
                 .file_name()
                 .ok_or_else(|| YeCryptError::InvalidFormat("Invalid file name".into()))?;
             let target = output_dir.join(safe_name);
-            if header.compressed {
-                let src = BufReader::new(File::open(&temp_plain_path)?);
-                let mut decoder = DeflateDecoder::new(src);
-                let mut dst = BufWriter::new(File::create(&target)?);
-                std::io::copy(&mut decoder, &mut dst)?;
-                dst.flush()?;
-            } else {
-                fs::copy(&temp_plain_path, &target)?;
+            match header.compression_algo {
+                CompressionAlgo::Zstd => {
+                    let src = BufReader::new(File::open(&temp_plain_path)?);
+                    let mut decoder = zstd::stream::read::Decoder::new(src)?;
+                    let mut dst = BufWriter::new(File::create(&target)?);
+                    std::io::copy(&mut decoder, &mut dst)?;
+                    dst.flush()?;
+                }
+                CompressionAlgo::Deflate => {
+                    let src = BufReader::new(File::open(&temp_plain_path)?);
+                    let mut decoder = DeflateDecoder::new(src);
+                    let mut dst = BufWriter::new(File::create(&target)?);
+                    std::io::copy(&mut decoder, &mut dst)?;
+                    dst.flush()?;
+                }
+                CompressionAlgo::None => {
+                    fs::copy(&temp_plain_path, &target)?;
+                }
             }
             target
         }
         SourceKind::FolderArchive => {
-            sanitize_archive_extract(&temp_plain_path, output_dir, header.compressed)?
+            sanitize_archive_extract(&temp_plain_path, output_dir, header.compression_algo)?
         }
     };
 
@@ -1118,7 +1172,12 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
             SourceKind::SingleFile => "Single File".into(),
             SourceKind::FolderArchive => "Packed Folder (TAR)".into(),
         },
-        compressed: header.compressed,
+        compressed: header.compression_algo != CompressionAlgo::None,
+        compression_label: match header.compression_algo {
+            CompressionAlgo::None => "None".into(),
+            CompressionAlgo::Deflate => "Deflate".into(),
+            CompressionAlgo::Zstd => "Zstandard (zstd)".into(),
+        },
         chunk_size: header.chunk_size,
         header_size: header_bytes.len(),
         payload_size,

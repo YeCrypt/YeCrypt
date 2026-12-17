@@ -1,6 +1,8 @@
 export type CipherSuite = "XChaCha20Poly1305" | "Aes256Gcm";
 export type KeyMode = "Passphrase" | "PqcHybrid" | "DualFactor";
 export type KdfPreset = "Standard" | "High" | "Paranoid";
+export type CompressionAlgo = "None" | "Deflate" | "Zstd";
+export type ZstdLevel = "Fast" | "Balanced" | "Max";
 export type SourceKind = "SingleFile" | "FolderArchive";
 
 export interface PathInfo {
@@ -19,6 +21,8 @@ export interface EncryptRequest {
   keyMode: KeyMode;
   kdfPreset: KdfPreset;
   compress: boolean;
+  compressionAlgo?: CompressionAlgo;
+  zstdLevel?: ZstdLevel;
   passphrase: string | null;
   recipientPublicKeysB64: string[];
   keyfilePath: string | null;
@@ -67,6 +71,7 @@ export interface InspectReport {
   keyMode: string;
   sourceKind: string;
   compressed: boolean;
+  compressionLabel: string;
   chunkSize: number;
   headerSize: number;
   payloadSize: number;

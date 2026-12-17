@@ -263,6 +263,8 @@ fn process_watch_cycle(
             max_failed_attempts: cfg.max_failed_attempts,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            compression_algo: None,
+            zstd_level: None,
         };
 
         match encrypt_to_binary(&enc_req, |_| {}) {
