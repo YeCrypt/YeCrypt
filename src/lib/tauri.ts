@@ -21,6 +21,8 @@ import type {
   FileHashesReport,
   GenerateSecretRequest,
   GeneratedSecret,
+  HardcodedSecretFinding,
+  HardwareKeySummary,
   HistorySnapshot,
   HistoryVerifyResult,
   InspectReport,
@@ -325,6 +327,8 @@ export const api = {
     invoke<TraceCleanResult>("clean_os_traces_cmd", { req }),
   scanEnvFiles: (rootDir: string) =>
     invoke<EnvScanItem[]>("scan_env_files_cmd", { rootDir }),
+  scanHardcodedSecrets: (rootDir: string) =>
+    invoke<HardcodedSecretFinding[]>("scan_hardcoded_secrets_cmd", { rootDir }),
   listEnvMetadata: () => invoke<EnvEntryMetadata[]>("list_env_metadata"),
   saveEnvEntry: (params: {
     keyId: string;
@@ -357,6 +361,15 @@ export const api = {
     }),
   deleteEnvEntry: (entryId: string) =>
     invoke<void>("delete_env_entry", { entryId }),
+  listHardwareKeys: () => invoke<HardwareKeySummary[]>("list_hardware_keys"),
+  enrollHardwareKey: (label: string) =>
+    invoke<HardwareKeySummary>("enroll_hardware_key", { label }),
+  setHardwareKeyUnlock: (keyId: string, enabled: boolean) =>
+    invoke<void>("set_hardware_key_unlock", { keyId, enabled }),
+  deleteHardwareKey: (keyId: string) =>
+    invoke<void>("delete_hardware_key", { keyId }),
+  unlockWithHardwareKey: () =>
+    invoke<VerifyLockResult>("unlock_with_hardware_key"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

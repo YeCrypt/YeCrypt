@@ -28,8 +28,12 @@ const cryptoStack = [
     value: "PGP-Style Armored Messages · Expiry Deadline & Self-Destroy",
   },
   {
-    label: "2FA & Secret Sharing",
-    value: "TOTP / HOTP (Google & Proton import) · Shamir GF(2^8) · Air-Gap QR",
+    label: "Password & Env Vaults",
+    value: "PQC Logins (Chrome/Bitwarden/1Password/Proton CSV) · .env & 200+ Lang Code Scanner",
+  },
+  {
+    label: "2FA, Hardware Keys & Shamir",
+    value: "TOTP/HOTP · YubiKey / FIDO2 (WebAuthn PRF) · Shamir GF(2^8) · Air-Gap QR",
   },
   {
     label: "Steganography",
@@ -37,7 +41,7 @@ const cryptoStack = [
   },
   {
     label: "Privacy & Stealth",
-    value: "Blind .yec Container · Privacy Screen Blur · Metadata Stripper · 1/3/7-Pass Shredder",
+    value: "Blind .yec · Privacy Blur · PDF/Office/EXIF Stripper · OS Trace Cleaner · Shredder",
   },
   {
     label: "Vaults, Portable & Automation",
@@ -53,17 +57,17 @@ const guarantees = [
   {
     icon: ShieldCheck,
     title: "100% Offline & Zero Telemetry",
-    desc: "All encryption, Zstd compression, password checks, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
+    desc: "All encryption, Zstd compression, secret scanning, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
   },
   {
     icon: Lock,
-    title: "Memory Scrubbing, Privacy Blur & Ephemeral",
-    desc: "Key material uses Zeroizing buffers, Privacy Screen Blur hides sensitive fields on focus loss, Decoy Lock opens a clean vault, and Ctrl+Shift+L wipes temp files.",
+    title: "Memory Scrubbing, Hardware Keys & Privacy",
+    desc: "Key material uses Zeroizing buffers, YubiKey/FIDO2 unlocks Master Lock, Privacy Blur hides sensitive fields, and Ctrl+Shift+L wipes temp files.",
   },
   {
     icon: KeyRound,
     title: "Portable USB & Encrypted Backups",
-    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or migrate keys, notes, and 2FA codes in one .yec-backup archive.",
+    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or migrate keys, passwords, .env secrets, notes, and 2FA in one .yec-backup.",
   },
 ];
 
@@ -98,7 +102,6 @@ export function AboutPage() {
             </span>
           </div>
           <p className="text-sm text-zinc-400">
-            Desktop security suite built with Rust, Tauri v2, React 19, and Tailwind CSS v4.
             Designed to protect files, folders, keys, notes, and 2FA tokens against classical and quantum threats.
           </p>
         </div>

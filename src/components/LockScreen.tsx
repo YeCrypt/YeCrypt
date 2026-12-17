@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Flame, Lock, ShieldAlert, Unlock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Flame, KeyRound, Lock, ShieldAlert, Unlock } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import yecryptLogo from "../assets/yecrypt-logo.png";
@@ -21,9 +21,34 @@ export function LockScreen({
   const [checking, setChecking] = useState(false);
   const [failedCount, setFailedCount] = useState(0);
   const [destroyed, setDestroyed] = useState(false);
+  const [hasHwUnlock, setHasHwUnlock] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
+
+  useEffect(() => {
+    api
+      .listHardwareKeys()
+      .then((list) => setHasHwUnlock(list.some((k) => k.unlockMasterLock)))
+      .catch(() => {});
+  }, []);
+
+  const handleHardwareUnlock = async () => {
+    setError(null);
+    setChecking(true);
+    try {
+      const res = await api.unlockWithHardwareKey();
+      if (res.unlocked) {
+        setPassphrase("");
+        setFailedCount(0);
+        onUnlocked();
+      }
+    } catch (err) {
+      setError(`Hardware key verification failed: ${String(err)}`);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,6 +160,18 @@ export function LockScreen({
           <Unlock className="h-4 w-4" />
           {checking ? "Verifying..." : "Unlock Vault"}
         </button>
+
+        {hasHwUnlock && (
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void handleHardwareUnlock()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
+          >
+            <KeyRound className="h-4 w-4" />
+            Tap YubiKey / FIDO2 Hardware Key
+          </button>
+        )}
       </form>
     </div>
   );

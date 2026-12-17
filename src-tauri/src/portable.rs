@@ -14,6 +14,7 @@ const VAULT_FILES: &[&str] = &[
     "secure_notes.json",
     "passwords_vault.json",
     "env_vault.json",
+    "hardware_keys.json",
     "authenticator_vault.json",
     "authenticator_vault.key",
     "master_lock.json",

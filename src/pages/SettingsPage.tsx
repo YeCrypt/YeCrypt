@@ -16,13 +16,16 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Unlock,
   Upload,
+  Usb,
 } from "lucide-react";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
+  HardwareKeySummary,
   LockConfigPublic,
   PasswordCheckReport,
   PortableStatus,
@@ -56,6 +59,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [migrateVault, setMigrateVault] = useState(true);
   const [profiles, setProfiles] = useState<VaultProfileInfo[]>([]);
   const [newProfileName, setNewProfileName] = useState("");
+  const [hwKeys, setHwKeys] = useState<HardwareKeySummary[]>([]);
+  const [hwLabel, setHwLabel] = useState("");
   const [checkPwInput, setCheckPwInput] = useState("");
   const [checkPwReport, setCheckPwReport] = useState<PasswordCheckReport | null>(null);
   const [backupPass, setBackupPass] = useState("");
@@ -78,6 +83,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
     api.getPortableStatus().then(setPortable).catch(() => {});
     api.listVaultProfiles().then(setProfiles).catch(() => {});
+    api.listHardwareKeys().then(setHwKeys).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -583,6 +589,113 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             Requires Master Lock to be enabled. Target: <code className="text-rose-300">vault_keys.json</code>
           </span>
         </div>
+      </section>
+
+      {/* Hardware Security Keys (YubiKey / FIDO2) */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+              <Usb className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Hardware Security Keys (YubiKey / FIDO2)
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Enroll physical USB/NFC FIDO2 keys via Windows WebAuthn to unlock the Master Lock with a physical tap.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs font-medium text-zinc-300">
+            {hwKeys.length} Enrolled
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={hwLabel}
+            onChange={(e) => setHwLabel(e.target.value)}
+            placeholder="Key label (e.g. YubiKey 5C NFC)..."
+            className="min-w-60 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={busy || !hwLabel.trim()}
+            onClick={async () => {
+              setError(null);
+              setBusy(true);
+              try {
+                const created = await api.enrollHardwareKey(hwLabel.trim());
+                setHwKeys((prev) => [...prev, created]);
+                setHwLabel("");
+                setMessage(
+                  `Enrolled "${created.label}" (${
+                    created.prfSupported ? "hmac-secret PRF active" : "FIDO2 assertion"
+                  }).`
+                );
+              } catch (err) {
+                setError(`Hardware key enrollment failed: ${String(err)}`);
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Enroll YubiKey / FIDO2
+          </button>
+        </div>
+
+        {hwKeys.length > 0 && (
+          <div className="space-y-2">
+            {hwKeys.map((hk) => (
+              <div
+                key={hk.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-xs"
+              >
+                <div>
+                  <p className="font-semibold text-white">{hk.label}</p>
+                  <p className="text-[11px] text-zinc-500">
+                    {hk.prfSupported ? "FIDO2 + hmac-secret PRF" : "FIDO2 WebAuthn"} &bull;{" "}
+                    {new Date(hk.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={hk.unlockMasterLock}
+                      onChange={async (e) => {
+                        const val = e.target.checked;
+                        await api.setHardwareKeyUnlock(hk.id, val);
+                        setHwKeys((prev) =>
+                          prev.map((x) =>
+                            x.id === hk.id ? { ...x, unlockMasterLock: val } : x
+                          )
+                        );
+                      }}
+                      className="h-3.5 w-3.5 accent-cyan-400"
+                    />
+                    <span>Unlock Master Lock</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.deleteHardwareKey(hk.id);
+                      setHwKeys((prev) => prev.filter((x) => x.id !== hk.id));
+                    }}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                    title="Remove hardware key"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Windows Explorer Integration */}

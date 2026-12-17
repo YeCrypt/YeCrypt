@@ -222,6 +222,35 @@ impl MasterLockState {
         Ok(Self::to_public(cfg))
     }
 
+    pub fn reset_failed_attempts(&self) -> Result<VerifyLockResult> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to reset lock counter".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Ok(VerifyLockResult {
+                unlocked: true,
+                failed_attempts: 0,
+                max_attempts: 5,
+                self_destroyed: false,
+                is_decoy: false,
+            });
+        };
+        if cfg.failed_attempts > 0 {
+            cfg.failed_attempts = 0;
+            let json = serde_json::to_string_pretty(cfg)
+                .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+            fs::write(&self.file_path, json)?;
+        }
+        Ok(VerifyLockResult {
+            unlocked: true,
+            failed_attempts: 0,
+            max_attempts: cfg.max_attempts,
+            self_destroyed: false,
+            is_decoy: false,
+        })
+    }
+
     pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
         let res = self.verify_with_policy(passphrase)?;
         if !res.unlocked {

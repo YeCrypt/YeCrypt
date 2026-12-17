@@ -5,6 +5,7 @@ pub mod commands;
 pub mod crypto;
 pub mod env_vault;
 pub mod error;
+pub mod hardware_key;
 pub mod history;
 pub mod lock;
 pub mod notes;
@@ -21,6 +22,7 @@ use authenticator::AuthenticatorVault;
 use commands::{EphemeralTracker, LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use env_vault::EnvVault;
+use hardware_key::HardwareKeyVault;
 use history::OperationHistory;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
@@ -97,6 +99,8 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let env_vault = EnvVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let hw_vault = HardwareKeyVault::load(active_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let auth_vault =
                 AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -117,6 +121,7 @@ pub fn run() {
             app.manage(notes_vault);
             app.manage(password_vault);
             app.manage(env_vault);
+            app.manage(hw_vault);
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
@@ -209,11 +214,17 @@ pub fn run() {
             commands::scan_os_traces_cmd,
             commands::clean_os_traces_cmd,
             commands::scan_env_files_cmd,
+            commands::scan_hardcoded_secrets_cmd,
             commands::list_env_metadata,
             commands::save_env_entry,
             commands::import_env_file_cmd,
             commands::decrypt_env_entry,
             commands::delete_env_entry,
+            commands::list_hardware_keys,
+            commands::enroll_hardware_key,
+            commands::set_hardware_key_unlock,
+            commands::delete_hardware_key,
+            commands::unlock_with_hardware_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

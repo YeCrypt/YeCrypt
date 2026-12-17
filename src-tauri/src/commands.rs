@@ -54,7 +54,11 @@ use crate::crypto::types::{
     InspectReport, KeyPairSummary,
 };
 use crate::env_vault::{
-    scan_env_files, DecryptedEnvEntry, EnvEntryMetadata, EnvScanItem, EnvVault,
+    scan_env_files, scan_hardcoded_secrets, DecryptedEnvEntry, EnvEntryMetadata, EnvScanItem,
+    EnvVault, HardcodedSecretFinding,
+};
+use crate::hardware_key::{
+    enroll_hardware_key_native, verify_hardware_key_native, HardwareKeySummary, HardwareKeyVault,
 };
 use crate::error::{Result, YeCryptError};
 use crate::history::{
@@ -1426,6 +1430,13 @@ pub async fn scan_env_files_cmd(root_dir: String) -> Result<Vec<EnvScanItem>> {
 }
 
 #[tauri::command]
+pub async fn scan_hardcoded_secrets_cmd(root_dir: String) -> Result<Vec<HardcodedSecretFinding>> {
+    tokio::task::spawn_blocking(move || scan_hardcoded_secrets(&root_dir))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
 pub fn list_env_metadata(envs: State<'_, EnvVault>) -> Result<Vec<EnvEntryMetadata>> {
     envs.list_metadata()
 }
@@ -1526,4 +1537,64 @@ pub async fn decrypt_env_entry(
 #[tauri::command]
 pub fn delete_env_entry(envs: State<'_, EnvVault>, entry_id: String) -> Result<()> {
     envs.delete_entry(&entry_id)
+}
+
+#[tauri::command]
+pub fn list_hardware_keys(hw: State<'_, HardwareKeyVault>) -> Result<Vec<HardwareKeySummary>> {
+    hw.list()
+}
+
+#[tauri::command]
+pub async fn enroll_hardware_key(
+    hw: State<'_, HardwareKeyVault>,
+    history: State<'_, OperationHistory>,
+    label: String,
+) -> Result<HardwareKeySummary> {
+    let label_clone = label.clone();
+    let rec = tokio::task::spawn_blocking(move || enroll_hardware_key_native(&label_clone))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    let summary = hw.add_record(rec)?;
+    history.record(
+        "Enroll Hardware Key",
+        &summary.label,
+        None,
+        if summary.prf_supported {
+            "FIDO2 / WebAuthn (hmac-secret PRF enabled)"
+        } else {
+            "FIDO2 / WebAuthn"
+        },
+    );
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn set_hardware_key_unlock(
+    hw: State<'_, HardwareKeyVault>,
+    key_id: String,
+    enabled: bool,
+) -> Result<()> {
+    hw.set_unlock_master_lock(&key_id, enabled)
+}
+
+#[tauri::command]
+pub fn delete_hardware_key(hw: State<'_, HardwareKeyVault>, key_id: String) -> Result<()> {
+    hw.delete(&key_id)
+}
+
+#[tauri::command]
+pub async fn unlock_with_hardware_key(
+    hw: State<'_, HardwareKeyVault>,
+    lock: State<'_, MasterLockState>,
+) -> Result<VerifyLockResult> {
+    let candidates = hw.unlock_candidates()?;
+    if candidates.is_empty() {
+        return Err(YeCryptError::InvalidPath(
+            "No hardware keys are enabled for Master Lock unlock.".into(),
+        ));
+    }
+    tokio::task::spawn_blocking(move || verify_hardware_key_native(&candidates, false))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    lock.reset_failed_attempts()
 }

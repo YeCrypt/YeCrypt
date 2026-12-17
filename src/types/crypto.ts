@@ -310,6 +310,26 @@ export interface EnvScanItem {
   isTemplate: boolean;
 }
 
+export interface HardcodedSecretFinding {
+  filePath: string;
+  relativePath: string;
+  lineNumber: number;
+  lineContent: string;
+  rule: string;
+  severity: string;
+  variableHint: string;
+  maskedPreview: string;
+  extractedValue: string;
+}
+
+export interface HardwareKeySummary {
+  id: string;
+  label: string;
+  createdAt: string;
+  unlockMasterLock: boolean;
+  prfSupported: boolean;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];
