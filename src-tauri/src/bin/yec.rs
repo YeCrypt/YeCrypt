@@ -6,6 +6,9 @@ use yecrypt_lib::audit::record_backup_timestamp;
 use yecrypt_lib::authenticator::AuthenticatorVault;
 use yecrypt_lib::backup::export_full_backup;
 use yecrypt_lib::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
+use yecrypt_lib::crypto::hidden_disk::{
+    create_hidden_disk, normalize_disk_path, unlock_hidden_disk,
+};
 use yecrypt_lib::crypto::shredder::shred_path;
 use yecrypt_lib::crypto::signatures::{sign_file_hybrid, verify_file_hybrid, SigningVault};
 use yecrypt_lib::crypto::types::{
@@ -81,6 +84,21 @@ COMMANDS:
     --passes <1|3|7>          Overwrite passes (default: 3)
 
   keys                  List PQC & Signing keys in the active vault
+  vault-clear <vault>   Permanently clear a vault (keys|passwords|envs|totp|notes)
+    --yes                     Required confirmation flag
+
+  disk <subcommand>     Manage VeraCrypt-style deniable hidden virtual disks
+    create <container>        --size <MB> --outer-pass <p> [--hidden-pass <p>]
+                              [--hidden-pct <15..70>] [--outer-label <name>]
+                              [--hidden-label <name>] [--cipher <xchacha|aes>]
+    ls <container>            -p <pass> [--dir </path>]
+    add <container> <file>    -p <pass> [--protect-hidden <p>] [--dir </path>]
+    add-folder <c> <dir>      -p <pass> [--protect-hidden <p>] [--dir </path>]
+    extract <c> <src> <dest>  -p <pass>
+    mkdir <c> <disk_dir>      -p <pass> [--protect-hidden <p>]
+    mv <c> <from> <to>        -p <pass> [--protect-hidden <p>]
+    rm <c> <disk_path>        -p <pass> [--protect-hidden <p>]
+
   license-keygen <out>  Generate a YeDawa Ed25519 vendor signing keypair
   license-issue         Issue a signed offline YeDawa license key (YEDW1...)
     --vendor-key <path>       Vendor signing key JSON (required)
@@ -529,6 +547,50 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let token = issue_signed_license(Path::new(&vk), tier, &h, &email, seats, days)?;
             println!("{token}");
         }
+        "vault-clear" => {
+            let mut target: Option<String> = None;
+            let mut confirmed = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--yes" | "--confirm" => confirmed = true,
+                    other if !other.starts_with('-') && target.is_none() => {
+                        target = Some(other.to_ascii_lowercase());
+                    }
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let kind = target.ok_or_else(|| {
+                YeCryptError::InvalidPath(
+                    "Missing vault name: keys | passwords | envs | totp | notes".into(),
+                )
+            })?;
+            if !confirmed {
+                return Err(YeCryptError::InvalidKey(
+                    "Refusing to clear vault without --yes confirmation.".into(),
+                ));
+            }
+            let removed = match kind.as_str() {
+                "keys" => KeyVault::load(vault_dir)?.clear_all()?,
+                "passwords" => PasswordVault::load(vault_dir)?.clear_all()?,
+                "envs" => EnvVault::load(vault_dir)?.clear_all()?,
+                "totp" => AuthenticatorVault::load_or_init(vault_dir.join("totp_vault.json"))?
+                    .clear_entries()?,
+                "notes" => NotesVault::load(vault_dir)?.clear_all()?,
+                other => {
+                    return Err(YeCryptError::InvalidPath(format!(
+                        "Unknown vault '{other}'. Expected: keys, passwords, envs, totp, notes"
+                    )));
+                }
+            };
+            println!("Cleared {removed} record(s) from {kind} vault.");
+        }
+        "disk" => {
+            run_disk_cli(sub_args)?;
+        }
         other => {
             return Err(YeCryptError::InvalidPath(format!(
                 "Unknown command '{other}'. Run 'yec --help' for usage."
@@ -627,4 +689,269 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn yec_cli_hidden_disk_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("yec_cli_disk_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let disk = dir.join("vault.dat");
+        let src = dir.join("secret.txt");
+        let extracted = dir.join("out.txt");
+        fs::write(&src, b"cli-hidden-disk-payload").unwrap();
+
+        run_cli(&[
+            "disk".into(),
+            "create".into(),
+            disk.display().to_string(),
+            "--size".into(),
+            "8".into(),
+            "--outer-pass".into(),
+            "outer-cli-123".into(),
+            "--hidden-pass".into(),
+            "hidden-cli-999".into(),
+            "--hidden-label".into(),
+            "CLI Secret".into(),
+            "--cipher".into(),
+            "aes".into(),
+        ])
+        .unwrap();
+        assert!(disk.is_file());
+
+        run_cli(&[
+            "disk".into(),
+            "add".into(),
+            disk.display().to_string(),
+            src.display().to_string(),
+            "-p".into(),
+            "hidden-cli-999".into(),
+        ])
+        .unwrap();
+
+        run_cli(&[
+            "disk".into(),
+            "extract".into(),
+            disk.display().to_string(),
+            "/secret.txt".into(),
+            extracted.display().to_string(),
+            "-p".into(),
+            "hidden-cli-999".into(),
+        ])
+        .unwrap();
+        assert_eq!(fs::read(&extracted).unwrap(), b"cli-hidden-disk-payload");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+fn run_disk_cli(args: &[String]) -> Result<()> {
+    if args.is_empty() {
+        return Err(YeCryptError::InvalidPath(
+            "Missing disk subcommand (create|ls|add|add-folder|extract|mkdir|mv|rm)".into(),
+        ));
+    }
+    let sub = args[0].as_str();
+    let rest = &args[1..];
+
+    match sub {
+        "create" => {
+            let mut pos: Vec<String> = Vec::new();
+            let mut size_mb: u64 = 64;
+            let mut outer_pass: Option<String> = None;
+            let mut hidden_pass: Option<String> = None;
+            let mut hidden_pct: u8 = 40;
+            let mut outer_label: Option<String> = None;
+            let mut hidden_label: Option<String> = None;
+            let mut cipher = CipherSuite::XChaCha20Poly1305;
+
+            let mut j = 0;
+            while j < rest.len() {
+                match rest[j].as_str() {
+                    "--size" => {
+                        size_mb = take_opt_val(rest, &mut j, "--size")?
+                            .parse::<u64>()
+                            .map_err(|_| YeCryptError::InvalidPath("Invalid --size".into()))?;
+                    }
+                    "--outer-pass" => {
+                        outer_pass = Some(take_opt_val(rest, &mut j, "--outer-pass")?);
+                    }
+                    "--hidden-pass" => {
+                        hidden_pass = Some(take_opt_val(rest, &mut j, "--hidden-pass")?);
+                    }
+                    "--hidden-pct" => {
+                        hidden_pct = take_opt_val(rest, &mut j, "--hidden-pct")?
+                            .parse::<u8>()
+                            .unwrap_or(40);
+                    }
+                    "--outer-label" => {
+                        outer_label = Some(take_opt_val(rest, &mut j, "--outer-label")?);
+                    }
+                    "--hidden-label" => {
+                        hidden_label = Some(take_opt_val(rest, &mut j, "--hidden-label")?);
+                    }
+                    "--cipher" => {
+                        let v = take_opt_val(rest, &mut j, "--cipher")?;
+                        cipher = match v.to_ascii_lowercase().as_str() {
+                            "aes" | "aes-256-gcm" => CipherSuite::Aes256Gcm,
+                            _ => CipherSuite::XChaCha20Poly1305,
+                        };
+                    }
+                    other if !other.starts_with('-') => pos.push(other.to_string()),
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let container = pos
+                .first()
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing <container> path".into()))?;
+            let op = outer_pass
+                .ok_or_else(|| YeCryptError::InvalidKey("Missing --outer-pass <pass>".into()))?;
+
+            let res = create_hidden_disk(
+                Path::new(container),
+                size_mb,
+                &op,
+                hidden_pass.as_deref(),
+                hidden_pct,
+                outer_label.as_deref(),
+                hidden_label.as_deref(),
+                cipher,
+            )?;
+            println!(
+                "Created {} ({} MB, {:?}{})",
+                res.container_path,
+                size_mb,
+                cipher,
+                if res.hidden_capacity_bytes.is_some() {
+                    " + Hidden Volume"
+                } else {
+                    ""
+                }
+            );
+        }
+        "ls" | "add" | "add-folder" | "extract" | "mkdir" | "mv" | "rm" => {
+            let mut pos: Vec<String> = Vec::new();
+            let mut pass: Option<String> = None;
+            let mut protect_hidden: Option<String> = None;
+            let mut dir = "/".to_string();
+
+            let mut j = 0;
+            while j < rest.len() {
+                match rest[j].as_str() {
+                    "-p" | "--pass" => pass = Some(take_opt_val(rest, &mut j, "--pass")?),
+                    "--protect-hidden" => {
+                        protect_hidden = Some(take_opt_val(rest, &mut j, "--protect-hidden")?);
+                    }
+                    "--dir" => dir = take_opt_val(rest, &mut j, "--dir")?,
+                    other if !other.starts_with('-') => pos.push(other.to_string()),
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let container = pos
+                .first()
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing <container> path".into()))?;
+            let p = pass.ok_or_else(|| YeCryptError::InvalidKey("Missing -p/--pass".into()))?;
+            let mut vol = unlock_hidden_disk(
+                Path::new(container),
+                &p,
+                protect_hidden.as_deref(),
+            )?;
+
+            match sub {
+                "ls" => {
+                    let entries = vol.list_entries(&dir)?;
+                    println!(
+                        "Volume: {:?} ({:?}){}",
+                        vol.kind,
+                        vol.cipher,
+                        vol.label
+                            .as_deref()
+                            .map(|l| format!(" · \"{l}\""))
+                            .unwrap_or_default()
+                    );
+                    for e in entries {
+                        if e.is_dir {
+                            println!("  [DIR]  {}", e.path);
+                        } else {
+                            println!("  {:>8} B  {}", e.size, e.path);
+                        }
+                    }
+                }
+                "add" => {
+                    let host_file = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <host_file>".into()))?;
+                    let src = Path::new(host_file);
+                    let name = src
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .ok_or_else(|| YeCryptError::InvalidPath("Invalid filename".into()))?;
+                    let data = std::fs::read(src)?;
+                    let base = normalize_disk_path(&dir);
+                    let target = if base == "/" {
+                        format!("/{name}")
+                    } else {
+                        format!("{base}/{name}")
+                    };
+                    vol.write_file(&target, data)?;
+                    println!("Added {target}");
+                }
+                "add-folder" => {
+                    let host_dir = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <host_dir>".into()))?;
+                    let count = vol.import_folder(Path::new(host_dir), &dir)?;
+                    println!("Imported {count} file(s) into {dir}");
+                }
+                "extract" => {
+                    let disk_file = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <disk_file>".into()))?;
+                    let dest_file = pos
+                        .get(2)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <dest_file>".into()))?;
+                    let data = vol.read_file(disk_file)?;
+                    std::fs::write(dest_file, &data)?;
+                    println!("Extracted {disk_file} -> {dest_file}");
+                }
+                "mkdir" => {
+                    let disk_dir = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <disk_dir>".into()))?;
+                    vol.create_dir(disk_dir)?;
+                    println!("Created directory {disk_dir}");
+                }
+                "mv" => {
+                    let from = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <from>".into()))?;
+                    let to = pos
+                        .get(2)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <to>".into()))?;
+                    vol.rename_entry(from, to)?;
+                    println!("Moved {from} -> {to}");
+                }
+                "rm" => {
+                    let disk_path = pos
+                        .get(1)
+                        .ok_or_else(|| YeCryptError::InvalidPath("Missing <disk_path>".into()))?;
+                    vol.delete_entry(disk_path)?;
+                    println!("Removed {disk_path}");
+                }
+                _ => {}
+            }
+        }
+        other => {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Unknown disk subcommand: {other}"
+            )));
+        }
+    }
+    Ok(())
 }
