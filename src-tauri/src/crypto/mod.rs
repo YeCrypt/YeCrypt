@@ -975,4 +975,64 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn metadata_strip_pdf_office_and_folder_batch() {
+        use super::metadata::{
+            collect_supported_metadata_files, inspect_file_metadata, strip_file_metadata,
+        };
+        use std::io::Write as _;
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+
+        let dir = temp_dir("meta_pdf_office");
+        let sub = dir.join("docs");
+        fs::create_dir_all(&sub).unwrap();
+
+        // 1. Minimal PDF with /Author, /Creator, /CreationDate and XMP
+        let pdf_path = sub.join("report.pdf");
+        let pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Author (Alice Smith) /Creator (Acrobat) /CreationDate (D:20260101120000Z) >>\nendobj\n<x:xmpmeta><rdf:RDF>secret</rdf:RDF></x:xmpmeta>\n%%EOF\n";
+        fs::write(&pdf_path, pdf_bytes).unwrap();
+
+        let pdf_rep = inspect_file_metadata(&pdf_path).unwrap();
+        assert!(pdf_rep.has_metadata);
+        assert!(pdf_rep.found_tags.iter().any(|t| t == "/Author"));
+        assert!(pdf_rep.found_tags.iter().any(|t| t == "XMP Metadata"));
+
+        let pdf_clean = sub.join("report_clean.pdf");
+        let pdf_res = strip_file_metadata(&pdf_path, &pdf_clean).unwrap();
+        assert_eq!(pdf_res.original_size, pdf_res.cleaned_size);
+        let cleaned_pdf_bytes = fs::read(&pdf_clean).unwrap();
+        assert!(!String::from_utf8_lossy(&cleaned_pdf_bytes).contains("Alice Smith"));
+        assert!(!String::from_utf8_lossy(&cleaned_pdf_bytes).contains("Acrobat"));
+
+        // 2. Minimal DOCX with core.xml, app.xml, and custom.xml
+        let docx_path = sub.join("memo.docx");
+        {
+            let f = fs::File::create(&docx_path).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("[Content_Types].xml", opts).unwrap();
+            zw.write_all(b"<Types/>").unwrap();
+            zw.start_file("docProps/core.xml", opts).unwrap();
+            zw.write_all(b"<cp:coreProperties><dc:creator>Bob</dc:creator></cp:coreProperties>").unwrap();
+            zw.start_file("docProps/app.xml", opts).unwrap();
+            zw.write_all(b"<Properties><Company>Acme Corp</Company></Properties>").unwrap();
+            zw.start_file("docProps/custom.xml", opts).unwrap();
+            zw.write_all(b"<Properties/>").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let docx_clean = sub.join("memo_clean.docx");
+        let docx_res = strip_file_metadata(&docx_path, &docx_clean).unwrap();
+        assert!(docx_res.removed_tags.len() >= 2);
+        let docx_rep_after = inspect_file_metadata(&docx_clean).unwrap();
+        assert!(!docx_rep_after.has_metadata);
+
+        // 3. Folder batch scan skips *_clean.* and finds supported files
+        let found = collect_supported_metadata_files(&[sub.display().to_string()]);
+        assert_eq!(found.len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -162,6 +162,7 @@ pub fn run() {
             commands::stego_capacity,
             commands::stego_embed,
             commands::stego_extract,
+            commands::scan_metadata_paths,
             commands::inspect_metadata,
             commands::strip_metadata,
             commands::get_history_status,

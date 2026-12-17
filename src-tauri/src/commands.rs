@@ -27,7 +27,8 @@ use crate::crypto::manifest::{
     create_folder_manifest, verify_folder_manifest, ManifestCreateResult, ManifestVerifyReport,
 };
 use crate::crypto::metadata::{
-    inspect_file_metadata, strip_file_metadata, MetadataReport, MetadataStripResult,
+    collect_supported_metadata_files, inspect_file_metadata, strip_file_metadata, MetadataReport,
+    MetadataStripResult,
 };
 use crate::crypto::password_check::{check_password_offline, PasswordCheckReport};
 use crate::crypto::stego::{
@@ -863,6 +864,13 @@ pub async fn stego_extract(
         &format!("{} · {} bytes recovered", res.carrier_kind, res.payload_size),
     );
     Ok(res)
+}
+
+#[tauri::command]
+pub async fn scan_metadata_paths(paths: Vec<String>) -> Result<Vec<String>> {
+    tokio::task::spawn_blocking(move || collect_supported_metadata_files(&paths))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))
 }
 
 #[tauri::command]

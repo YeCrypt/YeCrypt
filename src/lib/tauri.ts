@@ -197,6 +197,8 @@ export const api = {
     }),
   stegoExtract: (carrierPath: string, outputPath: string) =>
     invoke<StegoExtractResult>("stego_extract", { carrierPath, outputPath }),
+  scanMetadataPaths: (paths: string[]) =>
+    invoke<string[]>("scan_metadata_paths", { paths }),
   inspectMetadata: (path: string) =>
     invoke<MetadataReport>("inspect_metadata", { path }),
   stripMetadata: (srcPath: string, destPath: string) =>

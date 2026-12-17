@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Eraser,
   FilePlus2,
+  FolderPlus,
   ShieldAlert,
   Trash2,
   X,
@@ -37,8 +38,18 @@ export function MetadataPage() {
 
   const addPaths = async (paths: string[]) => {
     setError(null);
+    let expandedPaths = paths;
+    try {
+      expandedPaths = await api.scanMetadataPaths(paths);
+    } catch {
+      expandedPaths = paths;
+    }
+    if (expandedPaths.length === 0) {
+      setError("No supported files (Images, Audio, PDF, DOCX, XLSX, PPTX) found.");
+      return;
+    }
     const next: MetadataQueueItem[] = [];
-    for (const p of paths) {
+    for (const p of expandedPaths) {
       if (items.some((i) => i.path === p) || next.some((i) => i.path === p)) {
         continue;
       }
@@ -62,13 +73,24 @@ export function MetadataPage() {
   const handleBrowse = async () => {
     const selected = await open({
       multiple: true,
-      title: "Select Images or Audio Files",
+      title: "Select Images, Audio, PDF, or Office Documents",
       filters: [
         {
-          name: "Supported Media",
-          extensions: ["jpg", "jpeg", "png", "webp", "wav", "mp3"],
+          name: "Supported Files",
+          extensions: ["jpg", "jpeg", "png", "webp", "wav", "mp3", "pdf", "docx", "xlsx", "pptx"],
         },
       ],
+    });
+    if (!selected) return;
+    const list = Array.isArray(selected) ? selected : [selected];
+    await addPaths(list);
+  };
+
+  const handleBrowseFolder = async () => {
+    const selected = await open({
+      directory: true,
+      multiple: true,
+      title: "Select Folder(s) for Batch Metadata Stripping",
     });
     if (!selected) return;
     const list = Array.isArray(selected) ? selected : [selected];
@@ -106,7 +128,7 @@ export function MetadataPage() {
           <span>Metadata Privacy Stripper</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Losslessly remove EXIF GPS, camera model, XMP, IPTC, PNG text chunks, and ID3/LIST tags before encrypting or sharing.
+          Remove EXIF GPS, camera model, XMP, ID3/LIST tags, and author/company/timestamp metadata from PDF, DOCX, XLSX, PPTX, images, and audio — single files or entire folders.
         </p>
       </header>
 
@@ -135,11 +157,32 @@ export function MetadataPage() {
         >
           <FilePlus2 className="mb-2 h-6 w-6 text-cyan-400" />
           <p className="text-xs font-semibold text-zinc-200">
-            Drop JPG, PNG, WebP, WAV, or MP3 files here or click to browse
+            Drop files or entire folders here, or click to select files
           </p>
           <p className="mt-1 text-[11px] text-zinc-500">
-            Outputs <code className="text-cyan-400">*_clean.*</code> with 100% original pixel/audio quality preserved
+            Supports JPG, PNG, WebP, WAV, MP3, PDF, DOCX, XLSX, and PPTX &bull; outputs cleaned *_clean copies.
           </p>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleBrowse()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40"
+          >
+            <FilePlus2 className="h-3.5 w-3.5 text-cyan-400" />
+            Add Files
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleBrowseFolder()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40"
+          >
+            <FolderPlus className="h-3.5 w-3.5 text-indigo-400" />
+            Add Folder (Batch)
+          </button>
         </div>
 
         {items.length > 0 && (
