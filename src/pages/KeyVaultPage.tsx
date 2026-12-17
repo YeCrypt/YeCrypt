@@ -6,6 +6,7 @@ import {
   Dices,
   Download,
   KeyRound,
+  Loader2,
   Lock,
   Plus,
   QrCode,
@@ -183,6 +184,13 @@ export function KeyVaultPage() {
           </button>
         </div>
       </header>
+
+      {busy && (
+        <div className="flex items-center gap-3 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3 text-xs font-medium text-cyan-200">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-400" />
+          <span>Processing Post-Quantum Key Vault operation...</span>
+        </div>
+      )}
 
       <form
         onSubmit={handleGenerate}

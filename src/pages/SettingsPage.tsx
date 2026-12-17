@@ -9,6 +9,7 @@ import {
   HardDrive,
   KeyRound,
   Layers,
+  Loader2,
   Lock,
   Monitor,
   Plus,
@@ -386,6 +387,13 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           Configure inactivity Master Lock and Windows Explorer integration (.yec association &amp; right-click menu).
         </p>
       </header>
+
+      {busy && (
+        <div className="flex items-center gap-3 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3 text-xs font-medium text-cyan-200">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-400" />
+          <span>Processing settings operation...</span>
+        </div>
+      )}
 
       {error && (
         <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">

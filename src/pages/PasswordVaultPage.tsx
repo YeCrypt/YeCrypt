@@ -9,6 +9,7 @@ import {
   EyeOff,
   FileUp,
   KeyRound,
+  Loader2,
   Lock,
   Plus,
   Search,
@@ -54,6 +55,10 @@ export function PasswordVaultPage() {
   const [catFilter, setCatFilter] = useState("All");
   const [shredCsvAfterImport, setShredCsvAfterImport] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [busyOp, setBusyOp] = useState<
+    "save" | "decrypt" | "unlockAll" | "import" | "clear" | null
+  >(null);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -120,6 +125,8 @@ export function PasswordVaultPage() {
       return;
     }
     setBusy(true);
+    setBusyOp("save");
+    setBusyLabel("Encrypting & saving login...");
     try {
       const meta = await api.savePasswordEntry({
         keyId: selectedKeyId,
@@ -152,6 +159,8 @@ export function PasswordVaultPage() {
       setError(String(err));
     } finally {
       setBusy(false);
+      setBusyOp(null);
+      setBusyLabel(null);
     }
   };
 
@@ -167,6 +176,8 @@ export function PasswordVaultPage() {
       : null;
 
     setBusy(true);
+    setBusyOp("decrypt");
+    setBusyLabel("Decrypting login entry...");
     try {
       const dec = await api.decryptPasswordEntry(
         meta.id,
@@ -182,16 +193,21 @@ export function PasswordVaultPage() {
       setError(String(err));
     } finally {
       setBusy(false);
+      setBusyOp(null);
+      setBusyLabel(null);
     }
   };
 
   const handleUnlockAll = async () => {
     setError(null);
     setBusy(true);
+    setBusyOp("unlockAll");
+    const toUnlock = metadata.filter((m) => !unlocked[m.id]);
+    setBusyLabel(`Unlocking ${toUnlock.length} entries...`);
     try {
       const next: Record<string, DecryptedPasswordEntry> = { ...unlocked };
-      for (const m of metadata) {
-        if (next[m.id]) continue;
+      let done = 0;
+      for (const m of toUnlock) {
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
         if (!key) continue;
         const effectiveKeyPass = key.hasPassphrase
@@ -207,12 +223,18 @@ export function PasswordVaultPage() {
           rememberKeyPassphrase(key.id, effectiveKeyPass);
         }
         next[m.id] = dec;
+        done += 1;
+        if (done % 10 === 0 || done === toUnlock.length) {
+          setBusyLabel(`Unlocking entries (${done} / ${toUnlock.length})...`);
+        }
       }
       setUnlocked(next);
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(false);
+      setBusyOp(null);
+      setBusyLabel(null);
     }
   };
 
@@ -234,6 +256,8 @@ export function PasswordVaultPage() {
   const handleClearVault = async () => {
     setError(null);
     setBusy(true);
+    setBusyOp("clear");
+    setBusyLabel("Clearing Password Vault...");
     try {
       const removed = await api.clearPasswordVault();
       setUnlocked({});
@@ -244,6 +268,8 @@ export function PasswordVaultPage() {
       setError(String(err));
     } finally {
       setBusy(false);
+      setBusyOp(null);
+      setBusyLabel(null);
     }
   };
 
@@ -272,6 +298,8 @@ export function PasswordVaultPage() {
     if (!chosen || Array.isArray(chosen)) return;
 
     setBusy(true);
+    setBusyOp("import");
+    setBusyLabel("Importing & encrypting passwords from CSV...");
     try {
       const res = await api.importPasswordsCsv(
         selectedKeyId,
@@ -289,6 +317,8 @@ export function PasswordVaultPage() {
       setError(String(err));
     } finally {
       setBusy(false);
+      setBusyOp(null);
+      setBusyLabel(null);
     }
   };
 
@@ -340,8 +370,14 @@ export function PasswordVaultPage() {
             onClick={() => void handleImportCsv()}
             className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
           >
-            <FileUp className="h-3.5 w-3.5" />
-            Import CSV (Chrome / Bitwarden / 1Password / Proton)
+            {busyOp === "import" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileUp className="h-3.5 w-3.5" />
+            )}
+            {busyOp === "import"
+              ? "Importing CSV..."
+              : "Import CSV (Chrome / Bitwarden / 1Password / Proton)"}
           </button>
           {metadata.length > 0 && (
             <button
@@ -350,8 +386,12 @@ export function PasswordVaultPage() {
               onClick={() => void handleUnlockAll()}
               className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
             >
-              <Unlock className="h-3.5 w-3.5" />
-              Unlock All Entries
+              {busyOp === "unlockAll" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Unlock className="h-3.5 w-3.5" />
+              )}
+              {busyOp === "unlockAll" ? "Unlocking..." : "Unlock All Entries"}
             </button>
           )}
           <button
@@ -360,11 +400,22 @@ export function PasswordVaultPage() {
             onClick={() => setConfirmClear(true)}
             className="ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Vault
+            {busyOp === "clear" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+            {busyOp === "clear" ? "Clearing..." : "Clear Vault"}
           </button>
         </div>
       </header>
+
+      {busy && (
+        <div className="flex items-center gap-3 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3 text-xs font-medium text-cyan-200">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-400" />
+          <span>{busyLabel || "Processing encrypted vault operation..."}</span>
+        </div>
+      )}
 
       {/* Vault Key & Passphrase */}
       <section className="grid gap-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl md:grid-cols-3">
@@ -529,8 +580,16 @@ export function PasswordVaultPage() {
             disabled={busy || !selectedKeyId}
             className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
-            <Plus className="h-4 w-4" />
-            {editingId ? "Update Encrypted Login" : "Encrypt & Save Login"}
+            {busyOp === "save" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Plus className="h-4 w-4" />
+            )}
+            {busyOp === "save"
+              ? "Encrypting..."
+              : editingId
+                ? "Update Encrypted Login"
+                : "Encrypt & Save Login"}
           </button>
         </div>
       </form>
