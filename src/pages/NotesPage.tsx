@@ -11,6 +11,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { api } from "../lib/tauri";
+import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
@@ -139,10 +140,6 @@ export function NotesPage() {
   };
 
   const handleClearVault = async () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      return;
-    }
     setError(null);
     setBusy(true);
     try {
@@ -172,16 +169,11 @@ export function NotesPage() {
           <button
             type="button"
             disabled={busy || metadata.length === 0}
-            onClick={() => void handleClearVault()}
-            onBlur={() => setConfirmClear(false)}
-            className={
-              confirmClear
-                ? "inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
-                : "inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
-            }
+            onClick={() => setConfirmClear(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {confirmClear ? `Confirm Clear (${metadata.length})?` : "Clear Notes"}
+            Clear Notes
           </button>
         </div>
       </header>
@@ -383,6 +375,16 @@ export function NotesPage() {
           })
         )}
       </section>
+
+      <ConfirmClearModal
+        open={confirmClear}
+        title="Clear Encrypted Secure Notes"
+        description="This will permanently delete all encrypted notes, seed phrases, and recovery records from the active profile. Your PQC keypairs will remain intact."
+        itemCount={metadata.length}
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void handleClearVault()}
+      />
     </div>
   );
 }

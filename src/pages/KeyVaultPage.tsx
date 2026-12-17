@@ -22,6 +22,7 @@ import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
+import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import type { KeyPairSummary } from "../types/crypto";
 
 export function KeyVaultPage() {
@@ -146,10 +147,6 @@ export function KeyVaultPage() {
   };
 
   const handleClearVault = async () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      return;
-    }
     setError(null);
     setBusy(true);
     try {
@@ -178,16 +175,11 @@ export function KeyVaultPage() {
           <button
             type="button"
             disabled={busy || keys.length === 0}
-            onClick={() => void handleClearVault()}
-            onBlur={() => setConfirmClear(false)}
-            className={
-              confirmClear
-                ? "inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
-                : "inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
-            }
+            onClick={() => setConfirmClear(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {confirmClear ? `Confirm Clear (${keys.length})?` : "Clear Vault"}
+            Clear Vault
           </button>
         </div>
       </header>
@@ -456,6 +448,16 @@ export function KeyVaultPage() {
         subtitle={qrKey ? `FP: ${qrKey.fingerprintHex.slice(0, 24)}...` : ""}
         value={qrKey?.publicKeyB64 ?? ""}
         onClose={() => setQrKey(null)}
+      />
+
+      <ConfirmClearModal
+        open={confirmClear}
+        title="Clear Post-Quantum Key Vault"
+        description="This will permanently delete all ML-KEM-1024 + X25519 keypairs from the active profile. Without a .yec-backup, encrypted files and vaults locked with these keys cannot be recovered."
+        itemCount={keys.length}
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void handleClearVault()}
       />
     </div>
   );

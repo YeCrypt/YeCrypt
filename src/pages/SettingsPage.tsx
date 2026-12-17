@@ -22,6 +22,7 @@ import {
   Usb,
 } from "lucide-react";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
@@ -122,10 +123,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const handleClearVaultRecords = async (
     kind: "keys" | "passwords" | "envs" | "totp" | "notes"
   ) => {
-    if (confirmClearKind !== kind) {
-      setConfirmClearKind(kind);
-      return;
-    }
     setError(null);
     setMessage(null);
     setBusy(true);
@@ -1052,7 +1049,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               },
             ] as const
           ).map((item) => {
-            const armed = confirmClearKind === item.kind;
             return (
               <div
                 key={item.kind}
@@ -1069,16 +1065,11 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 <button
                   type="button"
                   disabled={busy || item.count === 0}
-                  onClick={() => void handleClearVaultRecords(item.kind)}
-                  onBlur={() => setConfirmClearKind(null)}
-                  className={
-                    armed
-                      ? "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
-                      : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
-                  }
+                  onClick={() => setConfirmClearKind(item.kind)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
                 >
                   <Trash2 className="h-3 w-3" />
-                  {armed ? "Confirm?" : "Clear"}
+                  Clear
                 </button>
               </div>
             );
@@ -1319,6 +1310,44 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         onUseSecret={(secret) => {
           setBackupPass(secret);
           setShowGenModal(false);
+        }}
+      />
+
+      <ConfirmClearModal
+        open={confirmClearKind !== null}
+        title={
+          confirmClearKind === "keys"
+            ? "Clear PQC Key Vault"
+            : confirmClearKind === "passwords"
+            ? "Clear Password Vault"
+            : confirmClearKind === "envs"
+            ? "Clear Env Variables Vault"
+            : confirmClearKind === "totp"
+            ? "Clear Authenticator (2FA)"
+            : "Clear Encrypted Secure Notes"
+        }
+        description={
+          confirmClearKind === "keys"
+            ? "This will permanently delete all ML-KEM-1024 + X25519 keypairs from the active profile. Encrypted files and vaults locked with these keys cannot be recovered without a .yec-backup."
+            : "This will permanently delete all stored entries from this vault on the active profile. This action cannot be undone."
+        }
+        itemCount={
+          confirmClearKind === "keys"
+            ? vaultCounts.keys
+            : confirmClearKind === "passwords"
+            ? vaultCounts.passwords
+            : confirmClearKind === "envs"
+            ? vaultCounts.envs
+            : confirmClearKind === "totp"
+            ? vaultCounts.totp
+            : vaultCounts.notes
+        }
+        busy={busy}
+        onCancel={() => setConfirmClearKind(null)}
+        onConfirm={() => {
+          if (confirmClearKind) {
+            void handleClearVaultRecords(confirmClearKind);
+          }
         }}
       />
     </div>

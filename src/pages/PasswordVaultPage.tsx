@@ -17,6 +17,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { api } from "../lib/tauri";
@@ -231,10 +232,6 @@ export function PasswordVaultPage() {
   };
 
   const handleClearVault = async () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      return;
-    }
     setError(null);
     setBusy(true);
     try {
@@ -360,16 +357,11 @@ export function PasswordVaultPage() {
           <button
             type="button"
             disabled={busy || metadata.length === 0}
-            onClick={() => void handleClearVault()}
-            onBlur={() => setConfirmClear(false)}
-            className={
-              confirmClear
-                ? "ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
-                : "ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
-            }
+            onClick={() => setConfirmClear(true)}
+            className="ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {confirmClear ? `Confirm Clear (${metadata.length})?` : "Clear Vault"}
+            Clear Vault
           </button>
         </div>
       </header>
@@ -768,6 +760,16 @@ export function PasswordVaultPage() {
         open={genOpen}
         onClose={() => setGenOpen(false)}
         onUseSecret={(s) => setPassword(s)}
+      />
+
+      <ConfirmClearModal
+        open={confirmClear}
+        title="Clear Password Vault"
+        description="This will permanently delete all encrypted login records from the Password Vault on the active profile. Your PQC keypairs will remain intact."
+        itemCount={metadata.length}
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void handleClearVault()}
       />
     </div>
   );

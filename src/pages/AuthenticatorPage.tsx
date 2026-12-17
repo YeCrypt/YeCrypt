@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { QrCodeModal } from "../components/QrCodeModal";
+import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -274,10 +275,6 @@ export function AuthenticatorPage() {
   };
 
   const handleClearVault = async () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      return;
-    }
     setError(null);
     setBusy(true);
     try {
@@ -346,16 +343,11 @@ export function AuthenticatorPage() {
           <button
             type="button"
             disabled={busy || entries.length === 0}
-            onClick={() => void handleClearVault()}
-            onBlur={() => setConfirmClear(false)}
-            className={
-              confirmClear
-                ? "ml-auto flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
-                : "ml-auto flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
-            }
+            onClick={() => setConfirmClear(true)}
+            className="ml-auto flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
             <Trash2 className="h-4 w-4" />
-            {confirmClear ? `Confirm Clear (${entries.length})?` : "Clear All"}
+            Clear All
           </button>
         </div>
       </header>
@@ -840,6 +832,16 @@ export function AuthenticatorPage() {
         subtitle={qrTarget?.account || undefined}
         value={qrTarget?.otpauthUri ?? ""}
         onClose={() => setQrTarget(null)}
+      />
+
+      <ConfirmClearModal
+        open={confirmClear}
+        title="Clear Authenticator (2FA)"
+        description="This will permanently delete all TOTP and HOTP accounts from the authenticator on the active profile. Make sure you have a .yec-backup or recovery codes."
+        itemCount={entries.length}
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void handleClearVault()}
       />
     </div>
   );
