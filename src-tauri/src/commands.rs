@@ -13,7 +13,9 @@ use crate::authenticator::{
 use crate::backup::{
     export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
 };
-use crate::crypto::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
+use crate::crypto::container::{
+    decrypt_from_binary, encrypt_to_binary, inspect_binary, list_archive_from_binary,
+};
 use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, GeneratedSecret};
 use crate::crypto::hasher::{
     compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
@@ -44,7 +46,8 @@ use crate::crypto::splitter::{
     merge_part_files, split_binary_file, strip_part_suffix, MergeResult, SplitResult,
 };
 use crate::crypto::types::{
-    DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
+    ArchiveListingResult, DecryptRequest, DecryptResult, EncryptRequest, EncryptResult,
+    InspectReport, KeyPairSummary,
 };
 use crate::error::{Result, YeCryptError};
 use crate::history::{
@@ -161,6 +164,74 @@ pub async fn encrypt_target(
     Ok(res)
 }
 
+fn apply_binary_attempt_policy<T>(
+    res: Result<T>,
+    inspect_info: Option<&InspectReport>,
+    tracker: &BinaryAttemptTracker,
+    input_path: &str,
+) -> Result<T> {
+    if let Some(info) = inspect_info {
+        if info.max_failed_attempts > 0 {
+            match res {
+                Ok(v) => {
+                    tracker.clear(&info.header_hash_hex);
+                    return Ok(v);
+                }
+                Err(err) => {
+                    let count = tracker.record_failure(&info.header_hash_hex);
+                    if count >= info.max_failed_attempts {
+                        let p = Path::new(input_path);
+                        if crate::crypto::splitter::strip_part_suffix(p).is_some() {
+                            if let Ok((_, parts)) = crate::crypto::splitter::discover_parts(p) {
+                                for part in parts {
+                                    let _ = shred_path(&part, 3);
+                                }
+                            }
+                        } else {
+                            let _ = shred_path(p, 3);
+                        }
+                        tracker.clear(&info.header_hash_hex);
+                        return Err(YeCryptError::InvalidPath(format!(
+                            "SELF-DESTROY TRIGGERED: Binary shredded after {count} failed attempts"
+                        )));
+                    }
+                    return Err(YeCryptError::InvalidKey(format!(
+                        "{err} (attempt {count}/{} before self-destroy)",
+                        info.max_failed_attempts
+                    )));
+                }
+            }
+        }
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn list_yec_archive(
+    app: AppHandle,
+    vault: State<'_, KeyVault>,
+    tracker: State<'_, BinaryAttemptTracker>,
+    req: DecryptRequest,
+) -> Result<ArchiveListingResult> {
+    let key_record = match &req.key_id {
+        Some(id) if !id.is_empty() => Some(vault.get(id)?),
+        _ => None,
+    };
+
+    let inspect_info = inspect_binary(&req.input_path).ok();
+    let input_path_clone = req.input_path.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
+        list_archive_from_binary(&req, key_record.as_ref(), |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+
+    apply_binary_attempt_policy(res, inspect_info.as_ref(), &tracker, &input_path_clone)
+}
+
 #[tauri::command]
 pub async fn decrypt_target(
     app: AppHandle,
@@ -185,36 +256,7 @@ pub async fn decrypt_target(
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
 
-    if let Some(info) = inspect_info {
-        if info.max_failed_attempts > 0 {
-            match &res {
-                Ok(_) => tracker.clear(&info.header_hash_hex),
-                Err(err) => {
-                    let count = tracker.record_failure(&info.header_hash_hex);
-                    if count >= info.max_failed_attempts {
-                        let p = Path::new(&input_path_clone);
-                        if crate::crypto::splitter::strip_part_suffix(p).is_some() {
-                            if let Ok((_, parts)) = crate::crypto::splitter::discover_parts(p) {
-                                for part in parts {
-                                    let _ = shred_path(&part, 3);
-                                }
-                            }
-                        } else {
-                            let _ = shred_path(p, 3);
-                        }
-                        tracker.clear(&info.header_hash_hex);
-                        return Err(YeCryptError::InvalidPath(format!(
-                            "SELF-DESTROY TRIGGERED: Binary shredded after {count} failed attempts"
-                        )));
-                    }
-                    return Err(YeCryptError::InvalidKey(format!(
-                        "{err} (attempt {count}/{} before self-destroy)",
-                        info.max_failed_attempts
-                    )));
-                }
-            }
-        }
-    }
+    let res = apply_binary_attempt_policy(res, inspect_info.as_ref(), &tracker, &input_path_clone);
 
     if let Ok(ref ok_res) = res {
         let target_name = Path::new(&input_path_clone)

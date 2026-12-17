@@ -40,6 +40,22 @@ export interface DecryptRequest {
   keyId: string | null;
   keyPassphrase: string | null;
   keyfilePath: string | null;
+  selectedPaths?: string[];
+}
+
+export interface ArchiveEntryInfo {
+  path: string;
+  size: number;
+  isDir: boolean;
+  modifiedUnix: number;
+}
+
+export interface ArchiveListingResult {
+  originalName: string;
+  originalSize: number;
+  itemCount: number;
+  entries: ArchiveEntryInfo[];
+  durationMs: number;
 }
 
 export interface EncryptResult {

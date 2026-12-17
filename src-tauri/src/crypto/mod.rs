@@ -16,7 +16,9 @@ pub mod types;
 
 #[cfg(test)]
 mod tests {
-    use super::container::{decrypt_from_binary, encrypt_to_binary, inspect_binary};
+    use super::container::{
+        decrypt_from_binary, encrypt_to_binary, inspect_binary, list_archive_from_binary,
+    };
     use super::pqc::generate_hybrid_keypair;
     use super::types::*;
     use std::fs;
@@ -172,6 +174,7 @@ mod tests {
             key_id: None,
             key_passphrase: None,
             keyfile_path: None,
+            selected_paths: None,
         };
         let dec_res = decrypt_from_binary(&dec_req, None, |_| {}).unwrap();
         assert_eq!(fs::read(&dec_res.restored_path).unwrap(), content);
@@ -226,6 +229,7 @@ mod tests {
             key_id: Some(keypair.id.clone()),
             key_passphrase: Some("key-secret".into()),
             keyfile_path: None,
+            selected_paths: None,
         };
         let dec_res = decrypt_from_binary(&dec_req, Some(&keypair), |_| {}).unwrap();
         assert_eq!(
@@ -290,6 +294,7 @@ mod tests {
                 key_id: Some(kp1.id.clone()),
                 key_passphrase: None,
                 keyfile_path: Some(keyfile.display().to_string()),
+                selected_paths: None,
             },
             Some(&kp1),
             |_| {},
@@ -306,6 +311,7 @@ mod tests {
                 key_id: Some(kp2.id.clone()),
                 key_passphrase: Some("pw2".into()),
                 keyfile_path: Some(keyfile.display().to_string()),
+                selected_paths: None,
             },
             Some(&kp2),
             |_| {},
@@ -322,6 +328,7 @@ mod tests {
                 key_id: Some(kp3.id.clone()),
                 key_passphrase: None,
                 keyfile_path: Some(keyfile.display().to_string()),
+                selected_paths: None,
             },
             Some(&kp3),
             |_| {},
@@ -337,6 +344,7 @@ mod tests {
                 key_id: Some(kp1.id.clone()),
                 key_passphrase: None,
                 keyfile_path: Some(wrong_kf.display().to_string()),
+                selected_paths: None,
             },
             Some(&kp1),
             |_| {},
@@ -460,6 +468,7 @@ mod tests {
                 key_id: None,
                 key_passphrase: None,
                 keyfile_path: None,
+                selected_paths: None,
             },
             None,
             |_| {},
@@ -619,6 +628,7 @@ mod tests {
                 key_id: None,
                 key_passphrase: None,
                 keyfile_path: None,
+                selected_paths: None,
             },
             None,
             |_| {},
@@ -657,6 +667,7 @@ mod tests {
                 key_id: None,
                 key_passphrase: None,
                 keyfile_path: None,
+                selected_paths: None,
             },
             None,
             |_| {},
@@ -797,6 +808,7 @@ mod tests {
                     key_id: None,
                     key_passphrase: None,
                     keyfile_path: None,
+                    selected_paths: None,
                 },
                 None,
                 |_| {},
@@ -804,6 +816,81 @@ mod tests {
             .unwrap();
             assert_eq!(fs::read(&dec.restored_path).unwrap(), data);
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn selective_archive_listing_and_extraction() {
+        let dir = temp_dir("selective_archive");
+        let folder = dir.join("vault_docs");
+        fs::create_dir_all(folder.join("finance")).unwrap();
+        fs::create_dir_all(folder.join("personal")).unwrap();
+        fs::write(folder.join("readme.txt"), b"hello root").unwrap();
+        fs::write(folder.join("finance/ledger.csv"), b"id,amount\n1,100").unwrap();
+        fs::write(folder.join("personal/notes.txt"), b"private note").unwrap();
+
+        let bin = dir.join("vault_docs.yec");
+        let out_dir = dir.join("selective_out");
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: folder.display().to_string(),
+                output_path: bin.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                compression_algo: Some(CompressionAlgo::Zstd),
+                zstd_level: Some(ZstdLevel::Fast),
+                passphrase: Some("archive-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: 0,
+                shred_on_expiry: false,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let listing = list_archive_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: String::new(),
+                passphrase: Some("archive-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: None,
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert!(listing.entries.iter().any(|e| e.path == "vault_docs/finance/ledger.csv" && !e.is_dir));
+        assert!(listing.entries.iter().any(|e| e.path == "vault_docs/personal/notes.txt" && !e.is_dir));
+
+        let dec = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out_dir.display().to_string(),
+                passphrase: Some("archive-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: Some(vec!["vault_docs/finance/ledger.csv".into()]),
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(dec.item_count, 1);
+        assert!(out_dir.join("vault_docs/finance/ledger.csv").is_file());
+        assert!(!out_dir.join("vault_docs/personal/notes.txt").exists());
+        assert!(!out_dir.join("vault_docs/readme.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

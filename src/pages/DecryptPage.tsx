@@ -5,9 +5,13 @@ import {
   CheckCircle2,
   Cpu,
   Eye,
+  File,
   FileKey2,
   Flame,
+  Folder,
   FolderOpen,
+  FolderSearch,
+  Search,
   ShieldAlert,
   Trash2,
   Unlock,
@@ -18,6 +22,7 @@ import { useVaultSession } from "../lib/session";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
+  ArchiveListingResult,
   CryptoProgress,
   DecryptResult,
   InspectReport,
@@ -55,6 +60,9 @@ export function DecryptPage() {
   const [error, setError] = useState<string | null>(null);
   const [ephemeralCount, setEphemeralCount] = useState(0);
   const [ephemeralNotice, setEphemeralNotice] = useState<string | null>(null);
+  const [archiveListing, setArchiveListing] = useState<ArchiveListingResult | null>(null);
+  const [selectedArchivePaths, setSelectedArchivePaths] = useState<string[]>([]);
+  const [archiveFilter, setArchiveFilter] = useState("");
 
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(ephemeralNotice, () => setEphemeralNotice(null), 5000);
@@ -142,12 +150,18 @@ export function DecryptPage() {
       delete copy[pathToRemove];
       return copy;
     });
+    setArchiveListing(null);
+    setSelectedArchivePaths([]);
+    setArchiveFilter("");
   };
 
   const clearAll = () => {
     setQueue([]);
     setOutcomes({});
     setError(null);
+    setArchiveListing(null);
+    setSelectedArchivePaths([]);
+    setArchiveFilter("");
   };
 
   const handleSelectBinaries = async () => {
@@ -310,6 +324,141 @@ export function DecryptPage() {
     }
   };
 
+  const singleArchiveItem =
+    queue.length === 1 &&
+    (queue[0].report.sourceKind.toLowerCase().includes("folder") ||
+      queue[0].report.sourceKind.toLowerCase().includes("archive"))
+      ? queue[0]
+      : null;
+
+  const resolveSingleCredentials = (item: QueuedBinary) => {
+    const itemNeedsPass =
+      item.report.keyMode.includes("Passphrase") ||
+      item.report.keyMode.includes("Dual-Factor");
+    const itemNeedsPqc = item.report.keyMode.includes("ML-KEM-1024");
+    const autoMatchedKey = keys.find((k) =>
+      item.report.recipientFingerprintsHex.includes(k.fingerprintHex)
+    );
+    const effectiveKey = selectedKey ?? autoMatchedKey;
+    const effectiveKeyPass = effectiveKey?.hasPassphrase
+      ? getKeyPassphrase(effectiveKey.id) ?? (keyPassphrase || null)
+      : null;
+    return {
+      itemNeedsPass,
+      itemNeedsPqc,
+      effectiveKey,
+      effectiveKeyPass,
+    };
+  };
+
+  const handleBrowseArchive = async () => {
+    if (!singleArchiveItem) return;
+    setError(null);
+    setBusy(true);
+    setBatchLabel(singleArchiveItem.name);
+    setProgress({
+      stage: "Authenticating and indexing archive",
+      percent: 10,
+      processedBytes: 0,
+      totalBytes: singleArchiveItem.report.fileSize,
+    });
+    try {
+      const { itemNeedsPass, itemNeedsPqc, effectiveKey, effectiveKeyPass } =
+        resolveSingleCredentials(singleArchiveItem);
+      const listing = await api.listYecArchive({
+        inputPath: singleArchiveItem.path,
+        outputDir: outputDir.trim(),
+        passphrase: itemNeedsPass ? passphrase : null,
+        keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
+        keyPassphrase: effectiveKeyPass,
+        keyfilePath: singleArchiveItem.report.hasKeyfile
+          ? keyfilePath.trim() || null
+          : null,
+      });
+      if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
+      }
+      setArchiveListing(listing);
+      setSelectedArchivePaths([]);
+      setArchiveFilter("");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBatchLabel("");
+      setBusy(false);
+    }
+  };
+
+  const toggleArchiveEntry = (entryPath: string, isDir: boolean) => {
+    if (!archiveListing) return;
+    setSelectedArchivePaths((prev) => {
+      const next = new Set(prev);
+      const related = isDir
+        ? archiveListing.entries
+            .filter((e) => e.path === entryPath || e.path.startsWith(`${entryPath}/`))
+            .map((e) => e.path)
+        : [entryPath];
+      const allSelected = related.every((p) => next.has(p));
+      if (allSelected) {
+        for (const p of related) next.delete(p);
+      } else {
+        for (const p of related) next.add(p);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const handleExtractSelected = async () => {
+    if (!singleArchiveItem || !outputDir.trim() || selectedArchivePaths.length === 0) {
+      setError("Select a destination folder and at least one file or folder from the archive.");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    setBatchLabel(singleArchiveItem.name);
+    setOutcomes((prev) => ({
+      ...prev,
+      [singleArchiveItem.path]: { status: "processing" },
+    }));
+    setProgress({
+      stage: "Extracting selected archive entries",
+      percent: 10,
+      processedBytes: 0,
+      totalBytes: singleArchiveItem.report.fileSize,
+    });
+    try {
+      const { itemNeedsPass, itemNeedsPqc, effectiveKey, effectiveKeyPass } =
+        resolveSingleCredentials(singleArchiveItem);
+      const res = await api.decryptTarget({
+        inputPath: singleArchiveItem.path,
+        outputDir: outputDir.trim(),
+        passphrase: itemNeedsPass ? passphrase : null,
+        keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
+        keyPassphrase: effectiveKeyPass,
+        keyfilePath: singleArchiveItem.report.hasKeyfile
+          ? keyfilePath.trim() || null
+          : null,
+        selectedPaths: selectedArchivePaths,
+      });
+      if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
+      }
+      setOutcomes((prev) => ({
+        ...prev,
+        [singleArchiveItem.path]: { status: "done", result: res },
+      }));
+    } catch (err) {
+      setError(String(err));
+      setOutcomes((prev) => ({
+        ...prev,
+        [singleArchiveItem.path]: { status: "error", error: String(err) },
+      }));
+    } finally {
+      setBatchLabel("");
+      setBusy(false);
+    }
+  };
+
   const totalSize = queue.reduce((acc, q) => acc + q.report.fileSize, 0);
   const doneCount = Object.values(outcomes).filter((o) => o.status === "done").length;
 
@@ -320,7 +469,7 @@ export function DecryptPage() {
           Decrypt Binaries
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Verify AEAD integrity and restore original files or folders from one or more `.yec` / `.bin` containers.
+          Verify AEAD integrity, browse folder archives, and restore files from encrypted .yec containers.
         </p>
       </header>
 
@@ -331,7 +480,7 @@ export function DecryptPage() {
             1. Encrypted Binary Queue ({queue.length} item{queue.length === 1 ? "" : "s"} &bull; {formatBytes(totalSize)})
           </h3>
           <p className="text-xs text-zinc-400">
-            YECR headers are parsed automatically. Drag &amp; drop multiple `.yec` or `.bin` files to decrypt in batch.
+            YECR headers are parsed automatically. Drag &amp; drop multiple .yec files to decrypt in batch.
           </p>
         </div>
 
@@ -344,8 +493,8 @@ export function DecryptPage() {
             }`}
           >
             {isDragging
-              ? "Drop .yec or .bin binaries here to add to queue..."
-              : "Drag & drop one or more .yec or .bin files here, or click Add Binaries below."}
+              ? "Drop .yec containers here to add to queue..."
+              : "Drag & drop one or more .yec files here, or click Add Binaries below."}
           </div>
         ) : (
           <div
@@ -635,7 +784,142 @@ export function DecryptPage() {
         </div>
       )}
 
+      {archiveListing && singleArchiveItem && (
+        <section className="space-y-4 rounded-2xl border border-cyan-500/30 bg-[#09090d] p-5 shadow-xl">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-300">
+                <FolderSearch className="h-4 w-4" />
+                Archive File Browser &mdash; {archiveListing.originalName}
+              </h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {archiveListing.entries.filter((e) => !e.isDir).length} file(s) &bull;{" "}
+                {formatBytes(archiveListing.originalSize)} uncompressed &bull;{" "}
+                {selectedArchivePaths.length} selected
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedArchivePaths(archiveListing.entries.map((e) => e.path))
+                }
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-cyan-500/40"
+              >
+                Select All
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedArchivePaths([])}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveListing(null)}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 hover:text-white"
+                title="Close Archive Browser"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={archiveFilter}
+              onChange={(e) => setArchiveFilter(e.target.value)}
+              placeholder="Filter files or folders inside archive..."
+              className="w-full rounded-xl border border-zinc-800/80 bg-black py-2 pl-9 pr-3 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="max-h-72 space-y-1 overflow-y-auto rounded-xl border border-zinc-800/80 bg-black/60 p-2">
+            {archiveListing.entries
+              .filter(
+                (e) =>
+                  !archiveFilter.trim() ||
+                  e.path.toLowerCase().includes(archiveFilter.trim().toLowerCase())
+              )
+              .map((entry) => {
+                const checked = selectedArchivePaths.includes(entry.path);
+                return (
+                  <label
+                    key={entry.path}
+                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                      checked
+                        ? "bg-cyan-500/10 text-cyan-200"
+                        : "text-zinc-300 hover:bg-zinc-900/70"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleArchiveEntry(entry.path, entry.isDir)}
+                        className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-cyan-400"
+                      />
+                      {entry.isDir ? (
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      ) : (
+                        <File className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                      )}
+                      <span className="truncate font-mono">{entry.path}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-zinc-500">
+                      {entry.isDir ? "DIR" : formatBytes(entry.size)}
+                    </span>
+                  </label>
+                );
+              })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-zinc-400">
+              Selected:{" "}
+              <strong className="text-zinc-200">
+                {
+                  archiveListing.entries.filter(
+                    (e) => !e.isDir && selectedArchivePaths.includes(e.path)
+                  ).length
+                }
+              </strong>{" "}
+              file(s) (
+              {formatBytes(
+                archiveListing.entries
+                  .filter((e) => !e.isDir && selectedArchivePaths.includes(e.path))
+                  .reduce((sum, e) => sum + e.size, 0)
+              )}
+              )
+            </span>
+            <button
+              type="button"
+              disabled={busy || selectedArchivePaths.length === 0 || !outputDir.trim()}
+              onClick={() => void handleExtractSelected()}
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-black transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              Extract Selected ({selectedArchivePaths.length})
+            </button>
+          </div>
+        </section>
+      )}
+
       <div className="flex flex-wrap justify-end gap-2.5">
+        {singleArchiveItem && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleBrowseArchive()}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-3 text-sm font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
+          >
+            <FolderSearch className="h-4 w-4" />
+            Browse Archive
+          </button>
+        )}
         {queue.length === 1 && (
           <button
             type="button"

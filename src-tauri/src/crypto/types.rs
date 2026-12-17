@@ -211,6 +211,27 @@ pub struct DecryptRequest {
     pub key_id: Option<String>,
     pub key_passphrase: Option<String>,
     pub keyfile_path: Option<String>,
+    #[serde(default)]
+    pub selected_paths: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEntryInfo {
+    pub path: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub modified_unix: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveListingResult {
+    pub original_name: String,
+    pub original_size: u64,
+    pub item_count: u64,
+    pub entries: Vec<ArchiveEntryInfo>,
+    pub duration_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

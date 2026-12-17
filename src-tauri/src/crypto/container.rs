@@ -28,9 +28,10 @@ use crate::crypto::pqc::{
 use crate::crypto::shredder::shred_path;
 use crate::crypto::splitter::{discover_parts, merge_part_files, strip_part_suffix};
 use crate::crypto::types::{
-    BinaryHeader, CipherSuite, CompressionAlgo, CryptoProgress, DecryptRequest, DecryptResult,
-    EncryptRequest, EncryptResult, EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode,
-    PqcRecipientSlot, SourceKind, ZstdLevel, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
+    ArchiveEntryInfo, ArchiveListingResult, BinaryHeader, CipherSuite, CompressionAlgo,
+    CryptoProgress, DecryptRequest, DecryptResult, EncryptRequest, EncryptResult,
+    EncryptedMetadata, InspectReport, KdfHeaderParams, KeyMode, PqcRecipientSlot, SourceKind,
+    ZstdLevel, DEFAULT_CHUNK_SIZE, FORMAT_VERSION, MAGIC,
 };
 use crate::error::{Result, YeCryptError};
 
@@ -723,30 +724,56 @@ where
     })
 }
 
+fn normalize_archive_rel_path(path: &Path) -> Result<String> {
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+    {
+        return Err(YeCryptError::InvalidFormat(
+            "Unsafe path detected inside archive".into(),
+        ));
+    }
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    Ok(parts.join("/"))
+}
+
+fn entry_matches_selection(rel_norm: &str, selection: &[String]) -> bool {
+    selection.iter().any(|sel| {
+        let s = sel.replace('\\', "/");
+        let s = s.trim_matches('/');
+        !s.is_empty() && (rel_norm == s || rel_norm.starts_with(&format!("{s}/")))
+    })
+}
+
 fn sanitize_archive_extract(
     tar_path: &Path,
     output_dir: &Path,
     compression_algo: CompressionAlgo,
-) -> Result<PathBuf> {
+    selected_paths: Option<&[String]>,
+) -> Result<(PathBuf, u64)> {
     fs::create_dir_all(output_dir)?;
     let file = BufReader::new(File::open(tar_path)?);
 
     let mut top_folder: Option<PathBuf> = None;
+    let mut extracted_count: u64 = 0;
 
     let mut unpack_from = |reader: &mut dyn Read| -> Result<()> {
         let mut archive = tar::Archive::new(reader);
         for entry_res in archive.entries()? {
             let mut entry = entry_res?;
             let rel_path = entry.path()?.into_owned();
-            // Prevent path traversal
-            if rel_path.is_absolute()
-                || rel_path
-                    .components()
-                    .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-            {
-                return Err(YeCryptError::InvalidFormat(
-                    "Unsafe path detected inside archive".into(),
-                ));
+            let rel_norm = normalize_archive_rel_path(&rel_path)?;
+            if let Some(sel) = selected_paths {
+                if !entry_matches_selection(&rel_norm, sel) {
+                    continue;
+                }
             }
             if top_folder.is_none() {
                 if let Some(first) = rel_path.components().next() {
@@ -754,6 +781,7 @@ fn sanitize_archive_extract(
                 }
             }
             entry.unpack_in(output_dir)?;
+            extracted_count += 1;
         }
         Ok(())
     };
@@ -773,33 +801,91 @@ fn sanitize_archive_extract(
         }
     }
 
-    Ok(top_folder.unwrap_or_else(|| output_dir.to_path_buf()))
+    Ok((top_folder.unwrap_or_else(|| output_dir.to_path_buf()), extracted_count))
 }
 
-pub fn decrypt_from_binary<F>(
+fn list_tar_archive_entries(
+    tar_path: &Path,
+    compression_algo: CompressionAlgo,
+) -> Result<Vec<ArchiveEntryInfo>> {
+    let file = BufReader::new(File::open(tar_path)?);
+    let mut entries = Vec::new();
+
+    let mut scan_from = |reader: &mut dyn Read| -> Result<()> {
+        let mut archive = tar::Archive::new(reader);
+        for entry_res in archive.entries()? {
+            let entry = entry_res?;
+            let rel_path = entry.path()?.into_owned();
+            let rel_norm = normalize_archive_rel_path(&rel_path)?;
+            if rel_norm.is_empty() {
+                continue;
+            }
+            let header = entry.header();
+            let is_dir = header.entry_type().is_dir();
+            let size = if is_dir { 0 } else { header.size().unwrap_or(0) };
+            let modified_unix = header.mtime().unwrap_or(0);
+            entries.push(ArchiveEntryInfo {
+                path: rel_norm,
+                size,
+                is_dir,
+                modified_unix,
+            });
+        }
+        Ok(())
+    };
+
+    match compression_algo {
+        CompressionAlgo::Zstd => {
+            let mut decoder = zstd::stream::read::Decoder::new(file)?;
+            scan_from(&mut decoder)?;
+        }
+        CompressionAlgo::Deflate => {
+            let mut decoder = DeflateDecoder::new(file);
+            scan_from(&mut decoder)?;
+        }
+        CompressionAlgo::None => {
+            let mut r = file;
+            scan_from(&mut r)?;
+        }
+    }
+
+    Ok(entries)
+}
+
+struct AuthenticatedPayload {
+    header: BinaryHeader,
+    metadata: EncryptedMetadata,
+    plain_path: PathBuf,
+    total_file_size: u64,
+    started: Instant,
+    _guards: Vec<TempFileGuard>,
+}
+
+fn decrypt_to_authenticated_temp<F>(
     req: &DecryptRequest,
     key_record: Option<&StoredKeyRecord>,
-    mut progress_cb: F,
-) -> Result<DecryptResult>
+    progress_cb: &mut F,
+) -> Result<AuthenticatedPayload>
 where
     F: FnMut(CryptoProgress),
 {
     let started = Instant::now();
     let orig_input = Path::new(&req.input_path);
-    let output_dir = Path::new(&req.output_dir);
 
     if !orig_input.is_file() {
         return Err(YeCryptError::InvalidPath(orig_input.display().to_string()));
     }
 
+    let mut guards: Vec<TempFileGuard> = Vec::new();
+
     // Auto-merge `.part001..` shards if a split part was provided
-    let (_merged_guard, input_path_buf) = if strip_part_suffix(orig_input).is_some() {
+    let input_path_buf = if strip_part_suffix(orig_input).is_some() {
         let temp_merged = make_temp_path("merged_yec");
-        let guard = TempFileGuard(temp_merged.clone());
+        guards.push(TempFileGuard(temp_merged.clone()));
         merge_part_files(orig_input, &temp_merged, |p| progress_cb(p))?;
-        (Some(guard), temp_merged)
+        temp_merged
     } else {
-        (None, orig_input.to_path_buf())
+        orig_input.to_path_buf()
     };
     let input_path = input_path_buf.as_path();
 
@@ -965,7 +1051,7 @@ where
 
     // Decrypt payload chunks to a temp file first (ensures full authentication before final extraction)
     let temp_plain_path = make_temp_path("dec_plain");
-    let _guard = TempFileGuard(temp_plain_path.clone());
+    guards.push(TempFileGuard(temp_plain_path.clone()));
     let mut temp_writer = BufWriter::new(File::create(&temp_plain_path)?);
 
     let mut chunk_index: u64 = 1;
@@ -1030,60 +1116,140 @@ where
     }
     temp_writer.flush()?;
 
+    Ok(AuthenticatedPayload {
+        header,
+        metadata,
+        plain_path: temp_plain_path,
+        total_file_size,
+        started,
+        _guards: guards,
+    })
+}
+
+pub fn list_archive_from_binary<F>(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+    mut progress_cb: F,
+) -> Result<ArchiveListingResult>
+where
+    F: FnMut(CryptoProgress),
+{
+    let payload = decrypt_to_authenticated_temp(req, key_record, &mut progress_cb)?;
+    if payload.header.source_kind != SourceKind::FolderArchive {
+        return Err(YeCryptError::InvalidFormat(
+            "Archive browser is only available for FolderArchive (.yec) containers".into(),
+        ));
+    }
+
+    progress_cb(CryptoProgress {
+        stage: "Indexing TAR entries".into(),
+        percent: 90,
+        processed_bytes: payload.total_file_size,
+        total_bytes: payload.total_file_size,
+    });
+
+    let entries = list_tar_archive_entries(&payload.plain_path, payload.header.compression_algo)?;
+
+    progress_cb(CryptoProgress {
+        stage: "Done".into(),
+        percent: 100,
+        processed_bytes: payload.total_file_size,
+        total_bytes: payload.total_file_size,
+    });
+
+    Ok(ArchiveListingResult {
+        original_name: payload.metadata.original_name,
+        original_size: payload.metadata.original_size,
+        item_count: payload.metadata.item_count,
+        entries,
+        duration_ms: payload.started.elapsed().as_millis() as u64,
+    })
+}
+
+pub fn decrypt_from_binary<F>(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+    mut progress_cb: F,
+) -> Result<DecryptResult>
+where
+    F: FnMut(CryptoProgress),
+{
+    if let Some(ref sel) = req.selected_paths {
+        if sel.is_empty() {
+            return Err(YeCryptError::InvalidPath(
+                "Select at least one file or folder to extract".into(),
+            ));
+        }
+    }
+
+    let payload = decrypt_to_authenticated_temp(req, key_record, &mut progress_cb)?;
+    let output_dir = Path::new(&req.output_dir);
+
     progress_cb(CryptoProgress {
         stage: "Restoring files".into(),
         percent: 90,
-        processed_bytes: total_file_size,
-        total_bytes: total_file_size,
+        processed_bytes: payload.total_file_size,
+        total_bytes: payload.total_file_size,
     });
 
     fs::create_dir_all(output_dir)?;
-    let restored_path = match header.source_kind {
+    let (restored_path, extracted_count) = match payload.header.source_kind {
         SourceKind::SingleFile => {
-            let safe_name = Path::new(&metadata.original_name)
+            let safe_name = Path::new(&payload.metadata.original_name)
                 .file_name()
                 .ok_or_else(|| YeCryptError::InvalidFormat("Invalid file name".into()))?;
             let target = output_dir.join(safe_name);
-            match header.compression_algo {
+            match payload.header.compression_algo {
                 CompressionAlgo::Zstd => {
-                    let src = BufReader::new(File::open(&temp_plain_path)?);
+                    let src = BufReader::new(File::open(&payload.plain_path)?);
                     let mut decoder = zstd::stream::read::Decoder::new(src)?;
                     let mut dst = BufWriter::new(File::create(&target)?);
                     std::io::copy(&mut decoder, &mut dst)?;
                     dst.flush()?;
                 }
                 CompressionAlgo::Deflate => {
-                    let src = BufReader::new(File::open(&temp_plain_path)?);
+                    let src = BufReader::new(File::open(&payload.plain_path)?);
                     let mut decoder = DeflateDecoder::new(src);
                     let mut dst = BufWriter::new(File::create(&target)?);
                     std::io::copy(&mut decoder, &mut dst)?;
                     dst.flush()?;
                 }
                 CompressionAlgo::None => {
-                    fs::copy(&temp_plain_path, &target)?;
+                    fs::copy(&payload.plain_path, &target)?;
                 }
             }
-            target
+            (target, payload.metadata.item_count)
         }
         SourceKind::FolderArchive => {
-            sanitize_archive_extract(&temp_plain_path, output_dir, header.compression_algo)?
+            let (top, count) = sanitize_archive_extract(
+                &payload.plain_path,
+                output_dir,
+                payload.header.compression_algo,
+                req.selected_paths.as_deref(),
+            )?;
+            let count = if req.selected_paths.is_some() {
+                count
+            } else {
+                payload.metadata.item_count
+            };
+            (top, count)
         }
     };
 
     progress_cb(CryptoProgress {
         stage: "Done".into(),
         percent: 100,
-        processed_bytes: total_file_size,
-        total_bytes: total_file_size,
+        processed_bytes: payload.total_file_size,
+        total_bytes: payload.total_file_size,
     });
 
     Ok(DecryptResult {
         restored_path: restored_path.display().to_string(),
-        original_name: metadata.original_name,
-        original_size: metadata.original_size,
-        item_count: metadata.item_count,
-        source_kind: header.source_kind,
-        duration_ms: started.elapsed().as_millis() as u64,
+        original_name: payload.metadata.original_name,
+        original_size: payload.metadata.original_size,
+        item_count: extracted_count,
+        source_kind: payload.header.source_kind,
+        duration_ms: payload.started.elapsed().as_millis() as u64,
     })
 }
 

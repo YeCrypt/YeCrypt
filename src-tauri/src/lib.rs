@@ -117,6 +117,7 @@ pub fn run() {
             commands::get_path_info,
             commands::encrypt_target,
             commands::decrypt_target,
+            commands::list_yec_archive,
             commands::inspect_target,
             commands::hash_file,
             commands::export_checksums,

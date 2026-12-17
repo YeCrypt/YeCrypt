@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddOtpRequest,
+  ArchiveListingResult,
   BackupExportResult,
   BackupImportResult,
   ChecksumVerifyReport,
@@ -55,6 +56,7 @@ export const api = {
   getPathInfo: (path: string) => invoke<PathInfo>("get_path_info", { path }),
   encryptTarget: (req: EncryptRequest) => invoke<EncryptResult>("encrypt_target", { req }),
   decryptTarget: (req: DecryptRequest) => invoke<DecryptResult>("decrypt_target", { req }),
+  listYecArchive: (req: DecryptRequest) => invoke<ArchiveListingResult>("list_yec_archive", { req }),
   inspectTarget: (filePath: string) => invoke<InspectReport>("inspect_target", { filePath }),
   hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>
