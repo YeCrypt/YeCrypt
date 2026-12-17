@@ -59,7 +59,7 @@ export function EncryptPage() {
   const [customSingleOutput, setCustomSingleOutput] = useState("");
   const extension = ".yec";
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
-  const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
+  const [keyMode, setKeyMode] = useState<KeyMode>("DualFactor");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
   const [compressionAlgo, setCompressionAlgo] = useState<CompressionAlgo>("Zstd");
   const [zstdLevel, setZstdLevel] = useState<ZstdLevel>("Balanced");

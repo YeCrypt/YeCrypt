@@ -33,7 +33,7 @@ export function TextCryptoPage() {
   // Encrypt state
   const [plaintext, setPlaintext] = useState("");
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
-  const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
+  const [keyMode, setKeyMode] = useState<KeyMode>("DualFactor");
   const [kdfPreset] = useState<KdfPreset>("Standard");
   const [selectedKeyIds, setSelectedKeyIds] = useState<string[]>([]);
   const [externalKeys, setExternalKeys] = useState<string[]>([]);
