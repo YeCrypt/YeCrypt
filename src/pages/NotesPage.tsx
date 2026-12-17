@@ -291,7 +291,7 @@ export function NotesPage() {
                 </div>
 
                 {dec && (
-                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-zinc-800/80 bg-black p-4 font-mono text-xs text-cyan-200">
+                  <pre className="whitespace-pre-wrap wrap-break-word rounded-xl border border-zinc-800/80 bg-black p-4 font-mono text-xs text-cyan-200">
                     {dec.content}
                   </pre>
                 )}

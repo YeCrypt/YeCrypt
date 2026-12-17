@@ -149,7 +149,7 @@ export function PasswordGeneratorModal({
 
         {/* Generated Output + Entropy Meter */}
         <div className="space-y-2.5 rounded-xl border border-zinc-800/80 bg-black p-4">
-          <p className="min-h-[44px] break-all font-mono text-sm leading-relaxed text-cyan-200">
+          <p className="min-h-11 break-all font-mono text-sm leading-relaxed text-cyan-200">
             {generated?.secret ?? "..."}
           </p>
           <div className="space-y-1.5 pt-1">
