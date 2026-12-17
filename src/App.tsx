@@ -11,6 +11,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
 import { HashesPage } from "./pages/HashesPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { InspectorPage } from "./pages/InspectorPage";
 import { KeyVaultPage } from "./pages/KeyVaultPage";
 import { MetadataPage } from "./pages/MetadataPage";
@@ -131,6 +132,7 @@ function AppShell() {
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="stego" element={<StegoPage />} />
           <Route path="metadata" element={<MetadataPage />} />
           <Route path="shredder" element={<ShredderPage />} />

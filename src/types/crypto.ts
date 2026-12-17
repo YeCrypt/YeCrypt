@@ -328,3 +328,25 @@ export interface MetadataStripResult {
   bytesRemoved: number;
   removedTags: string[];
 }
+
+export interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  operation: string;
+  targetName: string;
+  outputPath: string | null;
+  sha3256: string | null;
+  details: string;
+}
+
+export interface HistorySnapshot {
+  enabled: boolean;
+  entries: HistoryEntry[];
+}
+
+export interface HistoryVerifyResult {
+  exists: boolean;
+  matches: boolean;
+  currentSha3256: string | null;
+  currentSize: number | null;
+}

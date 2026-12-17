@@ -3,6 +3,7 @@ pub mod backup;
 pub mod commands;
 pub mod crypto;
 pub mod error;
+pub mod history;
 pub mod lock;
 pub mod notes;
 pub mod vault;
@@ -13,6 +14,7 @@ use std::sync::Mutex;
 use authenticator::AuthenticatorVault;
 use commands::{LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
+use history::OperationHistory;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
 use tauri::Manager;
@@ -76,6 +78,9 @@ pub fn run() {
             let auth_vault =
                 AuthenticatorVault::load_or_init(app_data_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let op_history =
+                OperationHistory::load_or_init(app_data_dir.join("operation_history.json"))
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
             app.manage(vault);
             app.manage(signing_vault);
@@ -83,6 +88,7 @@ pub fn run() {
             app.manage(attempt_tracker);
             app.manage(notes_vault);
             app.manage(auth_vault);
+            app.manage(op_history);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
@@ -136,6 +142,10 @@ pub fn run() {
             commands::stego_extract,
             commands::inspect_metadata,
             commands::strip_metadata,
+            commands::get_history_status,
+            commands::set_history_enabled,
+            commands::clear_history,
+            commands::verify_history_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

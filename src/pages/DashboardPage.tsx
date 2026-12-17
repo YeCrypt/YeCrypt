@@ -7,6 +7,7 @@ import {
   FileSignature,
   Flame,
   Hash,
+  History,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -132,6 +133,13 @@ const quickActionGroups = [
         desc: "YECR header & hex dump",
         icon: Binary,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/history",
+        title: "Audit History",
+        desc: "Local log & SHA3-256 verify",
+        icon: History,
+        accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/settings",

@@ -14,6 +14,8 @@ import type {
   FileHashesReport,
   GenerateSecretRequest,
   GeneratedSecret,
+  HistorySnapshot,
+  HistoryVerifyResult,
   InspectReport,
   KeyPairSummary,
   LaunchAction,
@@ -183,6 +185,15 @@ export const api = {
     invoke<MetadataReport>("inspect_metadata", { path }),
   stripMetadata: (srcPath: string, destPath: string) =>
     invoke<MetadataStripResult>("strip_metadata", { srcPath, destPath }),
+  getHistoryStatus: () => invoke<HistorySnapshot>("get_history_status"),
+  setHistoryEnabled: (enabled: boolean) =>
+    invoke<HistorySnapshot>("set_history_enabled", { enabled }),
+  clearHistory: () => invoke<HistorySnapshot>("clear_history"),
+  verifyHistoryItem: (outputPath: string, expectedSha3256: string) =>
+    invoke<HistoryVerifyResult>("verify_history_item", {
+      outputPath,
+      expectedSha3256,
+    }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

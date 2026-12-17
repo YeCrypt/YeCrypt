@@ -8,6 +8,7 @@ import {
   FileSignature,
   Flame,
   Hash,
+  History,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -68,6 +69,7 @@ const navSections: NavSection[] = [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "Binary Inspector", icon: Binary },
+      { to: "/history", label: "Audit History", icon: History },
     ],
   },
 ];

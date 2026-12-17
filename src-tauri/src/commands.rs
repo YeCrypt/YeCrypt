@@ -38,6 +38,9 @@ use crate::crypto::types::{
     DecryptRequest, DecryptResult, EncryptRequest, EncryptResult, InspectReport, KeyPairSummary,
 };
 use crate::error::{Result, YeCryptError};
+use crate::history::{
+    verify_history_output, HistorySnapshot, HistoryVerifyResult, OperationHistory,
+};
 use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
 use crate::vault::KeyVault;
@@ -117,14 +120,30 @@ pub async fn get_path_info(path: String) -> Result<PathInfo> {
 }
 
 #[tauri::command]
-pub async fn encrypt_target(app: AppHandle, req: EncryptRequest) -> Result<EncryptResult> {
-    tokio::task::spawn_blocking(move || {
+pub async fn encrypt_target(
+    app: AppHandle,
+    history: State<'_, OperationHistory>,
+    req: EncryptRequest,
+) -> Result<EncryptResult> {
+    let target_name = Path::new(&req.input_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| req.input_path.clone());
+    let cipher_label = format!("{:?}", req.cipher);
+    let res = tokio::task::spawn_blocking(move || {
         encrypt_to_binary(&req, |progress| {
             let _ = app.emit("crypto://progress", progress);
         })
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    history.record(
+        "Encrypt",
+        &target_name,
+        Some(&res.output_path),
+        &format!("{cipher_label} · {} bytes", res.output_size),
+    );
+    Ok(res)
 }
 
 #[tauri::command]
@@ -132,6 +151,7 @@ pub async fn decrypt_target(
     app: AppHandle,
     vault: State<'_, KeyVault>,
     tracker: State<'_, BinaryAttemptTracker>,
+    history: State<'_, OperationHistory>,
     req: DecryptRequest,
 ) -> Result<DecryptResult> {
     let key_record = match &req.key_id {
@@ -179,6 +199,27 @@ pub async fn decrypt_target(
                 }
             }
         }
+    }
+
+    if let Ok(ref ok_res) = res {
+        let target_name = Path::new(&input_path_clone)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| input_path_clone.clone());
+        let out_opt = if Path::new(&ok_res.restored_path).is_file() {
+            Some(ok_res.restored_path.as_str())
+        } else {
+            None
+        };
+        history.record(
+            "Decrypt",
+            &target_name,
+            out_opt,
+            &format!(
+                "{:?} · {} bytes ({} ms)",
+                ok_res.source_kind, ok_res.original_size, ok_res.duration_ms
+            ),
+        );
     }
 
     res
@@ -594,10 +635,25 @@ pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus>
 }
 
 #[tauri::command]
-pub async fn shred_target(path: String, passes: u8) -> Result<u64> {
-    tokio::task::spawn_blocking(move || shred_path(Path::new(&path), passes))
+pub async fn shred_target(
+    history: State<'_, OperationHistory>,
+    path: String,
+    passes: u8,
+) -> Result<u64> {
+    let target_name = Path::new(&path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.clone());
+    let wiped = tokio::task::spawn_blocking(move || shred_path(Path::new(&path), passes))
         .await
-        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    history.record(
+        "Shredder",
+        &target_name,
+        None,
+        &format!("{passes}-pass wipe · {wiped} file(s)"),
+    );
+    Ok(wiped)
 }
 
 #[tauri::command]
@@ -689,11 +745,16 @@ pub async fn stego_capacity(carrier_path: String) -> Result<StegoCapacityReport>
 
 #[tauri::command]
 pub async fn stego_embed(
+    history: State<'_, OperationHistory>,
     carrier_path: String,
     payload_path: String,
     output_path: String,
 ) -> Result<StegoEmbedResult> {
-    tokio::task::spawn_blocking(move || {
+    let target_name = Path::new(&payload_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| payload_path.clone());
+    let res = tokio::task::spawn_blocking(move || {
         embed_in_carrier(
             Path::new(&carrier_path),
             Path::new(&payload_path),
@@ -701,19 +762,38 @@ pub async fn stego_embed(
         )
     })
     .await
-    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    history.record(
+        "Stego Embed",
+        &target_name,
+        Some(&res.output_path),
+        &format!("{} · {} bytes hidden", res.carrier_kind, res.payload_size),
+    );
+    Ok(res)
 }
 
 #[tauri::command]
 pub async fn stego_extract(
+    history: State<'_, OperationHistory>,
     carrier_path: String,
     output_path: String,
 ) -> Result<StegoExtractResult> {
-    tokio::task::spawn_blocking(move || {
+    let target_name = Path::new(&carrier_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| carrier_path.clone());
+    let res = tokio::task::spawn_blocking(move || {
         extract_from_carrier(Path::new(&carrier_path), Path::new(&output_path))
     })
     .await
-    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    history.record(
+        "Stego Extract",
+        &target_name,
+        Some(&res.output_path),
+        &format!("{} · {} bytes recovered", res.carrier_kind, res.payload_size),
+    );
+    Ok(res)
 }
 
 #[tauri::command]
@@ -724,9 +804,54 @@ pub async fn inspect_metadata(path: String) -> Result<MetadataReport> {
 }
 
 #[tauri::command]
-pub async fn strip_metadata(src_path: String, dest_path: String) -> Result<MetadataStripResult> {
-    tokio::task::spawn_blocking(move || {
+pub async fn strip_metadata(
+    history: State<'_, OperationHistory>,
+    src_path: String,
+    dest_path: String,
+) -> Result<MetadataStripResult> {
+    let target_name = Path::new(&src_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| src_path.clone());
+    let res = tokio::task::spawn_blocking(move || {
         strip_file_metadata(Path::new(&src_path), Path::new(&dest_path))
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    history.record(
+        "Strip Metadata",
+        &target_name,
+        Some(&res.output_path),
+        &format!("{} · {} bytes removed", res.format, res.bytes_removed),
+    );
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn get_history_status(history: State<'_, OperationHistory>) -> Result<HistorySnapshot> {
+    history.snapshot()
+}
+
+#[tauri::command]
+pub fn set_history_enabled(
+    history: State<'_, OperationHistory>,
+    enabled: bool,
+) -> Result<HistorySnapshot> {
+    history.set_enabled(enabled)
+}
+
+#[tauri::command]
+pub fn clear_history(history: State<'_, OperationHistory>) -> Result<HistorySnapshot> {
+    history.clear()
+}
+
+#[tauri::command]
+pub async fn verify_history_item(
+    output_path: String,
+    expected_sha3_256: String,
+) -> Result<HistoryVerifyResult> {
+    tokio::task::spawn_blocking(move || {
+        verify_history_output(Path::new(&output_path), &expected_sha3_256)
     })
     .await
     .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
