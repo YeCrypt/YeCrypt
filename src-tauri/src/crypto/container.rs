@@ -343,10 +343,62 @@ fn decrypt_chunk(
     }
 }
 
+fn generate_blind_id() -> String {
+    let mut rng = UnwrapErr(SysRng);
+    let mut bytes = [0u8; 3];
+    rng.fill_bytes(&mut bytes);
+    format!("vault_{:02x}{:02x}{:02x}", bytes[0], bytes[1], bytes[2])
+}
+
+fn append_dir_all_anonymized<W: Write>(
+    builder: &mut tar::Builder<W>,
+    root_name: &str,
+    src_dir: &Path,
+) -> Result<()> {
+    let mut root_hdr = tar::Header::new_gnu();
+    root_hdr.set_entry_type(tar::EntryType::Directory);
+    root_hdr.set_mode(0o755);
+    root_hdr.set_size(0);
+    root_hdr.set_mtime(0);
+    root_hdr.set_uid(0);
+    root_hdr.set_gid(0);
+    root_hdr.set_cksum();
+    builder.append_data(&mut root_hdr, root_name, std::io::empty())?;
+
+    for entry in WalkDir::new(src_dir).min_depth(1).into_iter().filter_map(|e| e.ok()) {
+        let rel = entry
+            .path()
+            .strip_prefix(src_dir)
+            .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+        let archive_path = Path::new(root_name).join(rel);
+        let mut hdr = tar::Header::new_gnu();
+        hdr.set_mtime(0);
+        hdr.set_uid(0);
+        hdr.set_gid(0);
+        if entry.file_type().is_dir() {
+            hdr.set_entry_type(tar::EntryType::Directory);
+            hdr.set_mode(0o755);
+            hdr.set_size(0);
+            hdr.set_cksum();
+            builder.append_data(&mut hdr, &archive_path, std::io::empty())?;
+        } else if entry.file_type().is_file() {
+            let meta = fs::metadata(entry.path())?;
+            hdr.set_entry_type(tar::EntryType::Regular);
+            hdr.set_mode(0o644);
+            hdr.set_size(meta.len());
+            hdr.set_cksum();
+            let mut f = File::open(entry.path())?;
+            builder.append_data(&mut hdr, &archive_path, &mut f)?;
+        }
+    }
+    Ok(())
+}
+
 fn prepare_payload_stream<F>(
     input_path: &Path,
     compression_algo: CompressionAlgo,
     zstd_level: ZstdLevel,
+    anonymize_metadata: bool,
     progress_cb: &mut F,
 ) -> Result<(PathBuf, Option<TempFileGuard>, SourceKind, EncryptedMetadata)>
 where
@@ -356,19 +408,37 @@ where
         return Err(YeCryptError::InvalidPath(input_path.display().to_string()));
     }
 
-    let original_name = input_path
+    let raw_name = input_path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| YeCryptError::InvalidPath("Invalid file or folder name".into()))?;
 
+    let created_at = if anonymize_metadata {
+        "1970-01-01T00:00:00Z".to_string()
+    } else {
+        chrono::Utc::now().to_rfc3339()
+    };
+
     if input_path.is_file() {
         let meta = fs::metadata(input_path)?;
         let original_size = meta.len();
+        let original_name = if anonymize_metadata {
+            let ext = input_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .filter(|e| !e.is_empty());
+            match ext {
+                Some(e) => format!("{}.{}", generate_blind_id(), e),
+                None => generate_blind_id(),
+            }
+        } else {
+            raw_name
+        };
         let metadata = EncryptedMetadata {
             original_name,
             original_size,
             item_count: 1,
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at,
         };
 
         if compression_algo == CompressionAlgo::None {
@@ -427,34 +497,52 @@ where
         let guard = TempFileGuard(temp_path.clone());
         let dst = BufWriter::new(File::create(&temp_path)?);
 
+        let folder_name = if anonymize_metadata {
+            generate_blind_id()
+        } else {
+            raw_name
+        };
+
         match compression_algo {
             CompressionAlgo::Zstd => {
                 let encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
                 let mut builder = tar::Builder::new(encoder);
-                builder.append_dir_all(&original_name, input_path)?;
+                if anonymize_metadata {
+                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
+                } else {
+                    builder.append_dir_all(&folder_name, input_path)?;
+                }
                 let encoder = builder.into_inner()?;
                 encoder.finish()?.flush()?;
             }
             CompressionAlgo::Deflate => {
                 let encoder = DeflateEncoder::new(dst, Compression::fast());
                 let mut builder = tar::Builder::new(encoder);
-                builder.append_dir_all(&original_name, input_path)?;
+                if anonymize_metadata {
+                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
+                } else {
+                    builder.append_dir_all(&folder_name, input_path)?;
+                }
                 let encoder = builder.into_inner()?;
                 encoder.finish()?.flush()?;
             }
             CompressionAlgo::None => {
                 let mut builder = tar::Builder::new(dst);
-                builder.append_dir_all(&original_name, input_path)?;
+                if anonymize_metadata {
+                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
+                } else {
+                    builder.append_dir_all(&folder_name, input_path)?;
+                }
                 let mut w = builder.into_inner()?;
                 w.flush()?;
             }
         }
 
         let metadata = EncryptedMetadata {
-            original_name,
+            original_name: folder_name,
             original_size: total_bytes,
             item_count,
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at,
         };
 
         Ok((temp_path, Some(guard), SourceKind::FolderArchive, metadata))
@@ -480,8 +568,13 @@ where
     });
     let zstd_level = req.zstd_level.unwrap_or(ZstdLevel::Balanced);
 
-    let (payload_path, _guard, source_kind, metadata) =
-        prepare_payload_stream(input_path, compression_algo, zstd_level, &mut progress_cb)?;
+    let (payload_path, _guard, source_kind, metadata) = prepare_payload_stream(
+        input_path,
+        compression_algo,
+        zstd_level,
+        req.anonymize_metadata,
+        &mut progress_cb,
+    )?;
 
     progress_cb(CryptoProgress {
         stage: "Deriving post-quantum keys".into(),
@@ -1183,7 +1276,15 @@ where
     }
 
     let payload = decrypt_to_authenticated_temp(req, key_record, &mut progress_cb)?;
-    let output_dir = Path::new(&req.output_dir);
+    let normalized_out_dir = if req.output_dir.len() == 2
+        && req.output_dir.as_bytes()[0].is_ascii_alphabetic()
+        && req.output_dir.as_bytes()[1] == b':'
+    {
+        format!("{}\\", req.output_dir)
+    } else {
+        req.output_dir.clone()
+    };
+    let output_dir = Path::new(&normalized_out_dir);
 
     progress_cb(CryptoProgress {
         stage: "Restoring files".into(),

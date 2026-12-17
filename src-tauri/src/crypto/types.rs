@@ -196,6 +196,8 @@ pub struct EncryptRequest {
     pub expires_at_unix: u64,
     #[serde(default)]
     pub shred_on_expiry: bool,
+    #[serde(default)]
+    pub anonymize_metadata: bool,
 }
 
 fn default_shred_passes() -> u8 {

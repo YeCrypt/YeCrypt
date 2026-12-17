@@ -122,8 +122,13 @@ export function DecryptPage() {
     setOutcomes({});
 
     if (!outputDir) {
-      const parent = loaded[0].path.replace(/[\\/][^\\/]+$/, "");
-      if (parent) setOutputDir(parent);
+      const rawParent = loaded[0].path.replace(/[\\/][^\\/]+$/, "");
+      if (rawParent) {
+        const normalizedParent = /^[A-Za-z]:$/.test(rawParent)
+          ? `${rawParent}\\`
+          : rawParent;
+        setOutputDir(normalizedParent);
+      }
     }
 
     if (!selectedKeyId && keys.length > 0) {

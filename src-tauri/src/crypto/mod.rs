@@ -157,6 +157,7 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            anonymize_metadata: false,
             compression_algo: None,
             zstd_level: None,
         };
@@ -216,6 +217,7 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            anonymize_metadata: false,
             compression_algo: None,
             zstd_level: None,
         };
@@ -276,6 +278,7 @@ mod tests {
             max_failed_attempts: 0,
             expires_at_unix: 0,
             shred_on_expiry: false,
+            anonymize_metadata: false,
             compression_algo: None,
             zstd_level: None,
         };
@@ -444,6 +447,7 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: 0,
                 shred_on_expiry: false,
+            anonymize_metadata: false,
                 compression_algo: None,
                 zstd_level: None,
             },
@@ -609,6 +613,7 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: past_ts,
                 shred_on_expiry: false,
+            anonymize_metadata: false,
                 compression_algo: None,
                 zstd_level: None,
             },
@@ -652,6 +657,7 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: past_ts,
                 shred_on_expiry: true,
+                anonymize_metadata: false,
                 compression_algo: None,
                 zstd_level: None,
             },
@@ -791,6 +797,7 @@ mod tests {
                     max_failed_attempts: 0,
                     expires_at_unix: 0,
                     shred_on_expiry: false,
+            anonymize_metadata: false,
                 },
                 |_| {},
             )
@@ -851,6 +858,7 @@ mod tests {
                 max_failed_attempts: 0,
                 expires_at_unix: 0,
                 shred_on_expiry: false,
+            anonymize_metadata: false,
             },
             |_| {},
         )
@@ -891,6 +899,79 @@ mod tests {
         assert!(out_dir.join("vault_docs/finance/ledger.csv").is_file());
         assert!(!out_dir.join("vault_docs/personal/notes.txt").exists());
         assert!(!out_dir.join("vault_docs/readme.txt").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn blind_container_anonymizes_names_and_timestamps() {
+        let dir = temp_dir("blind_container");
+        let folder = dir.join("SecretTaxReturns2026");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("w2.pdf"), b"tax-data").unwrap();
+
+        let bin = dir.join("vault_blind.yec");
+        let out_dir = dir.join("blind_out");
+
+        encrypt_to_binary(
+            &EncryptRequest {
+                input_path: folder.display().to_string(),
+                output_path: bin.display().to_string(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode: KeyMode::Passphrase,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                compression_algo: Some(CompressionAlgo::Zstd),
+                zstd_level: Some(ZstdLevel::Fast),
+                passphrase: Some("blind-pass".into()),
+                recipient_public_keys_b64: vec![],
+                keyfile_path: None,
+                shred_original: false,
+                shred_passes: 1,
+                max_failed_attempts: 0,
+                expires_at_unix: 0,
+                shred_on_expiry: false,
+                anonymize_metadata: true,
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let listing = list_archive_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: String::new(),
+                passphrase: Some("blind-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: None,
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+
+        assert!(listing.original_name.starts_with("vault_"));
+        assert!(!listing.original_name.contains("SecretTaxReturns2026"));
+        assert!(listing.entries.iter().all(|e| e.modified_unix == 0));
+
+        let dec = decrypt_from_binary(
+            &DecryptRequest {
+                input_path: bin.display().to_string(),
+                output_dir: out_dir.display().to_string(),
+                passphrase: Some("blind-pass".into()),
+                key_id: None,
+                key_passphrase: None,
+                keyfile_path: None,
+                selected_paths: None,
+            },
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert!(dec.original_name.starts_with("vault_"));
+        assert!(PathBuf::from(&dec.restored_path).join("w2.pdf").is_file());
 
         let _ = fs::remove_dir_all(&dir);
     }

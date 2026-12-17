@@ -72,6 +72,7 @@ export function EncryptPage() {
   >("none");
   const [customExpiry, setCustomExpiry] = useState("");
   const [shredOnExpiry, setShredOnExpiry] = useState(false);
+  const [anonymizeMetadata, setAnonymizeMetadata] = useState(false);
   const [presets, setPresets] = useState<EncryptionPreset[]>(() =>
     loadEncryptionPresets()
   );
@@ -180,7 +181,11 @@ export function EncryptPage() {
         }
       }
       if (next.length === 1) {
-        setCustomSingleOutput(`${next[0].path}${extension}`);
+        setCustomSingleOutput(
+          anonymizeMetadata
+            ? generateBlindOutputPath(next[0].path, extension)
+            : `${next[0].path}${extension}`
+        );
       } else {
         setCustomSingleOutput("");
       }
@@ -199,7 +204,11 @@ export function EncryptPage() {
     setTargets((prev) => {
       const next = prev.filter((t) => t.path !== pathToRemove);
       if (next.length === 1) {
-        setCustomSingleOutput(`${next[0].path}${extension}`);
+        setCustomSingleOutput(
+          anonymizeMetadata
+            ? generateBlindOutputPath(next[0].path, extension)
+            : `${next[0].path}${extension}`
+        );
       } else {
         setCustomSingleOutput("");
       }
@@ -279,6 +288,7 @@ export function EncryptPage() {
     setShredPasses(p.shredPasses);
     setSelfDestroy(p.selfDestroy);
     setMaxFailedAttempts(p.maxFailedAttempts);
+    handleToggleAnonymize(Boolean(p.anonymizeMetadata));
     setActivePresetId(p.id);
   };
 
@@ -302,6 +312,7 @@ export function EncryptPage() {
       shredPasses,
       selfDestroy,
       maxFailedAttempts,
+      anonymizeMetadata,
     };
     const next = [...presets, newPreset];
     setPresets(next);
@@ -316,6 +327,26 @@ export function EncryptPage() {
     setPresets(next);
     saveEncryptionPresets(next);
     if (activePresetId === id) setActivePresetId(null);
+  };
+
+  const generateBlindOutputPath = (sourcePath: string, ext: string) => {
+    const bytes = new Uint8Array(3);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const sepIdx = Math.max(sourcePath.lastIndexOf("\\"), sourcePath.lastIndexOf("/"));
+    const dir = sepIdx >= 0 ? sourcePath.slice(0, sepIdx + 1) : "";
+    return `${dir}vault_${hex}${ext}`;
+  };
+
+  const handleToggleAnonymize = (checked: boolean) => {
+    setAnonymizeMetadata(checked);
+    if (targets.length === 1) {
+      setCustomSingleOutput(
+        checked
+          ? generateBlindOutputPath(targets[0].path, extension)
+          : `${targets[0].path}${extension}`
+      );
+    }
   };
 
   const resolvedPublicKeys = (): string[] => {
@@ -376,6 +407,8 @@ export function EncryptPage() {
       const outPath =
         targets.length === 1 && customSingleOutput.trim()
           ? customSingleOutput.trim()
+          : anonymizeMetadata
+          ? generateBlindOutputPath(item.path, extension)
           : `${item.path}${extension}`;
 
       setBatchLabel(`[${i + 1}/${targets.length}] ${item.name}`);
@@ -405,6 +438,7 @@ export function EncryptPage() {
           maxFailedAttempts: selfDestroy ? maxFailedAttempts : 0,
           expiresAtUnix,
           shredOnExpiry: expiresAtUnix > 0 ? shredOnExpiry : false,
+          anonymizeMetadata,
         });
         setOutcomes((prev) => ({
           ...prev,
@@ -1037,6 +1071,32 @@ export function EncryptPage() {
             )}
           </div>
         </div>
+        {/* Blind Container (Anonymize Names & Timestamps) */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            anonymizeMetadata
+              ? "border-cyan-500/50 bg-cyan-500/5"
+              : "border-zinc-800/80 bg-black/60"
+          }`}
+        >
+          <label className="flex cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={anonymizeMetadata}
+              onChange={(e) => handleToggleAnonymize(e.target.checked)}
+              className="h-4 w-4 accent-cyan-400"
+            />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Blind .yec Container (Anonymize Names &amp; Timestamps)
+              </p>
+              <p className="text-xs text-zinc-400">
+                Replaces the output and internal name with a random identifier (e.g. vault_9f4a2c.yec) and zeroes modification timestamps inside the container.
+              </p>
+            </div>
+          </label>
+        </div>
+
         {/* Embedded Self-Destroy Policy */}
         <div
           className={`rounded-xl border p-4 transition ${

@@ -31,6 +31,7 @@ export interface EncryptRequest {
   maxFailedAttempts: number;
   expiresAtUnix?: number;
   shredOnExpiry?: boolean;
+  anonymizeMetadata?: boolean;
 }
 
 export interface DecryptRequest {
@@ -402,6 +403,7 @@ export interface StartWatchRequest {
   maxFailedAttempts: number;
   expiresAtUnix?: number;
   shredOnExpiry?: boolean;
+  anonymizeMetadata?: boolean;
 }
 
 export interface WatchEvent {

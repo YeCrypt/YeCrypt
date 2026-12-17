@@ -265,6 +265,7 @@ fn process_watch_cycle(
             shred_on_expiry: false,
             compression_algo: None,
             zstd_level: None,
+            anonymize_metadata: false,
         };
 
         match encrypt_to_binary(&enc_req, |_| {}) {

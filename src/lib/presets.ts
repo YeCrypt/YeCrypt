@@ -23,6 +23,7 @@ export interface EncryptionPreset {
   shredPasses: number;
   selfDestroy: boolean;
   maxFailedAttempts: number;
+  anonymizeMetadata?: boolean;
 }
 
 const STORAGE_KEY = "yecrypt.encryptionPresets.v1";
