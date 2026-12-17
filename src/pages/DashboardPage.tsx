@@ -46,7 +46,7 @@ const quickActionGroups = [
       {
         to: "/decrypt",
         title: "Decrypt Binaries",
-        desc: "Batch .yec / .bin & merge",
+        desc: "Batch .yec & merge",
         icon: Unlock,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
