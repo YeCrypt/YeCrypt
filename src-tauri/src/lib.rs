@@ -174,6 +174,8 @@ pub fn run() {
             commands::start_watch_folder,
             commands::stop_watch_folder,
             commands::get_security_audit,
+            commands::create_folder_manifest_cmd,
+            commands::verify_folder_manifest_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

@@ -20,6 +20,8 @@ import type {
   KeyPairSummary,
   LaunchAction,
   LockConfigPublic,
+  ManifestCreateResult,
+  ManifestVerifyReport,
   MergeResult,
   MetadataReport,
   MetadataStripResult,
@@ -210,6 +212,23 @@ export const api = {
     invoke<WatchStatus>("start_watch_folder", { req }),
   stopWatchFolder: () => invoke<WatchStatus>("stop_watch_folder"),
   getSecurityAudit: () => invoke<SecurityAuditReport>("get_security_audit"),
+  createFolderManifest: (
+    folderPath: string,
+    manifestPath: string,
+    keyId: string,
+    keyPassphrase: string | null
+  ) =>
+    invoke<ManifestCreateResult>("create_folder_manifest_cmd", {
+      folderPath,
+      manifestPath,
+      keyId,
+      keyPassphrase,
+    }),
+  verifyFolderManifest: (folderPath: string, manifestPath: string) =>
+    invoke<ManifestVerifyReport>("verify_folder_manifest_cmd", {
+      folderPath,
+      manifestPath,
+    }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

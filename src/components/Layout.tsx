@@ -8,6 +8,7 @@ import {
   EyeOff,
   FileSignature,
   Flame,
+  FolderCheck,
   FolderCog,
   Hash,
   History,
@@ -47,6 +48,7 @@ const navSections: NavSection[] = [
       { to: "/decrypt", label: "Decrypt", icon: Unlock },
       { to: "/watch", label: "Watch Folder", icon: FolderCog },
       { to: "/signatures", label: "Signatures", icon: FileSignature },
+      { to: "/manifest", label: "Folder Snapshots", icon: FolderCheck },
     ],
   },
   {

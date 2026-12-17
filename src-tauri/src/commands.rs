@@ -18,6 +18,9 @@ use crate::crypto::generator::{generate_secret_impl, GenerateSecretRequest, Gene
 use crate::crypto::hasher::{
     compute_file_hashes, verify_checksum_manifest, ChecksumVerifyReport, FileHashesReport,
 };
+use crate::crypto::manifest::{
+    create_folder_manifest, verify_folder_manifest, ManifestCreateResult, ManifestVerifyReport,
+};
 use crate::crypto::metadata::{
     inspect_file_metadata, strip_file_metadata, MetadataReport, MetadataStripResult,
 };
@@ -915,4 +918,47 @@ pub fn get_security_audit(
     lock: State<'_, MasterLockState>,
 ) -> Result<SecurityAuditReport> {
     run_security_audit(&paths.active_dir, &vault, &signing, &auth, &lock)
+}
+
+#[tauri::command]
+pub async fn create_folder_manifest_cmd(
+    signing: State<'_, SigningVault>,
+    history: State<'_, OperationHistory>,
+    folder_path: String,
+    manifest_path: String,
+    key_id: String,
+    key_passphrase: Option<String>,
+) -> Result<ManifestCreateResult> {
+    let rec = signing.get(&key_id)?;
+    let folder_name = Path::new(&folder_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| folder_path.clone());
+    let res = tokio::task::spawn_blocking(move || {
+        create_folder_manifest(
+            &folder_path,
+            &manifest_path,
+            &rec,
+            key_passphrase.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    history.record(
+        "Folder Snapshot",
+        &folder_name,
+        Some(&res.manifest_path),
+        &format!("{} files · signed by {}", res.file_count, res.signer_label),
+    );
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn verify_folder_manifest_cmd(
+    folder_path: String,
+    manifest_path: String,
+) -> Result<ManifestVerifyReport> {
+    tokio::task::spawn_blocking(move || verify_folder_manifest(&folder_path, &manifest_path))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }

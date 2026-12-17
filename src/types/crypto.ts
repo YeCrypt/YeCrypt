@@ -424,3 +424,33 @@ export interface SecurityAuditReport {
   daysSinceBackup: number | null;
   checks: AuditCheck[];
 }
+
+export interface ManifestCreateResult {
+  manifestPath: string;
+  fileCount: number;
+  totalSize: number;
+  signerLabel: string;
+}
+
+export interface ManifestModifiedEntry {
+  relativePath: string;
+  expectedSize: number;
+  actualSize: number;
+  expectedSha3: string;
+  actualSha3: string;
+}
+
+export interface ManifestVerifyReport {
+  signatureValid: boolean;
+  mlDsaValid: boolean;
+  ed25519Valid: boolean;
+  isClean: boolean;
+  signerLabel: string;
+  signerFingerprintHex: string;
+  createdAt: string;
+  totalExpected: number;
+  matchedCount: number;
+  modified: ManifestModifiedEntry[];
+  added: string[];
+  removed: string[];
+}

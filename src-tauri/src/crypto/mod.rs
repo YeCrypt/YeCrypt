@@ -2,6 +2,7 @@ pub mod container;
 pub mod generator;
 pub mod hasher;
 pub mod kdf;
+pub mod manifest;
 pub mod metadata;
 pub mod pqc;
 pub mod shamir;
@@ -648,6 +649,56 @@ mod tests {
         );
         assert!(dec_shred.is_err());
         assert!(!bin_shred.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn folder_manifest_sign_and_detect_diff() {
+        let dir = temp_dir("manifest");
+        let target_dir = dir.join("project");
+        fs::create_dir_all(target_dir.join("sub")).unwrap();
+        fs::write(target_dir.join("a.txt"), b"alpha").unwrap();
+        fs::write(target_dir.join("sub/b.bin"), b"beta").unwrap();
+
+        let kp = super::signatures::generate_signing_keypair("Manifest Key", None).unwrap();
+        let manifest_path = dir.join("snapshot.yec-manifest");
+
+        let created = super::manifest::create_folder_manifest(
+            &target_dir.display().to_string(),
+            &manifest_path.display().to_string(),
+            &kp,
+            None,
+        )
+        .unwrap();
+        assert_eq!(created.file_count, 2);
+
+        // Clean verification
+        let clean = super::manifest::verify_folder_manifest(
+            &target_dir.display().to_string(),
+            &manifest_path.display().to_string(),
+        )
+        .unwrap();
+        assert!(clean.signature_valid);
+        assert!(clean.is_clean);
+        assert_eq!(clean.matched_count, 2);
+
+        // Modify a.txt, remove sub/b.bin, add c.txt
+        fs::write(target_dir.join("a.txt"), b"alpha-modified").unwrap();
+        fs::remove_file(target_dir.join("sub/b.bin")).unwrap();
+        fs::write(target_dir.join("c.txt"), b"gamma").unwrap();
+
+        let diff = super::manifest::verify_folder_manifest(
+            &target_dir.display().to_string(),
+            &manifest_path.display().to_string(),
+        )
+        .unwrap();
+        assert!(diff.signature_valid);
+        assert!(!diff.is_clean);
+        assert_eq!(diff.modified.len(), 1);
+        assert_eq!(diff.modified[0].relative_path, "a.txt");
+        assert_eq!(diff.removed, vec!["sub/b.bin"]);
+        assert_eq!(diff.added, vec!["c.txt"]);
 
         let _ = fs::remove_dir_all(&dir);
     }

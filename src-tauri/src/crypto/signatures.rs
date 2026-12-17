@@ -453,3 +453,99 @@ pub fn verify_file_hybrid(
         algorithm: sig_doc.algorithm,
     })
 }
+
+pub fn sign_raw_message_hybrid(
+    record: &StoredSigningKeyRecord,
+    key_passphrase: Option<&str>,
+    msg: &[u8],
+) -> Result<(String, String)> {
+    let raw_priv_or_ct = B64
+        .decode(&record.encrypted_private_b64)
+        .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+
+    let priv_blob = if record.has_passphrase {
+        let pw = key_passphrase.ok_or_else(|| {
+            YeCryptError::InvalidKey("This signing key requires an unlock passphrase".into())
+        })?;
+        let salt_vec = B64
+            .decode(&record.salt_b64)
+            .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        let nonce_vec = B64
+            .decode(&record.nonce_b64)
+            .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        let mut salt = [0u8; 32];
+        salt.copy_from_slice(&salt_vec);
+
+        let wrap_key = derive_argon2id(pw, &salt, 65_536, 3, 4)?;
+        let cipher = XChaCha20Poly1305::new((&*wrap_key).into());
+        let nonce = XNonce::try_from(nonce_vec.as_slice())
+            .map_err(|_| YeCryptError::InvalidKey("Invalid nonce".into()))?;
+        let plain = cipher
+            .decrypt(&nonce, raw_priv_or_ct.as_slice())
+            .map_err(|_| YeCryptError::AuthenticationFailed)?;
+        Zeroizing::new(plain)
+    } else {
+        Zeroizing::new(raw_priv_or_ct)
+    };
+
+    if priv_blob.len() != 64 {
+        return Err(YeCryptError::InvalidKey("Corrupted signing key".into()));
+    }
+
+    let ml_seed = B32::try_from(&priv_blob[..32])
+        .map_err(|_| YeCryptError::InvalidKey("Invalid ML-DSA-87 seed".into()))?;
+    let ml_sk = MlSigningKey::<MlDsa87>::from_seed(&ml_seed);
+
+    let mut ed_seed = Zeroizing::new([0u8; 32]);
+    ed_seed.copy_from_slice(&priv_blob[32..64]);
+    let ed_sk = EdSigningKey::from_bytes(&ed_seed);
+
+    let ml_sig = ml_sk.sign(msg);
+    let ed_sig = ed_sk.sign(msg);
+    Ok((
+        B64.encode(ml_sig.encode().as_slice()),
+        B64.encode(ed_sig.to_bytes()),
+    ))
+}
+
+pub fn verify_raw_message_hybrid(
+    public_key_b64: &str,
+    ml_dsa_sig_b64: &str,
+    ed25519_sig_b64: &str,
+    msg: &[u8],
+) -> Result<(bool, bool)> {
+    let raw_pk = B64
+        .decode(public_key_b64.trim())
+        .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+    if raw_pk.len() != 4 + ML_DSA_VK_LEN + ED25519_VK_LEN || &raw_pk[..4] != SIGNING_PK_MAGIC {
+        return Err(YeCryptError::InvalidKey("Invalid hybrid signing public key".into()));
+    }
+
+    let enc_ml_vk = EncodedVerifyingKey::<MlDsa87>::try_from(&raw_pk[4..4 + ML_DSA_VK_LEN])
+        .map_err(|_| YeCryptError::InvalidKey("Invalid ML-DSA-87 public key".into()))?;
+    let ml_vk = MlVerifyingKey::<MlDsa87>::decode(&enc_ml_vk);
+
+    let mut ed_vk_bytes = [0u8; 32];
+    ed_vk_bytes.copy_from_slice(&raw_pk[4 + ML_DSA_VK_LEN..]);
+    let ed_vk = EdVerifyingKey::from_bytes(&ed_vk_bytes)
+        .map_err(|_| YeCryptError::InvalidKey("Invalid Ed25519 public key".into()))?;
+
+    let ml_sig_raw = B64
+        .decode(ml_dsa_sig_b64.trim())
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+    let enc_ml_sig = EncodedSignature::<MlDsa87>::try_from(ml_sig_raw.as_slice())
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid ML-DSA-87 signature length".into()))?;
+    let ml_sig = MlSignature::<MlDsa87>::decode(&enc_ml_sig)
+        .ok_or_else(|| YeCryptError::InvalidFormat("Malformed ML-DSA-87 signature".into()))?;
+
+    let ed_sig_raw = B64
+        .decode(ed25519_sig_b64.trim())
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+    let ed_sig = EdSignature::from_slice(&ed_sig_raw)
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid Ed25519 signature".into()))?;
+
+    Ok((
+        ml_vk.verify(msg, &ml_sig).is_ok(),
+        ed_vk.verify_strict(msg, &ed_sig).is_ok(),
+    ))
+}
