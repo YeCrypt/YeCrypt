@@ -281,6 +281,35 @@ export interface PasswordCsvImportResult {
   detectedFormat: string;
 }
 
+export interface EnvEntryMetadata {
+  id: string;
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedEnvEntry {
+  id: string;
+  keyId: string;
+  projectName: string;
+  environment: string;
+  sourcePath: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EnvScanItem {
+  path: string;
+  projectName: string;
+  environment: string;
+  fileName: string;
+  fileSize: number;
+  varCount: number;
+  sensitiveKeys: string[];
+  isTemplate: boolean;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];
@@ -302,6 +331,7 @@ export interface BackupExportResult {
   noteCount: number;
   otpCount: number;
   passwordCount: number;
+  envCount: number;
   fileSize: number;
 }
 
@@ -311,6 +341,7 @@ export interface BackupImportResult {
   noteCount: number;
   otpCount: number;
   passwordCount: number;
+  envCount: number;
 }
 
 export type OtpType = "totp" | "hotp";

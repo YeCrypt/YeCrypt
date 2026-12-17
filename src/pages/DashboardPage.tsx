@@ -6,6 +6,7 @@ import {
   BrushCleaning,
   Eraser,
   EyeOff,
+  FileCode2,
   FileSignature,
   Flame,
   FolderCheck,
@@ -108,6 +109,13 @@ const quickActionGroups = [
         desc: "Encrypted seeds & secrets",
         icon: StickyNote,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/env",
+        title: "Env Variables",
+        desc: ".env scanner & PQC vault",
+        icon: FileCode2,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/shamir",

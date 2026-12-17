@@ -11,6 +11,7 @@ import { AuthenticatorPage } from "./pages/AuthenticatorPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
+import { EnvVaultPage } from "./pages/EnvVaultPage";
 import { FolderManifestPage } from "./pages/FolderManifestPage";
 import { HashesPage } from "./pages/HashesPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -138,6 +139,7 @@ function AppShell() {
           <Route path="passwords" element={<PasswordVaultPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
+          <Route path="env" element={<EnvVaultPage />} />
           <Route path="shamir" element={<ShamirPage />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="signatures" element={<SignaturesPage />} />

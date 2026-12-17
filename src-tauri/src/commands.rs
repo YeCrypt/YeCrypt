@@ -53,6 +53,9 @@ use crate::crypto::types::{
     ArchiveListingResult, DecryptRequest, DecryptResult, EncryptRequest, EncryptResult,
     InspectReport, KeyPairSummary,
 };
+use crate::env_vault::{
+    scan_env_files, DecryptedEnvEntry, EnvEntryMetadata, EnvScanItem, EnvVault,
+};
 use crate::error::{Result, YeCryptError};
 use crate::history::{
     verify_history_output, HistorySnapshot, HistoryVerifyResult, OperationHistory,
@@ -850,6 +853,7 @@ pub fn export_vault_backup(
     notes: State<'_, NotesVault>,
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
+    envs: State<'_, EnvVault>,
     dest_path: String,
     passphrase: String,
 ) -> Result<BackupExportResult> {
@@ -859,6 +863,7 @@ pub fn export_vault_backup(
         &notes,
         &auth,
         &passwords,
+        &envs,
         &dest_path,
         &passphrase,
     )?;
@@ -873,6 +878,7 @@ pub fn import_vault_backup(
     notes: State<'_, NotesVault>,
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
+    envs: State<'_, EnvVault>,
     src_path: String,
     passphrase: String,
     merge: bool,
@@ -883,6 +889,7 @@ pub fn import_vault_backup(
         &notes,
         &auth,
         &passwords,
+        &envs,
         &src_path,
         &passphrase,
         merge,
@@ -1409,4 +1416,114 @@ pub async fn clean_os_traces_cmd(
         ),
     );
     Ok(res)
+}
+
+#[tauri::command]
+pub async fn scan_env_files_cmd(root_dir: String) -> Result<Vec<EnvScanItem>> {
+    tokio::task::spawn_blocking(move || scan_env_files(&root_dir))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_env_metadata(envs: State<'_, EnvVault>) -> Result<Vec<EnvEntryMetadata>> {
+    envs.list_metadata()
+}
+
+#[tauri::command]
+pub async fn save_env_entry(
+    vault: State<'_, KeyVault>,
+    envs: State<'_, EnvVault>,
+    key_id: String,
+    entry_passphrase: String,
+    entry_id: Option<String>,
+    project_name: String,
+    environment: String,
+    source_path: String,
+    content: String,
+) -> Result<EnvEntryMetadata> {
+    let key_record = vault.get(&key_id)?;
+    let env_vault = (*envs).clone();
+    tokio::task::spawn_blocking(move || {
+        env_vault.save_entry(
+            &key_record,
+            &entry_passphrase,
+            entry_id,
+            &project_name,
+            &environment,
+            &source_path,
+            &content,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn import_env_file_cmd(
+    vault: State<'_, KeyVault>,
+    envs: State<'_, EnvVault>,
+    history: State<'_, OperationHistory>,
+    key_id: String,
+    entry_passphrase: String,
+    file_path: String,
+    project_name: String,
+    environment: String,
+    shred_source: bool,
+) -> Result<EnvEntryMetadata> {
+    let key_record = vault.get(&key_id)?;
+    let env_vault = (*envs).clone();
+    let proj_clone = project_name.clone();
+    let env_clone = environment.clone();
+    let (meta, shredded) = tokio::task::spawn_blocking(move || {
+        env_vault.import_file(
+            &key_record,
+            &entry_passphrase,
+            &file_path,
+            &project_name,
+            &environment,
+            shred_source,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    history.record(
+        "Import .env",
+        &format!("{proj_clone} ({env_clone})"),
+        None,
+        if shredded {
+            "Imported to Env Vault · original .env shredded"
+        } else {
+            "Imported to Env Vault"
+        },
+    );
+    Ok(meta)
+}
+
+#[tauri::command]
+pub async fn decrypt_env_entry(
+    vault: State<'_, KeyVault>,
+    envs: State<'_, EnvVault>,
+    entry_id: String,
+    key_id: String,
+    key_passphrase: Option<String>,
+    entry_passphrase: String,
+) -> Result<DecryptedEnvEntry> {
+    let key_record = vault.get(&key_id)?;
+    let env_vault = (*envs).clone();
+    tokio::task::spawn_blocking(move || {
+        env_vault.decrypt_entry(
+            &entry_id,
+            &key_record,
+            key_passphrase.as_deref(),
+            &entry_passphrase,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn delete_env_entry(envs: State<'_, EnvVault>, entry_id: String) -> Result<()> {
+    envs.delete_entry(&entry_id)
 }

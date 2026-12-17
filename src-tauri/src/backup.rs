@@ -16,6 +16,7 @@ use crate::authenticator::{AuthenticatorVault, OtpEntry};
 use crate::crypto::kdf::derive_argon2id;
 use crate::crypto::pqc::StoredKeyRecord;
 use crate::crypto::signatures::{SigningVault, StoredSigningKeyRecord};
+use crate::env_vault::{EncryptedEnvRecord, EnvVault};
 use crate::error::{Result, YeCryptError};
 use crate::notes::{EncryptedNoteRecord, NotesVault};
 use crate::passwords::{EncryptedPasswordRecord, PasswordVault};
@@ -35,6 +36,8 @@ struct VaultBackupPayload {
     otp_entries: Vec<OtpEntry>,
     #[serde(default)]
     password_entries: Vec<EncryptedPasswordRecord>,
+    #[serde(default)]
+    env_entries: Vec<EncryptedEnvRecord>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +49,7 @@ pub struct BackupExportResult {
     pub note_count: usize,
     pub otp_count: usize,
     pub password_count: usize,
+    pub env_count: usize,
     pub file_size: u64,
 }
 
@@ -57,6 +61,7 @@ pub struct BackupImportResult {
     pub note_count: usize,
     pub otp_count: usize,
     pub password_count: usize,
+    pub env_count: usize,
 }
 
 fn derive_backup_key(passphrase: &str, salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>> {
@@ -75,6 +80,7 @@ pub fn export_full_backup(
     notes: &NotesVault,
     auth: &AuthenticatorVault,
     passwords: &PasswordVault,
+    envs: &EnvVault,
     dest_path: &str,
     passphrase: &str,
 ) -> Result<BackupExportResult> {
@@ -89,12 +95,14 @@ pub fn export_full_backup(
     let secure_notes = notes.snapshot()?;
     let otp_entries = auth.snapshot()?;
     let password_entries = passwords.snapshot()?;
+    let env_entries = envs.snapshot()?;
 
     let pqc_key_count = pqc_keys.len();
     let signing_key_count = signing_keys.len();
     let note_count = secure_notes.len();
     let otp_count = otp_entries.len();
     let password_count = password_entries.len();
+    let env_count = env_entries.len();
 
     let payload = VaultBackupPayload {
         version: BACKUP_VERSION,
@@ -104,6 +112,7 @@ pub fn export_full_backup(
         secure_notes,
         otp_entries,
         password_entries,
+        env_entries,
     };
     let plain = Zeroizing::new(
         serde_json::to_vec(&payload).map_err(|e| YeCryptError::Serialization(e.to_string()))?,
@@ -148,6 +157,7 @@ pub fn export_full_backup(
         note_count,
         otp_count,
         password_count,
+        env_count,
         file_size: out.len() as u64,
     })
 }
@@ -158,6 +168,7 @@ pub fn import_full_backup(
     notes: &NotesVault,
     auth: &AuthenticatorVault,
     passwords: &PasswordVault,
+    envs: &EnvVault,
     src_path: &str,
     passphrase: &str,
     merge: bool,
@@ -202,12 +213,14 @@ pub fn import_full_backup(
     let note_count = payload.secure_notes.len();
     let otp_count = payload.otp_entries.len();
     let password_count = payload.password_entries.len();
+    let env_count = payload.env_entries.len();
 
     vault.restore(payload.pqc_keys, merge)?;
     signing.restore(payload.signing_keys, merge)?;
     notes.restore(payload.secure_notes, merge)?;
     auth.restore(payload.otp_entries, merge)?;
     passwords.restore(payload.password_entries, merge)?;
+    envs.restore(payload.env_entries, merge)?;
 
     Ok(BackupImportResult {
         pqc_key_count,
@@ -215,6 +228,7 @@ pub fn import_full_backup(
         note_count,
         otp_count,
         password_count,
+        env_count,
     })
 }
 
@@ -236,6 +250,7 @@ mod tests {
         let n1 = NotesVault::load(dir1.clone()).unwrap();
         let a1 = AuthenticatorVault::load_or_init(dir1.join("authenticator_vault.json")).unwrap();
         let p1 = PasswordVault::load(dir1.clone()).unwrap();
+        let e1 = EnvVault::load(dir1.clone()).unwrap();
 
         let kp = generate_hybrid_keypair("Backup PQC", None).unwrap();
         v1.add(kp.clone()).unwrap();
@@ -250,6 +265,8 @@ mod tests {
         .unwrap();
         p1.save_entry(&kp, "", None, "GitHub", "user@example.com", "pw123!", "https://github.com", "Dev", "")
             .unwrap();
+        e1.save_entry(&kp, "", None, "API", "Production", "", "API_KEY=123")
+            .unwrap();
 
         let bk_path = dir1.join("full.yec-backup");
         let exp = export_full_backup(
@@ -258,6 +275,7 @@ mod tests {
             &n1,
             &a1,
             &p1,
+            &e1,
             &bk_path.display().to_string(),
             "SuperSecretBackup99",
         )
@@ -267,12 +285,14 @@ mod tests {
         assert_eq!(exp.note_count, 1);
         assert_eq!(exp.otp_count, 1);
         assert_eq!(exp.password_count, 1);
+        assert_eq!(exp.env_count, 1);
 
         let v2 = KeyVault::load(dir2.clone()).unwrap();
         let s2 = SigningVault::load(dir2.clone()).unwrap();
         let n2 = NotesVault::load(dir2.clone()).unwrap();
         let a2 = AuthenticatorVault::load_or_init(dir2.join("authenticator_vault.json")).unwrap();
         let p2 = PasswordVault::load(dir2.clone()).unwrap();
+        let e2 = EnvVault::load(dir2.clone()).unwrap();
 
         // Wrong password fails
         assert!(import_full_backup(
@@ -281,6 +301,7 @@ mod tests {
             &n2,
             &a2,
             &p2,
+            &e2,
             &bk_path.display().to_string(),
             "WrongPass123",
             true
@@ -293,6 +314,7 @@ mod tests {
             &n2,
             &a2,
             &p2,
+            &e2,
             &bk_path.display().to_string(),
             "SuperSecretBackup99",
             true,
@@ -303,11 +325,13 @@ mod tests {
         assert_eq!(imp.note_count, 1);
         assert_eq!(imp.otp_count, 1);
         assert_eq!(imp.password_count, 1);
+        assert_eq!(imp.env_count, 1);
         assert_eq!(v2.list().unwrap().len(), 1);
         assert_eq!(s2.list().unwrap().len(), 1);
         assert_eq!(n2.list_metadata().unwrap().len(), 1);
         assert_eq!(a2.list_codes(None).unwrap().len(), 1);
         assert_eq!(p2.list_metadata().unwrap().len(), 1);
+        assert_eq!(e2.list_metadata().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&dir1);
         let _ = fs::remove_dir_all(&dir2);

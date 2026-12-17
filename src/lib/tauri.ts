@@ -8,12 +8,15 @@ import type {
   BackupImportResult,
   ChecksumVerifyReport,
   CryptoProgress,
+  DecryptedEnvEntry,
   DecryptedNote,
   DecryptedPasswordEntry,
   DecryptRequest,
   DecryptResult,
   EncryptRequest,
   EncryptResult,
+  EnvEntryMetadata,
+  EnvScanItem,
   EphemeralOpenResult,
   FileHashesReport,
   GenerateSecretRequest,
@@ -320,6 +323,40 @@ export const api = {
   scanOsTraces: () => invoke<TraceScanReport>("scan_os_traces_cmd"),
   cleanOsTraces: (req: TraceCleanRequest) =>
     invoke<TraceCleanResult>("clean_os_traces_cmd", { req }),
+  scanEnvFiles: (rootDir: string) =>
+    invoke<EnvScanItem[]>("scan_env_files_cmd", { rootDir }),
+  listEnvMetadata: () => invoke<EnvEntryMetadata[]>("list_env_metadata"),
+  saveEnvEntry: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    entryId: string | null;
+    projectName: string;
+    environment: string;
+    sourcePath: string;
+    content: string;
+  }) => invoke<EnvEntryMetadata>("save_env_entry", params),
+  importEnvFile: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    filePath: string;
+    projectName: string;
+    environment: string;
+    shredSource: boolean;
+  }) => invoke<EnvEntryMetadata>("import_env_file_cmd", params),
+  decryptEnvEntry: (
+    entryId: string,
+    keyId: string,
+    keyPassphrase: string | null,
+    entryPassphrase: string
+  ) =>
+    invoke<DecryptedEnvEntry>("decrypt_env_entry", {
+      entryId,
+      keyId,
+      keyPassphrase,
+      entryPassphrase,
+    }),
+  deleteEnvEntry: (entryId: string) =>
+    invoke<void>("delete_env_entry", { entryId }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };
