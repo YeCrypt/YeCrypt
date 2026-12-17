@@ -20,6 +20,10 @@ const cryptoStack = [
     value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512 · Offline Check",
   },
   {
+    label: "Container & Compression",
+    value: ".yec v4 · Zstandard (Fast / Balanced / Max) & Deflate · Selective TAR Browser",
+  },
+  {
     label: "Text Armor & Time-Lock",
     value: "PGP-Style Armored Messages · Expiry Deadline & Self-Destroy",
   },
@@ -33,7 +37,7 @@ const cryptoStack = [
   },
   {
     label: "Privacy & Stealth",
-    value: "Lossless EXIF/XMP/ID3 Stripper · 1/3/7-Pass Shredder · Ephemeral Sandbox",
+    value: "Blind .yec Container · Privacy Screen Blur · Metadata Stripper · 1/3/7-Pass Shredder",
   },
   {
     label: "Vaults, Portable & Automation",
@@ -41,7 +45,7 @@ const cryptoStack = [
   },
   {
     label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Checksum Verify · Security Score · Audit History",
+    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig)",
   },
 ];
 
@@ -49,12 +53,12 @@ const guarantees = [
   {
     icon: ShieldCheck,
     title: "100% Offline & Zero Telemetry",
-    desc: "All encryption, password checks, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
+    desc: "All encryption, Zstd compression, password checks, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
   },
   {
     icon: Lock,
-    title: "Memory Scrubbing, Decoy & Ephemeral Wipe",
-    desc: "Key material uses Zeroizing buffers, clipboard clears in 30s, Decoy Lock opens a clean vault, and Ctrl+Shift+L shreds ephemeral temp files.",
+    title: "Memory Scrubbing, Privacy Blur & Ephemeral",
+    desc: "Key material uses Zeroizing buffers, Privacy Screen Blur hides sensitive fields on focus loss, Decoy Lock opens a clean vault, and Ctrl+Shift+L wipes temp files.",
   },
   {
     icon: KeyRound,
