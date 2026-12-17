@@ -28,6 +28,7 @@ import {
   Unlock,
 } from "lucide-react";
 import yecryptIcon from "../assets/yecrypt-icon.png";
+import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
 
 interface NavSection {
@@ -180,6 +181,13 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
       <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
+        <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
+          <img
+            src={yecryptLogo}
+            alt="YeCrypt"
+            className="h-auto w-32 select-none object-contain"
+          />
+        </div>
 
         <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
           {navSections.map((section, idx) => {
