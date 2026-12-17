@@ -9,6 +9,7 @@ pub mod lock;
 pub mod notes;
 pub mod passwords;
 pub mod portable;
+pub mod trace_cleaner;
 pub mod vault;
 pub mod watcher;
 
@@ -199,6 +200,8 @@ pub fn run() {
             commands::shred_ephemeral_sessions,
             commands::list_ephemeral_sessions,
             commands::save_base64_png,
+            commands::scan_os_traces_cmd,
+            commands::clean_os_traces_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   Binary,
+  BrushCleaning,
   ChevronDown,
   ChevronRight,
   Eraser,
@@ -75,6 +76,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/stego", label: "Steganography", icon: EyeOff },
       { to: "/metadata", label: "Metadata Stripper", icon: Eraser },
+      { to: "/traces", label: "OS Trace Cleaner", icon: BrushCleaning },
       { to: "/shredder", label: "Shredder", icon: Flame },
     ],
   },

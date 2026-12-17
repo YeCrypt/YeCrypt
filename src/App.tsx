@@ -26,6 +26,7 @@ import { SignaturesPage } from "./pages/SignaturesPage";
 import { SplitPage } from "./pages/SplitPage";
 import { StegoPage } from "./pages/StegoPage";
 import { TextCryptoPage } from "./pages/TextCryptoPage";
+import { TraceCleanerPage } from "./pages/TraceCleanerPage";
 import { WatchFolderPage } from "./pages/WatchFolderPage";
 import type { LockConfigPublic } from "./types/crypto";
 
@@ -147,6 +148,7 @@ function AppShell() {
           <Route path="history" element={<HistoryPage />} />
           <Route path="stego" element={<StegoPage />} />
           <Route path="metadata" element={<MetadataPage />} />
+          <Route path="traces" element={<TraceCleanerPage />} />
           <Route path="shredder" element={<ShredderPage />} />
           <Route
             path="settings"

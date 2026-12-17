@@ -48,6 +48,9 @@ import type {
   TextDecryptResult,
   TextEncryptRequest,
   TextInspectReport,
+  TraceCleanRequest,
+  TraceCleanResult,
+  TraceScanReport,
   VaultProfileInfo,
   VerifyLockResult,
   VerifySignatureReport,
@@ -301,6 +304,9 @@ export const api = {
       signingKeyId,
       keyPassphrase,
     }),
+  scanOsTraces: () => invoke<TraceScanReport>("scan_os_traces_cmd"),
+  cleanOsTraces: (req: TraceCleanRequest) =>
+    invoke<TraceCleanResult>("clean_os_traces_cmd", { req }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

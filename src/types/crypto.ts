@@ -564,3 +564,34 @@ export interface AuditExportResult {
   entryCount: number;
   score: number;
 }
+
+export interface TraceCategoryStats {
+  id: string;
+  label: string;
+  description: string;
+  fileCount: number;
+  totalBytes: number;
+  paths: string[];
+}
+
+export interface TraceScanReport {
+  categories: TraceCategoryStats[];
+  totalFiles: number;
+  totalBytes: number;
+}
+
+export interface TraceCleanRequest {
+  recentFiles: boolean;
+  thumbnailCache: boolean;
+  tempFiles: boolean;
+  clipboard: boolean;
+  shredPasses?: number;
+}
+
+export interface TraceCleanResult {
+  filesRemoved: number;
+  bytesFreed: number;
+  skippedLocked: number;
+  clipboardCleared: boolean;
+  durationMs: number;
+}

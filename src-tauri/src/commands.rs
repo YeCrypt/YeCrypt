@@ -64,6 +64,9 @@ use crate::portable::{
     create_or_switch_profile_impl, get_portable_status_impl, list_vault_profiles_impl,
     set_custom_vault_dir_impl, PortableStatus, VaultProfileInfo,
 };
+use crate::trace_cleaner::{
+    clean_os_traces, scan_os_traces, TraceCleanRequest, TraceCleanResult, TraceScanReport,
+};
 use crate::vault::KeyVault;
 use crate::watcher::{StartWatchRequest, WatchFolderState, WatchStatus};
 use crate::ActiveVaultPaths;
@@ -1340,4 +1343,31 @@ pub fn save_base64_png(dest_path: String, data_url: String) -> Result<()> {
         .map_err(|e| YeCryptError::InvalidFormat(format!("Invalid PNG data: {e}")))?;
     fs::write(dest_path, bytes)?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn scan_os_traces_cmd() -> Result<TraceScanReport> {
+    tokio::task::spawn_blocking(scan_os_traces)
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn clean_os_traces_cmd(
+    history: State<'_, OperationHistory>,
+    req: TraceCleanRequest,
+) -> Result<TraceCleanResult> {
+    let res = tokio::task::spawn_blocking(move || clean_os_traces(&req))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    history.record(
+        "OS Trace Clean",
+        "Windows Traces",
+        None,
+        &format!(
+            "{} files wiped · {} bytes freed ({} ms)",
+            res.files_removed, res.bytes_freed, res.duration_ms
+        ),
+    );
+    Ok(res)
 }

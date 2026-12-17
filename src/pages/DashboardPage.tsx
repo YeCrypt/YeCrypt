@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import {
   Activity,
   Binary,
+  BrushCleaning,
   Eraser,
   EyeOff,
   FileSignature,
@@ -137,9 +138,16 @@ const quickActionGroups = [
       {
         to: "/metadata",
         title: "Metadata Stripper",
-        desc: "Lossless EXIF & tag wipe",
+        desc: "PDF, Office & EXIF wipe",
         icon: Eraser,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/traces",
+        title: "OS Trace Cleaner",
+        desc: "Wipe Recent, thumbs & clip",
+        icon: BrushCleaning,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/shredder",
