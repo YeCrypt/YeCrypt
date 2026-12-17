@@ -8,6 +8,14 @@ edition = "2021"
 name = "yecrypt_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "yecrypt"
+path = "src/main.rs"
+
+[[bin]]
+name = "yec"
+path = "src/bin/yec.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
