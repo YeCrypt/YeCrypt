@@ -55,7 +55,7 @@ export function EncryptPage() {
   const [targets, setTargets] = useState<PathInfo[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, ItemOutcome>>({});
   const [customSingleOutput, setCustomSingleOutput] = useState("");
-  const [extension, setExtension] = useState<".yec" | ".bin">(".yec");
+  const extension = ".yec";
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
   const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
@@ -227,20 +227,12 @@ export function EncryptPage() {
     if (paths.length > 0) await addTargetPaths(paths);
   };
 
-  const handleExtensionChange = (ext: ".yec" | ".bin") => {
-    setExtension(ext);
-    if (targets.length === 1 && customSingleOutput) {
-      const stripped = customSingleOutput.replace(/\.(yec|bin)$/i, "");
-      setCustomSingleOutput(`${stripped}${ext}`);
-    }
-  };
-
   const handlePickOutput = async () => {
     if (targets.length !== 1) return;
     const chosen = await save({
       title: "Save encrypted binary",
       defaultPath: customSingleOutput || `${targets[0].path}${extension}`,
-      filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin"] }],
+      filters: [{ name: "YeCrypt Binary", extensions: ["yec"] }],
     });
     if (chosen) setCustomSingleOutput(chosen);
   };
@@ -270,11 +262,6 @@ export function EncryptPage() {
   };
 
   const applyPreset = (p: EncryptionPreset) => {
-    setExtension(p.extension);
-    if (targets.length === 1 && customSingleOutput) {
-      const stripped = customSingleOutput.replace(/\.(yec|bin)$/i, "");
-      setCustomSingleOutput(`${stripped}${p.extension}`);
-    }
     setCipher(p.cipher);
     setKeyMode(p.keyMode);
     setKdfPreset(p.kdfPreset);
@@ -546,57 +533,42 @@ export function EncryptPage() {
 
         {/* Output Format / Path */}
         {targets.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="mt-4 pt-1">
             {targets.length === 1 ? (
-              <div className="flex-1">
-                <label className="mb-1 block text-xs font-medium text-zinc-400">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                   Output Binary
                 </label>
-                <input
-                  type="text"
-                  value={customSingleOutput}
-                  onChange={(e) => setCustomSingleOutput(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customSingleOutput}
+                    onChange={(e) => setCustomSingleOutput(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+                  />
+                  <span className="rounded-xl border border-zinc-800/80 bg-black px-3 py-2 font-mono text-xs text-cyan-300">
+                    .yec
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePickOutput}
+                    className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                  >
+                    Browse...
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className="text-xs text-zinc-400">
-                Output binaries will be saved next to each source item with the{" "}
-                <span className="font-mono text-cyan-300">{extension}</span> extension.
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs text-zinc-400">
+                  Output binaries will be saved next to each source item with the{" "}
+                  <span className="font-mono text-cyan-300">{extension}</span> extension.
+                </div>
+                <span className="rounded-xl border border-zinc-800/80 bg-black px-3 py-1.5 font-mono text-xs text-cyan-300">
+                  .yec
+                </span>
               </div>
             )}
-
-            <div className="flex items-center gap-2">
-              <div className="flex rounded-xl border border-zinc-800/80 bg-black p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => handleExtensionChange(".yec")}
-                  className={`rounded-lg px-2.5 py-1.5 font-mono transition ${
-                    extension === ".yec" ? "bg-cyan-500/20 text-cyan-300" : "text-zinc-400"
-                  }`}
-                >
-                  .yec
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleExtensionChange(".bin")}
-                  className={`rounded-lg px-2.5 py-1.5 font-mono transition ${
-                    extension === ".bin" ? "bg-cyan-500/20 text-cyan-300" : "text-zinc-400"
-                  }`}
-                >
-                  .bin
-                </button>
-              </div>
-              {targets.length === 1 && (
-                <button
-                  type="button"
-                  onClick={handlePickOutput}
-                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-                >
-                  Browse...
-                </button>
-              )}
-            </div>
           </div>
         )}
 

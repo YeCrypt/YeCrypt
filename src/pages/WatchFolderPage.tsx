@@ -39,7 +39,7 @@ export function WatchFolderPage() {
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
   const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
-  const [extension, setExtension] = useState<".yec" | ".bin">(".yec");
+  const extension = ".yec" as const;
   const [compress, setCompress] = useState(true);
   const [shredOriginal, setShredOriginal] = useState(true);
   const [shredPasses, setShredPasses] = useState(3);
@@ -84,7 +84,6 @@ export function WatchFolderPage() {
     setSelectedPresetId(presetId);
     const p = presets.find((x) => x.id === presetId);
     if (!p) return;
-    setExtension(p.extension);
     setCipher(p.cipher);
     setKeyMode(p.keyMode);
     setKdfPreset(p.kdfPreset);
