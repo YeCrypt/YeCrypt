@@ -7,6 +7,7 @@ import {
   EyeOff,
   FileSignature,
   Flame,
+  FolderCog,
   Hash,
   History,
   Info,
@@ -20,7 +21,6 @@ import {
   StickyNote,
   Unlock,
 } from "lucide-react";
-import yecryptLogo from "../assets/yecrypt-logo.png";
 
 interface NavSection {
   title: string | null;
@@ -43,6 +43,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/encrypt", label: "Encrypt", icon: Lock },
       { to: "/decrypt", label: "Decrypt", icon: Unlock },
+      { to: "/watch", label: "Watch Folder", icon: FolderCog },
       { to: "/signatures", label: "Signatures", icon: FileSignature },
     ],
   },
@@ -108,13 +109,6 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {/* Sidebar */}
       <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
-        <div className="flex items-center justify-center border-b border-zinc-800/70 px-4 py-3.5">
-          <img
-            src={yecryptLogo}
-            alt="YeCrypt — Post-Quantum Vault"
-            className="h-auto w-full max-w-32 select-none object-contain"
-          />
-        </div>
 
         <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
           {navSections.map((section, idx) => (

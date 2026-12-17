@@ -31,11 +31,13 @@ import type {
   SignResult,
   SigningKeySummary,
   SplitResult,
+  StartWatchRequest,
   StegoCapacityReport,
   StegoEmbedResult,
   StegoExtractResult,
   VerifyLockResult,
   VerifySignatureReport,
+  WatchStatus,
   WindowsIntegrationStatus,
 } from "../types/crypto";
 
@@ -202,6 +204,10 @@ export const api = {
       migrateExisting,
     }),
   relaunchApp: () => invoke<void>("relaunch_app"),
+  getWatchStatus: () => invoke<WatchStatus>("get_watch_status"),
+  startWatchFolder: (req: StartWatchRequest) =>
+    invoke<WatchStatus>("start_watch_folder", { req }),
+  stopWatchFolder: () => invoke<WatchStatus>("stop_watch_folder"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

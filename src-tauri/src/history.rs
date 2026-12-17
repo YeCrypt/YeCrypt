@@ -1,7 +1,7 @@
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rand::rngs::SysRng;
 use rand_core::{Rng as _, UnwrapErr};
@@ -56,9 +56,10 @@ pub struct HistoryVerifyResult {
     pub current_size: Option<u64>,
 }
 
+#[derive(Clone)]
 pub struct OperationHistory {
     path: PathBuf,
-    state: Mutex<HistoryDiskState>,
+    state: Arc<Mutex<HistoryDiskState>>,
 }
 
 impl OperationHistory {
@@ -74,7 +75,7 @@ impl OperationHistory {
         };
         Ok(Self {
             path,
-            state: Mutex::new(state),
+            state: Arc::new(Mutex::new(state)),
         })
     }
 

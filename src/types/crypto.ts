@@ -358,3 +358,35 @@ export interface PortableStatus {
   customDir: string | null;
   restartRequired: boolean;
 }
+
+export interface StartWatchRequest {
+  watchDir: string;
+  outputDir: string | null;
+  extension: ".yec" | ".bin";
+  cipher: CipherSuite;
+  keyMode: KeyMode;
+  kdfPreset: KdfPreset;
+  passphrase: string | null;
+  recipientPublicKeys: string[];
+  compress: boolean;
+  shredOriginal: boolean;
+  shredPasses: number;
+  maxFailedAttempts: number;
+}
+
+export interface WatchEvent {
+  timestamp: string;
+  sourceName: string;
+  outputPath: string;
+  encryptedSize: number;
+  shredded: boolean;
+}
+
+export interface WatchStatus {
+  active: boolean;
+  watchDir: string | null;
+  outputDir: string | null;
+  processedCount: number;
+  lastError: string | null;
+  recentEvents: WatchEvent[];
+}

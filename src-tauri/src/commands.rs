@@ -45,6 +45,7 @@ use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, Verif
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
 use crate::portable::{get_portable_status_impl, set_custom_vault_dir_impl, PortableStatus};
 use crate::vault::KeyVault;
+use crate::watcher::{StartWatchRequest, WatchFolderState, WatchStatus};
 use crate::ActiveVaultPaths;
 
 #[derive(Debug, Clone, Serialize)]
@@ -881,4 +882,22 @@ pub fn set_portable_vault_dir(
 #[tauri::command]
 pub fn relaunch_app(app: AppHandle) {
     app.restart();
+}
+
+#[tauri::command]
+pub fn get_watch_status(watcher: State<'_, WatchFolderState>) -> WatchStatus {
+    watcher.status()
+}
+
+#[tauri::command]
+pub fn start_watch_folder(
+    watcher: State<'_, WatchFolderState>,
+    req: StartWatchRequest,
+) -> Result<WatchStatus> {
+    watcher.start(req)
+}
+
+#[tauri::command]
+pub fn stop_watch_folder(watcher: State<'_, WatchFolderState>) -> WatchStatus {
+    watcher.stop()
 }

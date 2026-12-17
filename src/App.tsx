@@ -22,6 +22,7 @@ import { ShredderPage } from "./pages/ShredderPage";
 import { SignaturesPage } from "./pages/SignaturesPage";
 import { SplitPage } from "./pages/SplitPage";
 import { StegoPage } from "./pages/StegoPage";
+import { WatchFolderPage } from "./pages/WatchFolderPage";
 import type { LockConfigPublic } from "./types/crypto";
 
 function AppShell() {
@@ -124,6 +125,7 @@ function AppShell() {
           <Route index element={<DashboardPage />} />
           <Route path="encrypt" element={<EncryptPage />} />
           <Route path="decrypt" element={<DecryptPage />} />
+          <Route path="watch" element={<WatchFolderPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />

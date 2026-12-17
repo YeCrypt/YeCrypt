@@ -8,6 +8,7 @@ pub mod lock;
 pub mod notes;
 pub mod portable;
 pub mod vault;
+pub mod watcher;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -22,6 +23,7 @@ use portable::resolve_active_vault_dir;
 use std::path::PathBuf;
 use tauri::Manager;
 use vault::KeyVault;
+use watcher::WatchFolderState;
 
 pub struct ActiveVaultPaths {
     pub app_data_dir: PathBuf,
@@ -92,6 +94,7 @@ pub fn run() {
             let op_history =
                 OperationHistory::load_or_init(active_dir.join("operation_history.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let watch_state = WatchFolderState::new_and_spawn(op_history.clone());
 
             app.manage(ActiveVaultPaths {
                 app_data_dir,
@@ -105,6 +108,7 @@ pub fn run() {
             app.manage(notes_vault);
             app.manage(auth_vault);
             app.manage(op_history);
+            app.manage(watch_state);
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
@@ -165,6 +169,9 @@ pub fn run() {
             commands::get_portable_status,
             commands::set_portable_vault_dir,
             commands::relaunch_app,
+            commands::get_watch_status,
+            commands::start_watch_folder,
+            commands::stop_watch_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

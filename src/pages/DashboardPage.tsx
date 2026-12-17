@@ -6,6 +6,7 @@ import {
   EyeOff,
   FileSignature,
   Flame,
+  FolderCog,
   Hash,
   History,
   Info,
@@ -41,6 +42,13 @@ const quickActionGroups = [
         desc: "Batch .yec / .bin & merge",
         icon: Unlock,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/watch",
+        title: "Watch Folder",
+        desc: "Auto-encrypt dropped files",
+        icon: FolderCog,
+        accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
         to: "/signatures",
