@@ -246,7 +246,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
 
       {/* Main Column: Top Header + Content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="relative z-40 flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/70 bg-[#070709]/90 px-6 backdrop-blur-xl">
+        <header className="relative z-40 flex h-14 shrink-0 items-center justify-between bg-[#070709]/90 px-6 backdrop-blur-xl">
           <div className="flex items-center gap-2 text-xs">
             <ActiveIcon className="h-4 w-4 text-cyan-400" />
             {activeSection && (
