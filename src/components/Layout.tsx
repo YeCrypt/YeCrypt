@@ -21,6 +21,7 @@ import {
   StickyNote,
   Unlock,
 } from "lucide-react";
+import yecryptIcon from "../assets/yecrypt-icon.png";
 
 interface NavSection {
   title: string | null;
@@ -196,6 +197,17 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
               className="rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-white"
             >
               <Info className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/"
+              title="YeCrypt Dashboard"
+              className="ml-1 flex items-center justify-center rounded-xl p-0.5 transition hover:brightness-110"
+            >
+              <img
+                src={yecryptIcon}
+                alt="YeCrypt"
+                className="h-7 w-7 select-none object-contain"
+              />
             </Link>
           </div>
         </header>
