@@ -52,6 +52,7 @@ struct MountedEntry {
     port: u16,
     explorer_mounted: bool,
     mount_note: Option<String>,
+    share_name: String,
     auto_dismount_minutes: Option<u64>,
     last_activity_unix: Arc<AtomicU64>,
     volume: Arc<Mutex<UnlockedDiskVolume>>,
@@ -130,11 +131,13 @@ impl MountedDiskManager {
             port
         );
 
+        let share_name = sanitize_share_name(label.as_deref(), kind);
         let srv_vol = Arc::clone(&volume);
         let srv_stop = Arc::clone(&stop_flag);
         let srv_act = Arc::clone(&last_activity_unix);
+        let srv_share = share_name.clone();
         thread::spawn(move || {
-            run_webdav_loop(listener, srv_vol, srv_stop, srv_act);
+            run_webdav_loop(listener, srv_vol, srv_stop, srv_act, srv_share);
         });
 
         let normalized_drive = drive_letter
@@ -142,9 +145,15 @@ impl MountedDiskManager {
             .filter(|d| !d.is_empty())
             .map(|d| if d.ends_with(':') { d } else { format!("{d}:") });
 
-        let webdav_url = format!("http://127.0.0.1:{port}/");
+        let display_label = label
+            .clone()
+            .unwrap_or_else(|| match kind {
+                DiskVolumeKind::Outer => "YeCrypt Vault".to_string(),
+                DiskVolumeKind::Hidden => "YeCrypt Hidden".to_string(),
+            });
+        let webdav_url = format!("http://127.0.0.1:{port}/{share_name}/");
         let (explorer_mounted, mount_note) = match &normalized_drive {
-            Some(drv) => try_map_windows_drive(drv, &webdav_url),
+            Some(drv) => try_map_windows_drive(drv, &webdav_url, port, &share_name, &display_label),
             None => (false, None),
         };
 
@@ -161,6 +170,7 @@ impl MountedDiskManager {
             port,
             explorer_mounted,
             mount_note,
+            share_name,
             auto_dismount_minutes: auto_mins,
             last_activity_unix,
             volume,
@@ -329,7 +339,7 @@ fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
         label: entry.label.clone(),
         protect_hidden: entry.protect_hidden,
         drive_letter: entry.drive_letter.clone(),
-        webdav_url: format!("http://127.0.0.1:{}/", entry.port),
+        webdav_url: format!("http://127.0.0.1:{}/{}/", entry.port, entry.share_name),
         explorer_mounted: entry.explorer_mounted,
         mount_note: entry.mount_note.clone(),
         used_bytes: guard.used_bytes(),
@@ -349,6 +359,13 @@ fn teardown_entry(entry: MountedEntry) {
                 let _ = std::process::Command::new("net")
                     .args(["use", drv, "/delete", "/y"])
                     .output();
+                let mp_key = format!(
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
+                    entry.port, entry.share_name
+                );
+                let _ = std::process::Command::new("reg")
+                    .args(["delete", &mp_key, "/f"])
+                    .output();
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -358,14 +375,55 @@ fn teardown_entry(entry: MountedEntry) {
     }
 }
 
-fn try_map_windows_drive(drive: &str, webdav_url: &str) -> (bool, Option<String>) {
+fn sanitize_share_name(label: Option<&str>, kind: DiskVolumeKind) -> String {
+    let raw = label.unwrap_or("").trim();
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    if cleaned.is_empty() {
+        match kind {
+            DiskVolumeKind::Outer => "YeCryptVault".to_string(),
+            DiskVolumeKind::Hidden => "YeCryptHidden".to_string(),
+        }
+    } else {
+        cleaned
+    }
+}
+
+fn try_map_windows_drive(
+    drive: &str,
+    webdav_url: &str,
+    port: u16,
+    share_name: &str,
+    display_label: &str,
+) -> (bool, Option<String>) {
     #[cfg(target_os = "windows")]
     {
         let out = std::process::Command::new("net")
             .args(["use", drive, webdav_url, "/persistent:no"])
             .output();
         match out {
-            Ok(res) if res.status.success() => (true, None),
+            Ok(res) if res.status.success() => {
+                let mp_key = format!(
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{port}#{share_name}"
+                );
+                let _ = std::process::Command::new("reg")
+                    .args([
+                        "add",
+                        &mp_key,
+                        "/v",
+                        "_LabelFromReg",
+                        "/t",
+                        "REG_SZ",
+                        "/d",
+                        display_label,
+                        "/f",
+                    ])
+                    .output();
+                (true, None)
+            }
             Ok(res) => {
                 let err = String::from_utf8_lossy(&res.stderr).trim().to_string();
                 (
@@ -385,7 +443,7 @@ fn try_map_windows_drive(drive: &str, webdav_url: &str) -> (bool, Option<String>
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (drive, webdav_url);
+        let _ = (drive, webdav_url, port, share_name, display_label);
         (false, Some("Drive letter mapping is Windows-only; use In-App Disk Browser.".into()))
     }
 }
@@ -395,6 +453,7 @@ fn run_webdav_loop(
     volume: Arc<Mutex<UnlockedDiskVolume>>,
     stop_flag: Arc<AtomicBool>,
     last_activity_unix: Arc<AtomicU64>,
+    share_name: String,
 ) {
     while !stop_flag.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -404,8 +463,9 @@ fn run_webdav_loop(
                 }
                 last_activity_unix.store(now_unix(), Ordering::Relaxed);
                 let vol = Arc::clone(&volume);
+                let share = share_name.clone();
                 thread::spawn(move || {
-                    let _ = handle_webdav_conn(stream, vol);
+                    let _ = handle_webdav_conn(stream, vol, &share);
                 });
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -436,9 +496,22 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+fn strip_share_prefix(decoded_path: &str, share_name: &str) -> String {
+    let norm = normalize_disk_path(decoded_path);
+    let prefix = format!("/{share_name}");
+    if norm == prefix {
+        "/".to_string()
+    } else if let Some(rest) = norm.strip_prefix(&format!("{prefix}/")) {
+        normalize_disk_path(rest)
+    } else {
+        norm
+    }
+}
+
 fn handle_webdav_conn(
     mut stream: TcpStream,
     volume: Arc<Mutex<UnlockedDiskVolume>>,
+    share_name: &str,
 ) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -452,7 +525,7 @@ fn handle_webdav_conn(
     }
     let method = parts[0].to_uppercase();
     let raw_target = parts[1].split('?').next().unwrap_or("/");
-    let disk_path = normalize_disk_path(&url_decode(raw_target));
+    let disk_path = strip_share_prefix(&url_decode(raw_target), share_name);
 
     let mut headers: HashMap<String, String> = HashMap::new();
     loop {
@@ -487,7 +560,7 @@ fn handle_webdav_conn(
             let depth = headers.get("depth").map(|s| s.as_str()).unwrap_or("1");
             let xml = {
                 let guard = volume.lock().unwrap();
-                build_propfind_xml(&guard, &disk_path, depth)
+                build_propfind_xml(&guard, &disk_path, depth, share_name)
             };
             match xml {
                 Some(doc) => {
@@ -552,7 +625,7 @@ fn handle_webdav_conn(
                 .nth(1)
                 .and_then(|s| s.find('/').map(|idx| &s[idx..]))
                 .unwrap_or(&dest_hdr);
-            let dest_path = normalize_disk_path(&url_decode(dest_path_raw));
+            let dest_path = strip_share_prefix(&url_decode(dest_path_raw), share_name);
             let mut guard = volume.lock().unwrap();
             if guard.rename_entry(&disk_path, &dest_path).is_ok() {
                 stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
@@ -577,6 +650,7 @@ fn build_propfind_xml(
     vol: &UnlockedDiskVolume,
     disk_path: &str,
     depth: &str,
+    share_name: &str,
 ) -> Option<String> {
     let entry = vol.get_entry(disk_path)?;
     let mut items = vec![entry.clone()];
@@ -590,7 +664,12 @@ fn build_propfind_xml(
         r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">"#,
     );
     for item in items {
-        let href = xml_escape(&item.path);
+        let full_path = if item.path == "/" {
+            format!("/{share_name}/")
+        } else {
+            format!("/{share_name}{}", item.path)
+        };
+        let href = xml_escape(&full_path);
         let res_type = if item.is_dir {
             "<D:resourcetype><D:collection/></D:resourcetype>"
         } else {
