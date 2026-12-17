@@ -295,7 +295,7 @@ export function HashesPage() {
                 onClick={() => toggleAlgo(algo)}
                 className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                   active
-                    ? "border-cyan-500/40 bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-200"
+                    ? "border-cyan-500/40 bg-linear-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-200"
                     : "border-zinc-800 bg-black/60 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
                 }`}
               >
@@ -317,7 +317,7 @@ export function HashesPage() {
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-900">
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
+              className="h-full bg-linear-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
               style={{ width: `${progress.percent}%` }}
             />
           </div>
@@ -567,7 +567,7 @@ export function HashesPage() {
           type="button"
           disabled={busy}
           onClick={handleSelectFile}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110 disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110 disabled:opacity-40"
         >
           <FileSearch className="h-4 w-4" />
           {busy ? "Computing..." : "Select File"}

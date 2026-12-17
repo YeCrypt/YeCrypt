@@ -126,7 +126,7 @@ export function LockScreen({
         <button
           type="submit"
           disabled={checking || !passphrase}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2.5 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2.5 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
         >
           <Unlock className="h-4 w-4" />
           {checking ? "Verifying..." : "Unlock Vault"}

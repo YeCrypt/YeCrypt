@@ -129,7 +129,7 @@ export function QrCodeModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
+            className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
           >
             Close
           </button>

@@ -540,7 +540,7 @@ export function DecryptPage() {
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-900">
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
+              className="h-full bg-linear-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
               style={{ width: `${progress.percent}%` }}
             />
           </div>
@@ -568,7 +568,7 @@ export function DecryptPage() {
           type="button"
           disabled={busy || queue.length === 0}
           onClick={handleDecrypt}
-          className="inline-flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Unlock className="h-4 w-4" />
           {busy

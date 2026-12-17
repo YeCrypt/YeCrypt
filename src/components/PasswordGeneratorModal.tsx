@@ -128,7 +128,7 @@ export function PasswordGeneratorModal({
             onClick={() => setMode("diceware")}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "diceware"
-                ? "bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-300 ring-1 ring-cyan-500/30"
+                ? "bg-linear-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-300 ring-1 ring-cyan-500/30"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -139,7 +139,7 @@ export function PasswordGeneratorModal({
             onClick={() => setMode("password")}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "password"
-                ? "bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-300 ring-1 ring-cyan-500/30"
+                ? "bg-linear-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-300 ring-1 ring-cyan-500/30"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -163,7 +163,7 @@ export function PasswordGeneratorModal({
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-900">
               <div
-                className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
+                className="h-full bg-linear-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
                 style={{ width: `${entropyPct}%` }}
               />
             </div>
@@ -288,7 +288,7 @@ export function PasswordGeneratorModal({
                 onClose();
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             <KeyRound className="h-3.5 w-3.5" />
             Use Secret

@@ -316,7 +316,7 @@ export function AuthenticatorPage() {
               setError(null);
               setShowAdd((v) => !v);
             }}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
+            className="flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
           >
             <Plus className="h-4 w-4" />
             {showAdd ? "Close Form" : "Add 2FA Account"}
@@ -548,7 +548,7 @@ export function AuthenticatorPage() {
                   : !secretB32.trim() || (!issuer.trim() && !account.trim()))
               }
               onClick={() => void handleAddSubmit()}
-              className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+              className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
             >
               Add 2FA Account
             </button>

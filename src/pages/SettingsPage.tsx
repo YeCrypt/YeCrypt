@@ -286,7 +286,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 <button
                   type="submit"
                   disabled={busy || masterPass.length < 4}
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
                 >
                   <ShieldCheck className="h-4 w-4" />
                   Enable Master Lock
@@ -481,7 +481,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             type="button"
             disabled={busy || !winStatus?.supported}
             onClick={() => void handleWindowsIntegration(true)}
-            className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+            className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             Install Windows Integration
           </button>
@@ -557,7 +557,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             type="button"
             disabled={busy || backupPass.length < 8}
             onClick={() => void handleExportBackup()}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+            className="flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             Export .yec-backup

@@ -229,7 +229,7 @@ export function ShamirPage() {
           <button
             type="submit"
             disabled={!secret}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-5 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+            className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             <Split className="h-4 w-4" />
             Split into {total} Shares ({threshold}-of-{total})

@@ -641,7 +641,7 @@ export function EncryptPage() {
                   type="button"
                   disabled={!presetName.trim()}
                   onClick={handleSavePreset}
-                  className="rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
+                  className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
                 >
                   Save
                 </button>
@@ -1022,7 +1022,7 @@ export function EncryptPage() {
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-900">
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
+              className="h-full bg-linear-to-r from-cyan-400 to-indigo-500 transition-all duration-200"
               style={{ width: `${progress.percent}%` }}
             />
           </div>
@@ -1050,7 +1050,7 @@ export function EncryptPage() {
           type="button"
           disabled={busy || targets.length === 0}
           onClick={handleEncrypt}
-          className="inline-flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Lock className="h-4 w-4" />
           {busy
