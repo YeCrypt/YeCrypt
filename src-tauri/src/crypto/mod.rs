@@ -10,6 +10,7 @@ pub mod shredder;
 pub mod signatures;
 pub mod splitter;
 pub mod stego;
+pub mod text_armor;
 pub mod types;
 
 #[cfg(test)]
@@ -701,5 +702,39 @@ mod tests {
         assert_eq!(diff.added, vec!["c.txt"]);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn text_armor_pqc_and_passphrase_roundtrip() {
+        let kp = generate_hybrid_keypair("Text Key", None).unwrap();
+        let armored = super::text_armor::encrypt_text_impl(&super::text_armor::TextEncryptRequest {
+            plaintext: "Meet at 09:00 UTC — post-quantum channel.".into(),
+            cipher: CipherSuite::XChaCha20Poly1305,
+            key_mode: KeyMode::DualFactor,
+            kdf_preset: KdfPreset::Standard,
+            passphrase: Some("chat-secret-99".into()),
+            recipient_public_keys_b64: vec![kp.public_key_b64.clone()],
+        })
+        .unwrap();
+
+        assert!(armored.starts_with("-----BEGIN YECRYPT MESSAGE-----"));
+        assert!(armored.ends_with("-----END YECRYPT MESSAGE-----"));
+
+        let info = super::text_armor::inspect_text_impl(&armored).unwrap();
+        assert!(info.requires_passphrase);
+        assert!(info.requires_pqc_key);
+        assert_eq!(info.recipient_count, 1);
+
+        let dec = super::text_armor::decrypt_text_impl(
+            &super::text_armor::TextDecryptRequest {
+                armored_message: armored,
+                passphrase: Some("chat-secret-99".into()),
+                key_id: Some(kp.id.clone()),
+                key_passphrase: None,
+            },
+            Some(&kp),
+        )
+        .unwrap();
+        assert_eq!(dec.plaintext, "Meet at 09:00 UTC — post-quantum channel.");
     }
 }

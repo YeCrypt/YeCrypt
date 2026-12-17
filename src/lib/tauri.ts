@@ -38,6 +38,10 @@ import type {
   StegoCapacityReport,
   StegoEmbedResult,
   StegoExtractResult,
+  TextDecryptRequest,
+  TextDecryptResult,
+  TextEncryptRequest,
+  TextInspectReport,
   VerifyLockResult,
   VerifySignatureReport,
   WatchStatus,
@@ -229,6 +233,12 @@ export const api = {
       folderPath,
       manifestPath,
     }),
+  encryptTextMessage: (req: TextEncryptRequest) =>
+    invoke<string>("encrypt_text_message", { req }),
+  inspectTextMessage: (armored: string) =>
+    invoke<TextInspectReport>("inspect_text_message", { armored }),
+  decryptTextMessage: (req: TextDecryptRequest) =>
+    invoke<TextDecryptResult>("decrypt_text_message", { req }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

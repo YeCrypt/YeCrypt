@@ -16,6 +16,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  MessageSquareLock,
   Scissors,
   Settings,
   ShieldCheck,
@@ -46,6 +47,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/encrypt", label: "Encrypt", icon: Lock },
       { to: "/decrypt", label: "Decrypt", icon: Unlock },
+      { to: "/text", label: "Text Messages", icon: MessageSquareLock },
       { to: "/watch", label: "Watch Folder", icon: FolderCog },
       { to: "/signatures", label: "Signatures", icon: FileSignature },
       { to: "/manifest", label: "Folder Snapshots", icon: FolderCheck },

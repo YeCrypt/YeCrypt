@@ -454,3 +454,35 @@ export interface ManifestVerifyReport {
   added: string[];
   removed: string[];
 }
+
+export interface TextEncryptRequest {
+  plaintext: string;
+  cipher: CipherSuite;
+  keyMode: KeyMode;
+  kdfPreset: KdfPreset;
+  passphrase: string | null;
+  recipientPublicKeysB64: string[];
+}
+
+export interface TextDecryptRequest {
+  armoredMessage: string;
+  passphrase: string | null;
+  keyId: string | null;
+  keyPassphrase: string | null;
+}
+
+export interface TextDecryptResult {
+  plaintext: string;
+  cipher: string;
+  keyMode: string;
+  recipientCount: number;
+}
+
+export interface TextInspectReport {
+  cipher: string;
+  keyMode: string;
+  requiresPassphrase: boolean;
+  requiresPqcKey: boolean;
+  recipientCount: number;
+  recipientFingerprintsHex: string[];
+}

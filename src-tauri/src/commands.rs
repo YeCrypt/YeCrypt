@@ -28,6 +28,10 @@ use crate::crypto::stego::{
     embed_in_carrier, extract_from_carrier, measure_stego_capacity, StegoCapacityReport,
     StegoEmbedResult, StegoExtractResult,
 };
+use crate::crypto::text_armor::{
+    decrypt_text_impl, encrypt_text_impl, inspect_text_impl, TextDecryptRequest,
+    TextDecryptResult, TextEncryptRequest, TextInspectReport,
+};
 use crate::crypto::pqc::{generate_hybrid_keypair, StoredKeyRecord};
 use crate::crypto::shamir::{combine_shares, split_secret};
 use crate::crypto::shredder::shred_path;
@@ -959,6 +963,32 @@ pub async fn verify_folder_manifest_cmd(
     manifest_path: String,
 ) -> Result<ManifestVerifyReport> {
     tokio::task::spawn_blocking(move || verify_folder_manifest(&folder_path, &manifest_path))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn encrypt_text_message(req: TextEncryptRequest) -> Result<String> {
+    tokio::task::spawn_blocking(move || encrypt_text_impl(&req))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn inspect_text_message(armored: String) -> Result<TextInspectReport> {
+    inspect_text_impl(&armored)
+}
+
+#[tauri::command]
+pub async fn decrypt_text_message(
+    vault: State<'_, KeyVault>,
+    req: TextDecryptRequest,
+) -> Result<TextDecryptResult> {
+    let key_record = match &req.key_id {
+        Some(id) if !id.is_empty() => Some(vault.get(id)?),
+        _ => None,
+    };
+    tokio::task::spawn_blocking(move || decrypt_text_impl(&req, key_record.as_ref()))
         .await
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }

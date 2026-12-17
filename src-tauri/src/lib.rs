@@ -176,6 +176,9 @@ pub fn run() {
             commands::get_security_audit,
             commands::create_folder_manifest_cmd,
             commands::verify_folder_manifest_cmd,
+            commands::encrypt_text_message,
+            commands::inspect_text_message,
+            commands::decrypt_text_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

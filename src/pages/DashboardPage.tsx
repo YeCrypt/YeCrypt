@@ -15,6 +15,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  MessageSquareLock,
   MonitorCheck,
   Scissors,
   Settings,
@@ -44,6 +45,13 @@ const quickActionGroups = [
         desc: "Batch .yec / .bin & merge",
         icon: Unlock,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/text",
+        title: "Text Messages",
+        desc: "PGP-style PQC text armor",
+        icon: MessageSquareLock,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/watch",
