@@ -175,6 +175,7 @@ pub fn run() {
             commands::decrypt_password_entry,
             commands::delete_password_entry,
             commands::clear_password_vault,
+            commands::open_external_url,
             commands::import_passwords_csv,
             commands::shamir_split,
             commands::shamir_combine,

@@ -616,10 +616,19 @@ export function PasswordVaultPage() {
                   </div>
 
                   {dec && dec.url && (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-black px-2.5 py-1 font-mono text-[11px] text-zinc-400">
-                      <ExternalLink className="h-3 w-3 text-cyan-400" />
-                      {dec.url}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void api
+                          .openExternalUrl(dec.url)
+                          .catch((err) => setError(String(err)))
+                      }
+                      title={`Open ${dec.url} in default browser`}
+                      className="inline-flex max-w-xs cursor-pointer items-center gap-1.5 truncate rounded-lg border border-zinc-800 bg-black px-2.5 py-1 font-mono text-[11px] text-zinc-300 transition hover:border-cyan-400/50 hover:text-cyan-300"
+                    >
+                      <ExternalLink className="h-3 w-3 shrink-0 text-cyan-400" />
+                      <span className="truncate">{dec.url}</span>
+                    </button>
                   )}
                 </div>
 

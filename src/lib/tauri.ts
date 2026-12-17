@@ -205,6 +205,7 @@ export const api = {
   deletePasswordEntry: (entryId: string) =>
     invoke<void>("delete_password_entry", { entryId }),
   clearPasswordVault: () => invoke<number>("clear_password_vault"),
+  openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
   importPasswordsCsv: (
     keyId: string,
     entryPassphrase: string,

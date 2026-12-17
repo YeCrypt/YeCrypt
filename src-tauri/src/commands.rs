@@ -591,6 +591,52 @@ pub fn clear_password_vault(passwords: State<'_, PasswordVault>) -> Result<usize
 }
 
 #[tauri::command]
+pub fn open_external_url(url: String) -> Result<()> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err(YeCryptError::InvalidPath("URL cannot be empty.".into()));
+    }
+    let normalized = if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        trimmed.to_string()
+    } else if trimmed.contains("://") {
+        return Err(YeCryptError::InvalidPath(
+            "Only http:// and https:// URLs can be opened.".into(),
+        ));
+    } else {
+        format!("https://{trimmed}")
+    };
+    if normalized
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(YeCryptError::InvalidPath("Invalid characters in URL.".into()));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &normalized])
+            .spawn()
+            .map_err(|e| YeCryptError::Io(e))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&normalized)
+            .spawn()
+            .map_err(|e| YeCryptError::Io(e))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&normalized)
+            .spawn()
+            .map_err(|e| YeCryptError::Io(e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn import_passwords_csv(
     vault: State<'_, KeyVault>,
     passwords: State<'_, PasswordVault>,
