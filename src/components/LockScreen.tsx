@@ -34,6 +34,10 @@ export function LockScreen({
       if (res.unlocked) {
         setPassphrase("");
         setFailedCount(0);
+        if (res.isDecoy) {
+          await api.relaunchApp();
+          return;
+        }
         onUnlocked();
       } else if (res.selfDestroyed) {
         setPassphrase("");

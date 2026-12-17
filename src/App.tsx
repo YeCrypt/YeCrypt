@@ -37,6 +37,7 @@ function AppShell() {
     selfDestroyEnabled: false,
     maxAttempts: 5,
     failedAttempts: 0,
+    hasDecoy: false,
   });
   const [isLocked, setIsLocked] = useState(false);
   const [panicToast, setPanicToast] = useState(false);
@@ -45,6 +46,7 @@ function AppShell() {
 
   const triggerPanicLock = useCallback(() => {
     void clearClipboardNow();
+    void api.shredEphemeralSessions().catch(() => {});
     clearSession();
     window.dispatchEvent(new CustomEvent("yecrypt://panic"));
     if (lockCfg.enabled) {
@@ -174,6 +176,7 @@ function AppShell() {
               selfDestroyEnabled: false,
               maxAttempts: 5,
               failedAttempts: 0,
+              hasDecoy: false,
             });
           }}
         />

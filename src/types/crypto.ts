@@ -148,6 +148,7 @@ export interface LockConfigPublic {
   selfDestroyEnabled: boolean;
   maxAttempts: number;
   failedAttempts: number;
+  hasDecoy: boolean;
 }
 
 export interface VerifyLockResult {
@@ -155,6 +156,7 @@ export interface VerifyLockResult {
   failedAttempts: number;
   maxAttempts: number;
   selfDestroyed: boolean;
+  isDecoy: boolean;
 }
 
 export interface WindowsIntegrationStatus {
@@ -485,4 +487,25 @@ export interface TextInspectReport {
   requiresPqcKey: boolean;
   recipientCount: number;
   recipientFingerprintsHex: string[];
+}
+
+export interface PasswordCheckReport {
+  score: number;
+  verdict: string;
+  isCommonBreach: boolean;
+  warnings: string[];
+}
+
+export interface VaultProfileInfo {
+  id: string;
+  name: string;
+  path: string;
+  isActive: boolean;
+  isDecoy: boolean;
+}
+
+export interface EphemeralOpenResult {
+  restoredPath: string;
+  originalName: string;
+  sessionCount: number;
 }

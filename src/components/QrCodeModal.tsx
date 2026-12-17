@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import QRCode from "qrcode";
-import { Check, Copy, QrCode, ShieldAlert, X } from "lucide-react";
+import { Check, Copy, Download, Eye, EyeOff, QrCode, ShieldAlert, X } from "lucide-react";
 import { useClipboardAutoClear } from "../lib/clipboard";
+import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 
 interface QrCodeModalProps {
@@ -20,8 +22,35 @@ export function QrCodeModal({
   onClose,
 }: QrCodeModalProps) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [revealText, setRevealText] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+
+  useEffect(() => {
+    if (!open) {
+      setRevealText(false);
+      setSavedNotice(false);
+    }
+  }, [open]);
+
+  const handleSavePng = async () => {
+    if (!dataUrl) return;
+    setError(null);
+    const dest = await save({
+      title: "Save QR Code PNG",
+      defaultPath: "yecrypt-qr.png",
+      filters: [{ name: "PNG Image", extensions: ["png"] }],
+    });
+    if (!dest) return;
+    try {
+      await api.saveBase64Png(dest, dataUrl);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 3000);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
 
   useAutoDismiss(error, () => setError(null), 6000);
 
@@ -68,19 +97,23 @@ export function QrCodeModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
               <QrCode className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h3 className="truncate text-base font-semibold text-white">{title}</h3>
-              {subtitle && <p className="truncate text-xs text-zinc-400">{subtitle}</p>}
+              {subtitle && (
+                <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
+                  {subtitle}
+                </p>
+              )}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+            className="shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -93,46 +126,94 @@ export function QrCodeModal({
               <span>{error}</span>
             </div>
           ) : dataUrl ? (
-            <img
-              src={dataUrl}
-              alt={title}
-              className="h-64 w-64 rounded-xl bg-white p-1.5 shadow-lg"
-            />
+            <div className="rounded-2xl bg-white p-3 shadow-xl">
+              <img
+                src={dataUrl}
+                alt={title}
+                className="h-52 w-52 select-none object-contain"
+              />
+            </div>
           ) : (
-            <div className="flex h-64 w-64 items-center justify-center text-xs text-zinc-500">
+            <div className="flex h-56 w-56 items-center justify-center text-xs text-zinc-500">
               Generating QR Code...
             </div>
           )}
-          <p className="mt-3 text-center font-mono text-[10px] text-zinc-500">
+          <p className="mt-3 text-center font-mono text-[11px] text-zinc-500">
             {value.length} characters &bull; 100% offline transfer
           </p>
+          {revealText && (
+            <p className="mt-2 w-full rounded-xl border border-zinc-800 bg-[#09090d] px-3 py-2 text-center font-mono text-xs break-all text-cyan-300 select-all">
+              {value}
+            </p>
+          )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-zinc-800/60 pt-3">
-          <button
-            type="button"
-            onClick={() => void copy("qr-val", value)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-          >
-            {copiedId === "qr-val" ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                Copied ({remaining}s)
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5 text-cyan-400" />
-                Copy Text
-              </>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/60 pt-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRevealText((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+            >
+              {revealText ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5 text-zinc-400" />
+                  Hide
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5 text-zinc-400" />
+                  Reveal
+                </>
+              )}
+            </button>
+            {dataUrl && (
+              <button
+                type="button"
+                onClick={() => void handleSavePng()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+              >
+                {savedNotice ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    Saved
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-3.5 w-3.5 text-cyan-400" />
+                    Save PNG
+                  </>
+                )}
+              </button>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
-          >
-            Close
-          </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copy("qr-val", value)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              {copiedId === "qr-val" ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  Copied ({remaining}s)
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                  Copy Text
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>

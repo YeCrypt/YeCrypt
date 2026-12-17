@@ -4,6 +4,7 @@ pub mod hasher;
 pub mod kdf;
 pub mod manifest;
 pub mod metadata;
+pub mod password_check;
 pub mod pqc;
 pub mod shamir;
 pub mod shredder;

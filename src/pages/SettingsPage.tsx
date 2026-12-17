@@ -7,8 +7,11 @@ import {
   Flame,
   FolderSync,
   HardDrive,
+  KeyRound,
+  Layers,
   Lock,
   Monitor,
+  Plus,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -21,7 +24,9 @@ import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   LockConfigPublic,
+  PasswordCheckReport,
   PortableStatus,
+  VaultProfileInfo,
   WindowsIntegrationStatus,
 } from "../types/crypto";
 
@@ -37,9 +42,11 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     selfDestroyEnabled: false,
     maxAttempts: 5,
     failedAttempts: 0,
+    hasDecoy: false,
   });
   const [masterPass, setMasterPass] = useState("");
   const [disablePass, setDisablePass] = useState("");
+  const [decoyPass, setDecoyPass] = useState("");
   const [timeoutMin, setTimeoutMin] = useState(5);
   const [selfDestroyEnabled, setSelfDestroyEnabled] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(5);
@@ -47,6 +54,10 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
   const [portable, setPortable] = useState<PortableStatus | null>(null);
   const [migrateVault, setMigrateVault] = useState(true);
+  const [profiles, setProfiles] = useState<VaultProfileInfo[]>([]);
+  const [newProfileName, setNewProfileName] = useState("");
+  const [checkPwInput, setCheckPwInput] = useState("");
+  const [checkPwReport, setCheckPwReport] = useState<PasswordCheckReport | null>(null);
   const [backupPass, setBackupPass] = useState("");
   const [backupMerge, setBackupMerge] = useState(true);
   const [showGenModal, setShowGenModal] = useState(false);
@@ -66,7 +77,16 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     }).catch(() => {});
     api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
     api.getPortableStatus().then(setPortable).catch(() => {});
+    api.listVaultProfiles().then(setProfiles).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!checkPwInput) {
+      setCheckPwReport(null);
+      return;
+    }
+    api.checkPasswordStrength(checkPwInput).then(setCheckPwReport).catch(() => {});
+  }, [checkPwInput]);
 
   const handleEnableLock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,6 +202,45 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       setPortable(next);
       setMessage(
         "Vault storage reset to default AppData. Click 'Restart YeCrypt Now' to apply."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetDecoy = async (clear: boolean) => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const cfg = await api.setDecoyLock(clear ? null : decoyPass);
+      setLockCfg(cfg);
+      setDecoyPass("");
+      setMessage(
+        clear
+          ? "Decoy passphrase removed."
+          : "Decoy passphrase armed! Entering it on Lock Screen opens the Decoy Vault."
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSwitchProfile = async (profileId: string) => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const next = await api.switchVaultProfile(profileId);
+      setPortable(next);
+      setNewProfileName("");
+      setProfiles(await api.listVaultProfiles());
+      setMessage(
+        `Switched active profile to "${profileId}". Click 'Restart YeCrypt Now' to load it.`
       );
     } catch (err) {
       setError(String(err));
@@ -381,6 +440,57 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             </div>
           )}
         </div>
+
+        {lockCfg.enabled && (
+          <div className="space-y-3 rounded-xl border border-zinc-800/80 bg-black/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-white">
+                  Decoy Passphrase (Plausible Deniability)
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Entering this secondary passphrase on the Lock Screen unlocks a clean Decoy Vault without triggering Self-Destroy.
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  lockCfg.hasDecoy
+                    ? "bg-indigo-500/15 text-indigo-300"
+                    : "bg-zinc-900 text-zinc-500"
+                }`}
+              >
+                {lockCfg.hasDecoy ? "Decoy Armed" : "Not Set"}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                value={decoyPass}
+                onChange={(e) => setDecoyPass(e.target.value)}
+                placeholder="New Decoy Passphrase (min. 4 chars)..."
+                className="min-w-60 flex-1 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
+              />
+              {lockCfg.hasDecoy && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSetDecoy(true)}
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-rose-300"
+                >
+                  Clear Decoy
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || decoyPass.length < 4}
+                onClick={() => void handleSetDecoy(false)}
+                className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-40"
+              >
+                Save Decoy
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Dedicated Self-Destroy Section */}
@@ -704,6 +814,134 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             Export .yec-backup
           </button>
         </div>
+      </section>
+
+      {/* Multi-Vault Profiles */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
+            <Layers className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Multi-Vault Profiles
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Maintain isolated vaults (e.g., Personal, Work, Decoy) with separate keys, 2FA accounts, and Secure Notes.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {profiles.map((prof) => (
+            <div
+              key={prof.id}
+              className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 text-xs ${
+                prof.isActive
+                  ? "border-cyan-500/40 bg-cyan-500/5"
+                  : "border-zinc-800/80 bg-black/60"
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-white">{prof.name}</p>
+                <p className="truncate font-mono text-[10px] text-zinc-500">
+                  {prof.path}
+                </p>
+              </div>
+              {prof.isActive ? (
+                <span className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300">
+                  Active
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSwitchProfile(prof.id)}
+                  className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] font-medium text-zinc-200 hover:border-cyan-400/50"
+                >
+                  Switch
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
+          <input
+            type="text"
+            value={newProfileName}
+            onChange={(e) => setNewProfileName(e.target.value)}
+            placeholder="New profile name (e.g. work, cold-storage)..."
+            className="min-w-60 flex-1 rounded-xl border border-zinc-800 bg-black px-3.5 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={busy || !newProfileName.trim()}
+            onClick={() => void handleSwitchProfile(newProfileName)}
+            className="flex items-center gap-1.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Create &amp; Switch
+          </button>
+        </div>
+      </section>
+
+      {/* Offline Weak / Breach Password Checker */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+            <KeyRound className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Offline Weak &amp; Breached Password Checker
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Test any passphrase locally against common leaked passwords, leetspeak substitutions, and keyboard walks (zero network calls).
+            </p>
+          </div>
+        </div>
+
+        <input
+          type="password"
+          value={checkPwInput}
+          onChange={(e) => setCheckPwInput(e.target.value)}
+          placeholder="Type a passphrase to inspect locally..."
+          className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-400 focus:outline-none"
+        />
+
+        {checkPwReport && (
+          <div className="space-y-2 rounded-xl border border-zinc-800/80 bg-black/70 p-4 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">
+                Verdict:{" "}
+                <strong
+                  className={
+                    checkPwReport.score >= 65
+                      ? "text-emerald-400"
+                      : checkPwReport.score >= 35
+                      ? "text-amber-300"
+                      : "text-rose-400"
+                  }
+                >
+                  {checkPwReport.verdict} ({checkPwReport.score}/100)
+                </strong>
+              </span>
+              {checkPwReport.isCommonBreach && (
+                <span className="rounded-md bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-300">
+                  Common Leaked Pattern!
+                </span>
+              )}
+            </div>
+            {checkPwReport.warnings.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4 text-zinc-400">
+                {checkPwReport.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       <PasswordGeneratorModal

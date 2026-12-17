@@ -15,6 +15,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  QrCode,
   Save,
   ShieldAlert,
   Sparkles,
@@ -31,6 +32,7 @@ import {
 } from "../lib/presets";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
+import { QrCodeModal } from "../components/QrCodeModal";
 import type {
   CipherSuite,
   CryptoProgress,
@@ -38,6 +40,7 @@ import type {
   KdfPreset,
   KeyMode,
   KeyPairSummary,
+  PasswordCheckReport,
   PathInfo,
 } from "../types/crypto";
 
@@ -77,6 +80,8 @@ export function EncryptPage() {
   const [confirmPass, setConfirmPass] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
+  const [airGapQrOpen, setAirGapQrOpen] = useState(false);
+  const [pwCheck, setPwCheck] = useState<PasswordCheckReport | null>(null);
 
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [selectedKeyIds, setSelectedKeyIds] = useState<string[]>([]);
@@ -90,6 +95,34 @@ export function EncryptPage() {
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
+
+  useEffect(() => {
+    if (!passphrase) {
+      setPwCheck(null);
+      return;
+    }
+    api.checkPasswordStrength(passphrase).then(setPwCheck).catch(() => {});
+  }, [passphrase]);
+
+  const handleOpenAirGapQr = async () => {
+    if (!passphrase) {
+      try {
+        const res = await api.generateSecret({
+          mode: "password",
+          length: 24,
+          uppercase: true,
+          lowercase: true,
+          digits: true,
+          symbols: true,
+        });
+        setPassphrase(res.secret);
+        setConfirmPass(res.secret);
+      } catch {
+        return;
+      }
+    }
+    setAirGapQrOpen(true);
+  };
 
   useEffect(() => {
     api
@@ -812,14 +845,25 @@ export function EncryptPage() {
                   <label className="text-xs font-medium text-zinc-300">
                     Protection Passphrase (Argon2id)
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setGenOpen(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
-                  >
-                    <Dices className="h-3.5 w-3.5" />
-                    Generate
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenAirGapQr()}
+                      title="Out-of-Band Air-Gap QR Key Handoff"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      Air-Gap QR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGenOpen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+                    >
+                      <Dices className="h-3.5 w-3.5" />
+                      Generate
+                    </button>
+                  </div>
                 </div>
                 <div className="relative">
                   <input
@@ -866,6 +910,15 @@ export function EncryptPage() {
                     style={{ width: `${entropy.percent}%` }}
                   />
                 </div>
+                {pwCheck && pwCheck.warnings.length > 0 && (
+                  <p
+                    className={`text-[11px] ${
+                      pwCheck.isCommonBreach ? "text-rose-400" : "text-amber-300"
+                    }`}
+                  >
+                    {pwCheck.warnings[0]}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -1149,6 +1202,13 @@ export function EncryptPage() {
           setPassphrase(secret);
           setConfirmPass(secret);
         }}
+      />
+      <QrCodeModal
+        open={airGapQrOpen}
+        title="Air-Gap Key Handoff QR"
+        subtitle="Scan on an offline device to transfer this unlock passphrase out-of-band."
+        value={passphrase}
+        onClose={() => setAirGapQrOpen(false)}
       />
     </div>
   );

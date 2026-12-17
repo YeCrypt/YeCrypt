@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
   Cpu,
+  Eye,
   FileKey2,
   Flame,
   FolderOpen,
@@ -52,10 +53,14 @@ export function DecryptPage() {
   const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ephemeralCount, setEphemeralCount] = useState(0);
+  const [ephemeralNotice, setEphemeralNotice] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
+  useAutoDismiss(ephemeralNotice, () => setEphemeralNotice(null), 5000);
 
   useEffect(() => {
+    api.listEphemeralSessions().then((s) => setEphemeralCount(s.length)).catch(() => {});
     api.listKeys().then(setKeys).catch(() => {});
     let unlisten: (() => void) | undefined;
     api.onProgress((p) => setProgress(p)).then((fn) => {
@@ -260,6 +265,49 @@ export function DecryptPage() {
 
     setBatchLabel("");
     setBusy(false);
+  };
+
+  const handleEphemeralOpen = async () => {
+    if (queue.length !== 1) return;
+    const item = queue[0];
+    setError(null);
+    setEphemeralNotice(null);
+    setBusy(true);
+    try {
+      const keyId = selectedKeyId || undefined;
+      const effectiveKeyPass =
+        keyPassphrase || (keyId ? getKeyPassphrase(keyId) : undefined);
+      const res = await api.ephemeralOpenYec({
+        inputPath: item.path,
+        outputDir: "",
+        passphrase: passphrase || null,
+        keyId: keyId ?? null,
+        keyPassphrase: effectiveKeyPass || null,
+        keyfilePath: keyfilePath.trim() || null,
+      });
+      setEphemeralCount(res.sessionCount);
+      setEphemeralNotice(
+        `Opened "${res.originalName}" in ephemeral temp sandbox. Wipe it with 3-pass shredder when done.`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWipeEphemeral = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const wiped = await api.shredEphemeralSessions();
+      setEphemeralCount(0);
+      setEphemeralNotice(`Shredded ${wiped} ephemeral temp file(s) with 3-pass wipe.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const totalSize = queue.reduce((acc, q) => acc + q.report.fileSize, 0);
@@ -563,7 +611,42 @@ export function DecryptPage() {
         </div>
       )}
 
-      <div className="flex justify-end">
+      {ephemeralNotice && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 p-4 text-sm text-cyan-200">
+          <Eye className="h-4 w-4 shrink-0 text-cyan-400" />
+          <span>{ephemeralNotice}</span>
+        </div>
+      )}
+
+      {ephemeralCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
+          <span>
+            <strong>{ephemeralCount}</strong> active ephemeral temp sandbox(es) on disk. Shred when finished viewing.
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleWipeEphemeral()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-40"
+          >
+            <Flame className="h-3.5 w-3.5" />
+            Wipe Ephemeral Temp Files (3-Pass)
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap justify-end gap-2.5">
+        {queue.length === 1 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleEphemeralOpen()}
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-sm font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
+          >
+            <Eye className="h-4 w-4" />
+            Open Ephemeral (Temp Sandbox)
+          </button>
+        )}
         <button
           type="button"
           disabled={busy || queue.length === 0}

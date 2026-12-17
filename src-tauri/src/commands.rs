@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -24,6 +24,7 @@ use crate::crypto::manifest::{
 use crate::crypto::metadata::{
     inspect_file_metadata, strip_file_metadata, MetadataReport, MetadataStripResult,
 };
+use crate::crypto::password_check::{check_password_offline, PasswordCheckReport};
 use crate::crypto::stego::{
     embed_in_carrier, extract_from_carrier, measure_stego_capacity, StegoCapacityReport,
     StegoEmbedResult, StegoExtractResult,
@@ -51,7 +52,10 @@ use crate::history::{
 };
 use crate::lock::{BinaryAttemptTracker, LockConfigPublic, MasterLockState, VerifyLockResult};
 use crate::notes::{DecryptedNote, NoteMetadata, NotesVault};
-use crate::portable::{get_portable_status_impl, set_custom_vault_dir_impl, PortableStatus};
+use crate::portable::{
+    create_or_switch_profile_impl, get_portable_status_impl, list_vault_profiles_impl,
+    set_custom_vault_dir_impl, PortableStatus, VaultProfileInfo,
+};
 use crate::vault::KeyVault;
 use crate::watcher::{StartWatchRequest, WatchFolderState, WatchStatus};
 use crate::ActiveVaultPaths;
@@ -519,17 +523,23 @@ pub fn disable_master_lock(
 
 #[tauri::command]
 pub fn verify_master_lock(
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     vault: State<'_, KeyVault>,
     passphrase: String,
 ) -> Result<VerifyLockResult> {
     let res = lock.verify_with_policy(&passphrase)?;
     if res.self_destroyed {
-        // Also clear in-memory vault keys when self-destroy triggers
         if let Ok(list) = vault.list() {
             for k in list {
                 let _ = vault.delete(&k.id);
             }
+        }
+    } else if res.unlocked {
+        if res.is_decoy {
+            let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "decoy");
+        } else if paths.mode == "profile:decoy" {
+            let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "default");
         }
     }
     Ok(res)
@@ -991,4 +1001,142 @@ pub async fn decrypt_text_message(
     tokio::task::spawn_blocking(move || decrypt_text_impl(&req, key_record.as_ref()))
         .await
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+pub struct EphemeralTracker(pub Mutex<Vec<PathBuf>>);
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EphemeralOpenResult {
+    pub restored_path: String,
+    pub original_name: String,
+    pub session_count: usize,
+}
+
+#[tauri::command]
+pub fn check_password_strength(password: String) -> PasswordCheckReport {
+    check_password_offline(&password)
+}
+
+#[tauri::command]
+pub fn list_vault_profiles(paths: State<'_, ActiveVaultPaths>) -> Vec<VaultProfileInfo> {
+    list_vault_profiles_impl(&paths.app_data_dir, &paths.active_dir)
+}
+
+#[tauri::command]
+pub fn switch_vault_profile(
+    paths: State<'_, ActiveVaultPaths>,
+    profile_id: String,
+) -> Result<PortableStatus> {
+    create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, &profile_id)
+}
+
+#[tauri::command]
+pub fn set_decoy_lock(
+    lock: State<'_, MasterLockState>,
+    decoy_passphrase: Option<String>,
+) -> Result<LockConfigPublic> {
+    lock.set_decoy_passphrase(decoy_passphrase.as_deref())
+}
+
+#[tauri::command]
+pub async fn ephemeral_open_yec(
+    app: AppHandle,
+    vault: State<'_, KeyVault>,
+    tracker: State<'_, EphemeralTracker>,
+    history: State<'_, OperationHistory>,
+    mut req: DecryptRequest,
+) -> Result<EphemeralOpenResult> {
+    let key_record = match &req.key_id {
+        Some(id) if !id.is_empty() => Some(vault.get(id)?),
+        _ => None,
+    };
+
+    let mut rnd = [0u8; 6];
+    {
+        use rand::rngs::SysRng;
+        use rand_core::{Rng as _, UnwrapErr};
+        UnwrapErr(SysRng).fill_bytes(&mut rnd);
+    }
+    let sandbox_dir = std::env::temp_dir().join(format!("yecrypt_ephemeral_{}", hex::encode(rnd)));
+    fs::create_dir_all(&sandbox_dir)?;
+    req.output_dir = sandbox_dir.display().to_string();
+
+    let res = tokio::task::spawn_blocking(move || {
+        decrypt_from_binary(&req, key_record.as_ref(), |progress| {
+            let _ = app.emit("crypto://progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &res.restored_path])
+            .spawn();
+    }
+
+    let session_count = {
+        let mut guard = tracker.0.lock().unwrap();
+        guard.push(sandbox_dir);
+        guard.len()
+    };
+
+    history.record(
+        "Ephemeral View",
+        &res.original_name,
+        None,
+        "Opened in temp sandbox (pending 3-pass wipe)",
+    );
+
+    Ok(EphemeralOpenResult {
+        restored_path: res.restored_path,
+        original_name: res.original_name,
+        session_count,
+    })
+}
+
+#[tauri::command]
+pub async fn shred_ephemeral_sessions(tracker: State<'_, EphemeralTracker>) -> Result<u64> {
+    let dirs = {
+        let mut guard = tracker.0.lock().unwrap();
+        std::mem::take(&mut *guard)
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut wiped = 0u64;
+        for d in dirs {
+            if d.exists() {
+                wiped += shred_path(&d, 3).unwrap_or(0);
+            }
+        }
+        Ok(wiped)
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_ephemeral_sessions(tracker: State<'_, EphemeralTracker>) -> Vec<String> {
+    tracker
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+#[tauri::command]
+pub fn save_base64_png(dest_path: String, data_url: String) -> Result<()> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let b64 = data_url
+        .split_once("base64,")
+        .map(|(_, rest)| rest)
+        .unwrap_or(&data_url);
+    let bytes = B64
+        .decode(b64.trim())
+        .map_err(|e| YeCryptError::InvalidFormat(format!("Invalid PNG data: {e}")))?;
+    fs::write(dest_path, bytes)?;
+    Ok(())
 }

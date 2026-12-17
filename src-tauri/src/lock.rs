@@ -19,6 +19,7 @@ pub struct LockConfigPublic {
     pub self_destroy_enabled: bool,
     pub max_attempts: u32,
     pub failed_attempts: u32,
+    pub has_decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -28,6 +29,7 @@ pub struct VerifyLockResult {
     pub failed_attempts: u32,
     pub max_attempts: u32,
     pub self_destroyed: bool,
+    pub is_decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,6 +44,10 @@ struct LockConfigStored {
     failed_attempts: u32,
     salt_b64: String,
     hash_b64: String,
+    #[serde(default)]
+    decoy_salt_b64: Option<String>,
+    #[serde(default)]
+    decoy_hash_b64: Option<String>,
 }
 
 fn default_max_attempts() -> u32 {
@@ -79,6 +85,7 @@ impl MasterLockState {
             self_destroy_enabled: cfg.self_destroy_enabled,
             max_attempts: cfg.max_attempts,
             failed_attempts: cfg.failed_attempts,
+            has_decoy: cfg.decoy_hash_b64.is_some(),
         }
     }
 
@@ -95,6 +102,7 @@ impl MasterLockState {
                 self_destroy_enabled: false,
                 max_attempts: 5,
                 failed_attempts: 0,
+                has_decoy: false,
             }),
         }
     }
@@ -116,6 +124,17 @@ impl MasterLockState {
         UnwrapErr(SysRng).fill_bytes(&mut salt);
         let derived = derive_argon2id(passphrase, &salt, 65_536, 3, 4)?;
 
+        let (decoy_salt_b64, decoy_hash_b64) = {
+            let guard = self
+                .config
+                .lock()
+                .map_err(|_| YeCryptError::InvalidKey("Failed to read lock state".into()))?;
+            match &*guard {
+                Some(prev) => (prev.decoy_salt_b64.clone(), prev.decoy_hash_b64.clone()),
+                None => (None, None),
+            }
+        };
+
         let stored = LockConfigStored {
             enabled: true,
             timeout_minutes: timeout_minutes.max(1),
@@ -124,6 +143,8 @@ impl MasterLockState {
             failed_attempts: 0,
             salt_b64: B64.encode(salt),
             hash_b64: B64.encode(*derived),
+            decoy_salt_b64,
+            decoy_hash_b64,
         };
         let json = serde_json::to_string_pretty(&stored)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
@@ -163,7 +184,42 @@ impl MasterLockState {
             self_destroy_enabled,
             max_attempts: max_attempts.clamp(2, 20),
             failed_attempts: 0,
+            has_decoy: false,
         })
+    }
+
+    pub fn set_decoy_passphrase(&self, decoy_passphrase: Option<&str>) -> Result<LockConfigPublic> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to update decoy lock".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey(
+                "Enable Master Lock first before setting a Decoy Passphrase.".into(),
+            ));
+        };
+        match decoy_passphrase {
+            Some(pw) if !pw.is_empty() => {
+                if pw.len() < 4 {
+                    return Err(YeCryptError::InvalidKey(
+                        "Decoy passphrase must be at least 4 characters.".into(),
+                    ));
+                }
+                let mut salt = [0u8; 32];
+                UnwrapErr(SysRng).fill_bytes(&mut salt);
+                let derived = derive_argon2id(pw, &salt, 65_536, 3, 4)?;
+                cfg.decoy_salt_b64 = Some(B64.encode(salt));
+                cfg.decoy_hash_b64 = Some(B64.encode(*derived));
+            }
+            _ => {
+                cfg.decoy_salt_b64 = None;
+                cfg.decoy_hash_b64 = None;
+            }
+        }
+        let json = serde_json::to_string_pretty(cfg)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        fs::write(&self.file_path, json)?;
+        Ok(Self::to_public(cfg))
     }
 
     pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
@@ -185,6 +241,7 @@ impl MasterLockState {
             self_destroy_enabled: false,
             max_attempts: 5,
             failed_attempts: 0,
+            has_decoy: false,
         })
     }
 
@@ -199,6 +256,7 @@ impl MasterLockState {
                 failed_attempts: 0,
                 max_attempts: 5,
                 self_destroyed: false,
+                is_decoy: false,
             });
         };
 
@@ -214,6 +272,7 @@ impl MasterLockState {
                 failed_attempts: cfg.failed_attempts,
                 max_attempts: cfg.max_attempts,
                 self_destroyed: false,
+                is_decoy: false,
             });
         }
         let mut salt = [0u8; 32];
@@ -235,7 +294,36 @@ impl MasterLockState {
                 failed_attempts: 0,
                 max_attempts: cfg.max_attempts,
                 self_destroyed: false,
+                is_decoy: false,
             });
+        }
+
+        // Check optional Decoy Passphrase (Plausible Deniability)
+        if let (Some(ds_b64), Some(dh_b64)) = (&cfg.decoy_salt_b64, &cfg.decoy_hash_b64) {
+            if let (Ok(ds), Ok(dh)) = (B64.decode(ds_b64), B64.decode(dh_b64)) {
+                if ds.len() == 32 && dh.len() == 32 {
+                    let mut d_salt = [0u8; 32];
+                    d_salt.copy_from_slice(&ds);
+                    let d_actual = derive_argon2id(passphrase, &d_salt, 65_536, 3, 4)?;
+                    let mut d_diff = 0u8;
+                    for (a, b) in d_actual.iter().zip(dh.iter()) {
+                        d_diff |= a ^ b;
+                    }
+                    if d_diff == 0 {
+                        cfg.failed_attempts = 0;
+                        let json = serde_json::to_string_pretty(cfg)
+                            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+                        fs::write(&self.file_path, json)?;
+                        return Ok(VerifyLockResult {
+                            unlocked: true,
+                            failed_attempts: 0,
+                            max_attempts: cfg.max_attempts,
+                            self_destroyed: false,
+                            is_decoy: true,
+                        });
+                    }
+                }
+            }
         }
 
         cfg.failed_attempts += 1;
@@ -255,6 +343,7 @@ impl MasterLockState {
                 failed_attempts: attempts,
                 max_attempts: max,
                 self_destroyed: true,
+                is_decoy: false,
             });
         }
 
@@ -267,6 +356,7 @@ impl MasterLockState {
             failed_attempts: attempts,
             max_attempts: max,
             self_destroyed: false,
+            is_decoy: false,
         })
     }
 }

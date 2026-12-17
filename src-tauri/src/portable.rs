@@ -22,6 +22,18 @@ const VAULT_FILES: &[&str] = &[
 #[serde(rename_all = "camelCase")]
 struct StorageConfig {
     custom_vault_dir: Option<String>,
+    #[serde(default)]
+    active_profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultProfileInfo {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub is_active: bool,
+    pub is_decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,7 +79,87 @@ pub fn resolve_active_vault_dir(app_data_dir: &Path) -> (PathBuf, String, Option
             return (p, "custom-folder".to_string(), Some(custom.clone()));
         }
     }
+    if let Some(ref profile) = cfg.active_profile {
+        if !profile.is_empty() && profile != "default" {
+            let p = app_data_dir.join("vaults").join(profile);
+            if fs::create_dir_all(&p).is_ok() {
+                return (p, format!("profile:{profile}"), None);
+            }
+        }
+    }
     (app_data_dir.to_path_buf(), "appdata".to_string(), None)
+}
+
+pub fn list_vault_profiles_impl(app_data_dir: &Path, active_dir: &Path) -> Vec<VaultProfileInfo> {
+    let mut out = vec![VaultProfileInfo {
+        id: "default".into(),
+        name: "Primary Vault (Default)".into(),
+        path: app_data_dir.display().to_string(),
+        is_active: active_dir == app_data_dir,
+        is_decoy: false,
+    }];
+
+    let vaults_root = app_data_dir.join("vaults");
+    if let Ok(rd) = fs::read_dir(&vaults_root) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if let Some(id) = p.file_name().and_then(|n| n.to_str()) {
+                    out.push(VaultProfileInfo {
+                        id: id.to_string(),
+                        name: if id == "decoy" {
+                            "Decoy Vault (Plausible Deniability)".into()
+                        } else {
+                            id.to_string()
+                        },
+                        path: p.display().to_string(),
+                        is_active: active_dir == p,
+                        is_decoy: id == "decoy",
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn create_or_switch_profile_impl(
+    app_data_dir: &Path,
+    active_dir: &Path,
+    profile_id: &str,
+) -> Result<PortableStatus> {
+    let clean: String = profile_id
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if clean.is_empty() {
+        return Err(YeCryptError::InvalidPath(
+            "Profile name must contain alphanumeric characters.".into(),
+        ));
+    }
+    if clean != "default" {
+        fs::create_dir_all(app_data_dir.join("vaults").join(&clean))?;
+    }
+    let mut cfg = read_storage_config(app_data_dir);
+    cfg.custom_vault_dir = None;
+    cfg.active_profile = if clean == "default" {
+        None
+    } else {
+        Some(clean)
+    };
+    let json = serde_json::to_string_pretty(&cfg)
+        .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+    fs::write(app_data_dir.join(STORAGE_CONFIG_FILE), json)?;
+
+    let (next_resolved, next_mode, next_custom) = resolve_active_vault_dir(app_data_dir);
+    Ok(PortableStatus {
+        mode: next_mode,
+        active_dir: active_dir.display().to_string(),
+        default_dir: app_data_dir.display().to_string(),
+        custom_dir: next_custom,
+        restart_required: next_resolved != active_dir,
+    })
 }
 
 pub fn get_portable_status_impl(
@@ -118,9 +210,11 @@ pub fn set_custom_vault_dir_impl(
         }
     }
 
-    let cfg = StorageConfig {
-        custom_vault_dir: target_dir.as_ref().map(|p| p.display().to_string()),
-    };
+    let mut cfg = read_storage_config(app_data_dir);
+    cfg.custom_vault_dir = target_dir.as_ref().map(|p| p.display().to_string());
+    if cfg.custom_vault_dir.is_some() {
+        cfg.active_profile = None;
+    }
     let json = serde_json::to_string_pretty(&cfg)
         .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
     fs::write(app_data_dir.join(STORAGE_CONFIG_FILE), json)?;

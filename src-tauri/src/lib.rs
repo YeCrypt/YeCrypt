@@ -11,17 +11,16 @@ pub mod portable;
 pub mod vault;
 pub mod watcher;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use authenticator::AuthenticatorVault;
-use commands::{LaunchAction, PendingLaunch};
+use commands::{EphemeralTracker, LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use history::OperationHistory;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
 use portable::resolve_active_vault_dir;
-use std::path::PathBuf;
 use tauri::Manager;
 use vault::KeyVault;
 use watcher::WatchFolderState;
@@ -110,6 +109,7 @@ pub fn run() {
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
+            app.manage(EphemeralTracker(Mutex::new(Vec::new())));
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
             Ok(())
         })
@@ -179,6 +179,14 @@ pub fn run() {
             commands::encrypt_text_message,
             commands::inspect_text_message,
             commands::decrypt_text_message,
+            commands::check_password_strength,
+            commands::list_vault_profiles,
+            commands::switch_vault_profile,
+            commands::set_decoy_lock,
+            commands::ephemeral_open_yec,
+            commands::shred_ephemeral_sessions,
+            commands::list_ephemeral_sessions,
+            commands::save_base64_png,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

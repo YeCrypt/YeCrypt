@@ -11,6 +11,7 @@ import type {
   DecryptResult,
   EncryptRequest,
   EncryptResult,
+  EphemeralOpenResult,
   FileHashesReport,
   GenerateSecretRequest,
   GeneratedSecret,
@@ -28,6 +29,7 @@ import type {
   NoteMetadata,
   OtpBatchImportResult,
   OtpCodeView,
+  PasswordCheckReport,
   PathInfo,
   PortableStatus,
   SecurityAuditReport,
@@ -42,6 +44,7 @@ import type {
   TextDecryptResult,
   TextEncryptRequest,
   TextInspectReport,
+  VaultProfileInfo,
   VerifyLockResult,
   VerifySignatureReport,
   WatchStatus,
@@ -239,6 +242,19 @@ export const api = {
     invoke<TextInspectReport>("inspect_text_message", { armored }),
   decryptTextMessage: (req: TextDecryptRequest) =>
     invoke<TextDecryptResult>("decrypt_text_message", { req }),
+  checkPasswordStrength: (password: string) =>
+    invoke<PasswordCheckReport>("check_password_strength", { password }),
+  listVaultProfiles: () => invoke<VaultProfileInfo[]>("list_vault_profiles"),
+  switchVaultProfile: (profileId: string) =>
+    invoke<PortableStatus>("switch_vault_profile", { profileId }),
+  setDecoyLock: (decoyPassphrase: string | null) =>
+    invoke<LockConfigPublic>("set_decoy_lock", { decoyPassphrase }),
+  ephemeralOpenYec: (req: DecryptRequest) =>
+    invoke<EphemeralOpenResult>("ephemeral_open_yec", { req }),
+  shredEphemeralSessions: () => invoke<number>("shred_ephemeral_sessions"),
+  listEphemeralSessions: () => invoke<string[]>("list_ephemeral_sessions"),
+  saveBase64Png: (destPath: string, dataUrl: string) =>
+    invoke<void>("save_base64_png", { destPath, dataUrl }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };
