@@ -119,6 +119,7 @@ export const api = {
   generateKey: (label: string, passphrase: string | null) =>
     invoke<KeyPairSummary>("generate_key", { label, passphrase }),
   deleteKey: (keyId: string) => invoke<void>("delete_key", { keyId }),
+  clearKeyVault: () => invoke<number>("clear_key_vault"),
   exportKey: (keyId: string, destPath: string) =>
     invoke<void>("export_key", { keyId, destPath }),
   importKey: (srcPath: string) => invoke<KeyPairSummary>("import_key", { srcPath }),
@@ -175,6 +176,7 @@ export const api = {
     }),
   deleteSecureNote: (noteId: string) =>
     invoke<void>("delete_secure_note", { noteId }),
+  clearSecureNotes: () => invoke<number>("clear_secure_notes"),
   listPasswordMetadata: () =>
     invoke<PasswordEntryMetadata[]>("list_password_metadata"),
   savePasswordEntry: (params: {
@@ -202,6 +204,7 @@ export const api = {
     }),
   deletePasswordEntry: (entryId: string) =>
     invoke<void>("delete_password_entry", { entryId }),
+  clearPasswordVault: () => invoke<number>("clear_password_vault"),
   importPasswordsCsv: (
     keyId: string,
     entryPassphrase: string,
@@ -241,6 +244,7 @@ export const api = {
     invoke<OtpBatchImportResult>("import_otp_file", { content, category }),
   incrementHotp: (id: string) => invoke<OtpCodeView>("increment_hotp", { id }),
   deleteOtpEntry: (id: string) => invoke<void>("delete_otp_entry", { id }),
+  clearOtpEntries: () => invoke<number>("clear_otp_entries"),
   stegoCapacity: (carrierPath: string) =>
     invoke<StegoCapacityReport>("stego_capacity", { carrierPath }),
   stegoEmbed: (carrierPath: string, payloadPath: string, outputPath: string) =>
@@ -365,6 +369,7 @@ export const api = {
     }),
   deleteEnvEntry: (entryId: string) =>
     invoke<void>("delete_env_entry", { entryId }),
+  clearEnvVault: () => invoke<number>("clear_env_vault"),
   listHardwareKeys: () => invoke<HardwareKeySummary[]>("list_hardware_keys"),
   enrollHardwareKey: (label: string) =>
     invoke<HardwareKeySummary>("enroll_hardware_key", { label }),

@@ -374,6 +374,11 @@ pub fn delete_key(vault: State<'_, KeyVault>, key_id: String) -> Result<()> {
 }
 
 #[tauri::command]
+pub fn clear_key_vault(vault: State<'_, KeyVault>) -> Result<usize> {
+    vault.clear_all()
+}
+
+#[tauri::command]
 pub fn export_key(vault: State<'_, KeyVault>, key_id: String, dest_path: String) -> Result<()> {
     let record = vault.get(&key_id)?;
     let json = serde_json::to_string_pretty(&record)
@@ -505,6 +510,11 @@ pub fn delete_secure_note(notes: State<'_, NotesVault>, note_id: String) -> Resu
 }
 
 #[tauri::command]
+pub fn clear_secure_notes(notes: State<'_, NotesVault>) -> Result<usize> {
+    notes.clear_all()
+}
+
+#[tauri::command]
 pub fn list_password_metadata(
     passwords: State<'_, PasswordVault>,
 ) -> Result<Vec<PasswordEntryMetadata>> {
@@ -573,6 +583,11 @@ pub fn delete_password_entry(
     entry_id: String,
 ) -> Result<()> {
     passwords.delete_entry(&entry_id)
+}
+
+#[tauri::command]
+pub fn clear_password_vault(passwords: State<'_, PasswordVault>) -> Result<usize> {
+    passwords.clear_all()
 }
 
 #[tauri::command]
@@ -976,6 +991,11 @@ pub fn increment_hotp(auth: State<'_, AuthenticatorVault>, id: String) -> Result
 #[tauri::command]
 pub fn delete_otp_entry(auth: State<'_, AuthenticatorVault>, id: String) -> Result<()> {
     auth.delete_entry(&id)
+}
+
+#[tauri::command]
+pub fn clear_otp_entries(auth: State<'_, AuthenticatorVault>) -> Result<usize> {
+    auth.clear_entries()
 }
 
 #[tauri::command]
@@ -1565,6 +1585,11 @@ pub async fn decrypt_env_entry(
 #[tauri::command]
 pub fn delete_env_entry(envs: State<'_, EnvVault>, entry_id: String) -> Result<()> {
     envs.delete_entry(&entry_id)
+}
+
+#[tauri::command]
+pub fn clear_env_vault(envs: State<'_, EnvVault>) -> Result<usize> {
+    envs.clear_all()
 }
 
 #[tauri::command]

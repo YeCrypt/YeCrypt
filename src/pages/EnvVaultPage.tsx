@@ -66,6 +66,7 @@ export function EnvVaultPage() {
 
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -348,6 +349,26 @@ export function EnvVaultPage() {
     }
   };
 
+  const handleClearVault = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const removed = await api.clearEnvVault();
+      setUnlocked({});
+      setConfirmClear(false);
+      setNotice(`Cleared ${removed} .env record(s) from the vault.`);
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startEdit = (dec: DecryptedEnvEntry) => {
     setEditingId(dec.id);
     setProjectName(dec.projectName);
@@ -373,7 +394,7 @@ export function EnvVaultPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="space-y-3">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
             <FileCode2 className="h-6 w-6 text-cyan-400" />
@@ -384,7 +405,7 @@ export function EnvVaultPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2.5">
           <button
             type="button"
             disabled={busy}
@@ -414,6 +435,20 @@ export function EnvVaultPage() {
               Unlock All
             </button>
           )}
+          <button
+            type="button"
+            disabled={busy || metadata.length === 0}
+            onClick={() => void handleClearVault()}
+            onBlur={() => setConfirmClear(false)}
+            className={
+              confirmClear
+                ? "ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
+                : "ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+            }
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {confirmClear ? `Confirm Clear (${metadata.length})?` : "Clear Vault"}
+          </button>
         </div>
       </header>
 

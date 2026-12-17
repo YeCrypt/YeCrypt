@@ -81,6 +81,7 @@ export function AuthenticatorPage() {
   const [digits, setDigits] = useState(6);
   const [period, setPeriod] = useState(30);
   const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<OtpCodeView | null>(null);
   const [qrTarget, setQrTarget] = useState<OtpCodeView | null>(null);
@@ -272,9 +273,28 @@ export function AuthenticatorPage() {
     }
   };
 
+  const handleClearVault = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const removed = await api.clearOtpEntries();
+      setConfirmClear(false);
+      setNotice(`Cleared ${removed} 2FA token(s) from the authenticator.`);
+      await refreshCodes();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="space-y-3">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">
             Authenticator (2FA / OTP)
@@ -285,7 +305,7 @@ export function AuthenticatorPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2">
           {copiedId && (
             <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
               Clipboard clears in {clipRemaining}s
@@ -322,6 +342,20 @@ export function AuthenticatorPage() {
           >
             <Plus className="h-4 w-4" />
             {showAdd ? "Close Form" : "Add 2FA Account"}
+          </button>
+          <button
+            type="button"
+            disabled={busy || entries.length === 0}
+            onClick={() => void handleClearVault()}
+            onBlur={() => setConfirmClear(false)}
+            className={
+              confirmClear
+                ? "ml-auto flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
+                : "ml-auto flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+            }
+          >
+            <Trash2 className="h-4 w-4" />
+            {confirmClear ? `Confirm Clear (${entries.length})?` : "Clear All"}
           </button>
         </div>
       </header>

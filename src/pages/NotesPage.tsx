@@ -29,6 +29,7 @@ export function NotesPage() {
   const [category, setCategory] = useState("Recovery");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
@@ -137,15 +138,52 @@ export function NotesPage() {
     }
   };
 
+  const handleClearVault = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await api.clearSecureNotes();
+      setUnlockedNotes({});
+      setConfirmClear(false);
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-bold tracking-tight text-white">
-          Encrypted Secure Notes
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Store seed phrases, recovery keys, and sensitive secrets encrypted on disk with ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            Encrypted Secure Notes
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            Store seed phrases, recovery keys, and sensitive secrets encrypted on disk with ML-KEM-1024 + X25519 + Argon2id + XChaCha20-Poly1305.
+          </p>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center justify-end">
+          <button
+            type="button"
+            disabled={busy || metadata.length === 0}
+            onClick={() => void handleClearVault()}
+            onBlur={() => setConfirmClear(false)}
+            className={
+              confirmClear
+                ? "inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
+                : "inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+            }
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {confirmClear ? `Confirm Clear (${metadata.length})?` : "Clear Notes"}
+          </button>
+        </div>
       </header>
 
       {error && (

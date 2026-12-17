@@ -69,6 +69,16 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [backupPass, setBackupPass] = useState("");
   const [backupMerge, setBackupMerge] = useState(true);
   const [showGenModal, setShowGenModal] = useState(false);
+  const [vaultCounts, setVaultCounts] = useState({
+    keys: 0,
+    passwords: 0,
+    envs: 0,
+    totp: 0,
+    notes: 0,
+  });
+  const [confirmClearKind, setConfirmClearKind] = useState<
+    "keys" | "passwords" | "envs" | "totp" | "notes" | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +98,65 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     api.listVaultProfiles().then(setProfiles).catch(() => {});
     api.listHardwareKeys().then(setHwKeys).catch(() => {});
     api.getLicenseStatus().then(setLicenseStatus).catch(() => {});
+    refreshVaultCounts();
   }, []);
+
+  const refreshVaultCounts = () => {
+    Promise.all([
+      api.listKeys().catch(() => []),
+      api.listPasswordMetadata().catch(() => []),
+      api.listEnvMetadata().catch(() => []),
+      api.listOtpCodes().catch(() => []),
+      api.listNotesMetadata().catch(() => []),
+    ]).then(([keys, pw, env, otp, notes]) => {
+      setVaultCounts({
+        keys: keys.length,
+        passwords: pw.length,
+        envs: env.length,
+        totp: otp.length,
+        notes: notes.length,
+      });
+    });
+  };
+
+  const handleClearVaultRecords = async (
+    kind: "keys" | "passwords" | "envs" | "totp" | "notes"
+  ) => {
+    if (confirmClearKind !== kind) {
+      setConfirmClearKind(kind);
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      let removed = 0;
+      let label = "";
+      if (kind === "keys") {
+        removed = await api.clearKeyVault();
+        label = "PQC Key Vault";
+      } else if (kind === "passwords") {
+        removed = await api.clearPasswordVault();
+        label = "Password Vault";
+      } else if (kind === "envs") {
+        removed = await api.clearEnvVault();
+        label = "Env Variables Vault";
+      } else if (kind === "totp") {
+        removed = await api.clearOtpEntries();
+        label = "Authenticator (2FA)";
+      } else {
+        removed = await api.clearSecureNotes();
+        label = "Secure Notes";
+      }
+      setConfirmClearKind(null);
+      setMessage(`Cleared ${removed} record(s) from ${label}.`);
+      refreshVaultCounts();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!checkPwInput) {
@@ -930,6 +998,91 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             <Download className="h-3.5 w-3.5" />
             Export .yec-backup
           </button>
+        </div>
+      </section>
+
+      {/* Clear Vault Records */}
+      <section className="space-y-4 rounded-2xl border border-rose-500/25 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-400">
+            <Trash2 className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Clear Vault Records
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Permanently remove all stored entries from an individual vault on the active profile.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(
+            [
+              {
+                kind: "keys",
+                label: "PQC Key Vault",
+                count: vaultCounts.keys,
+                unit: "keypair(s)",
+              },
+              {
+                kind: "passwords",
+                label: "Password Vault",
+                count: vaultCounts.passwords,
+                unit: "login(s)",
+              },
+              {
+                kind: "envs",
+                label: "Env Variables Vault",
+                count: vaultCounts.envs,
+                unit: "project(s)",
+              },
+              {
+                kind: "totp",
+                label: "Authenticator (2FA)",
+                count: vaultCounts.totp,
+                unit: "token(s)",
+              },
+              {
+                kind: "notes",
+                label: "Secure Notes",
+                count: vaultCounts.notes,
+                unit: "note(s)",
+              },
+            ] as const
+          ).map((item) => {
+            const armed = confirmClearKind === item.kind;
+            return (
+              <div
+                key={item.kind}
+                className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/60 px-3.5 py-2.5"
+              >
+                <div>
+                  <p className="text-xs font-semibold text-zinc-200">
+                    {item.label}
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    {item.count} {item.unit} stored
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || item.count === 0}
+                  onClick={() => void handleClearVaultRecords(item.kind)}
+                  onBlur={() => setConfirmClearKind(null)}
+                  className={
+                    armed
+                      ? "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
+                      : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+                  }
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {armed ? "Confirm?" : "Clear"}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 

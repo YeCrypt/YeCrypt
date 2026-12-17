@@ -471,6 +471,17 @@ impl AuthenticatorVault {
         Ok(guard.len())
     }
 
+    pub fn clear_entries(&self) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Authenticator vault lock poisoned".into()))?;
+        let count = guard.len();
+        guard.clear();
+        self.persist(&guard)?;
+        Ok(count)
+    }
+
     pub fn wipe_all(&self) -> Result<()> {
         let mut guard = self
             .records

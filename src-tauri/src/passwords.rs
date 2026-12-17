@@ -337,6 +337,17 @@ impl PasswordVault {
         self.persist(&guard)
     }
 
+    pub fn clear_all(&self) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
+        let count = guard.len();
+        guard.clear();
+        self.persist(&guard)?;
+        Ok(count)
+    }
+
     pub fn snapshot(&self) -> Result<Vec<EncryptedPasswordRecord>> {
         let guard = self
             .records

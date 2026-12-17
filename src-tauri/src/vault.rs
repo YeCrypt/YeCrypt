@@ -80,6 +80,17 @@ impl KeyVault {
         Ok(())
     }
 
+    pub fn clear_all(&self) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access key vault".into()))?;
+        let count = guard.len();
+        guard.clear();
+        self.save_locked(&guard)?;
+        Ok(count)
+    }
+
     pub fn snapshot(&self) -> Result<Vec<StoredKeyRecord>> {
         let guard = self
             .records
