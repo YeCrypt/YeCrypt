@@ -3,6 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use aes_gcm::{Aes256Gcm, Nonce as AesNonce};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use chrono::Utc;
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::kdf::derive_argon2id;
+use crate::crypto::types::CipherSuite;
 use crate::error::{Result, YeCryptError};
 
 const HEADER_SLOT_SIZE: usize = 4096;
@@ -51,6 +53,10 @@ pub struct HiddenDiskCreateResult {
     pub hidden_capacity_bytes: Option<u64>,
 }
 
+fn default_cipher() -> CipherSuite {
+    CipherSuite::XChaCha20Poly1305
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DiskVolumeHeader {
     magic: [u8; 8],
@@ -58,6 +64,10 @@ struct DiskVolumeHeader {
     data_offset: u64,
     data_len: u64,
     master_key: [u8; 32],
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default = "default_cipher")]
+    cipher: CipherSuite,
 }
 
 impl Drop for DiskVolumeHeader {
@@ -80,6 +90,8 @@ enum FsNode {
 pub struct UnlockedDiskVolume {
     pub container_path: PathBuf,
     pub kind: DiskVolumeKind,
+    pub cipher: CipherSuite,
+    pub label: Option<String>,
     pub data_offset: u64,
     pub data_len: u64,
     pub writable_limit: u64,
@@ -112,6 +124,60 @@ fn write_csprng_file(path: &Path, total_bytes: u64) -> Result<()> {
     Ok(())
 }
 
+fn aead_encrypt(
+    cipher_suite: CipherSuite,
+    key: &[u8; 32],
+    nonce_bytes: &[u8; 24],
+    pt: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>> {
+    match cipher_suite {
+        CipherSuite::XChaCha20Poly1305 => {
+            let cipher = XChaCha20Poly1305::new(key.into());
+            let nonce = XNonce::from(*nonce_bytes);
+            cipher
+                .encrypt(&nonce, Payload { msg: pt, aad })
+                .map_err(|_| YeCryptError::PqcError("XChaCha20-Poly1305 encryption failed".into()))
+        }
+        CipherSuite::Aes256Gcm => {
+            let cipher = Aes256Gcm::new(key.into());
+            let mut n12 = [0u8; 12];
+            n12.copy_from_slice(&nonce_bytes[..12]);
+            let nonce = AesNonce::from(n12);
+            cipher
+                .encrypt(&nonce, Payload { msg: pt, aad })
+                .map_err(|_| YeCryptError::PqcError("AES-256-GCM encryption failed".into()))
+        }
+    }
+}
+
+fn aead_decrypt(
+    cipher_suite: CipherSuite,
+    key: &[u8; 32],
+    nonce_bytes: &[u8; 24],
+    ct: &[u8],
+    aad: &[u8],
+) -> std::result::Result<Vec<u8>, ()> {
+    match cipher_suite {
+        CipherSuite::XChaCha20Poly1305 => {
+            let cipher = XChaCha20Poly1305::new(key.into());
+            let nonce = XNonce::from(*nonce_bytes);
+            cipher
+                .decrypt(&nonce, Payload { msg: ct, aad })
+                .map_err(|_| ())
+        }
+        CipherSuite::Aes256Gcm => {
+            let cipher = Aes256Gcm::new(key.into());
+            let mut n12 = [0u8; 12];
+            n12.copy_from_slice(&nonce_bytes[..12]);
+            let nonce = AesNonce::from(n12);
+            cipher
+                .decrypt(&nonce, Payload { msg: ct, aad })
+                .map_err(|_| ())
+        }
+    }
+}
+
 fn encrypt_header_slot(passphrase: &str, header: &DiskVolumeHeader) -> Result<[u8; HEADER_SLOT_SIZE]> {
     let mut salt = [0u8; 32];
     let mut nonce_bytes = [0u8; 24];
@@ -119,8 +185,6 @@ fn encrypt_header_slot(passphrase: &str, header: &DiskVolumeHeader) -> Result<[u
     fill_random(&mut nonce_bytes);
 
     let key = derive_argon2id(passphrase, &salt, KDF_M_COST_KIB, KDF_T_COST, KDF_P_COST)?;
-    let cipher = XChaCha20Poly1305::new((&*key).into());
-    let nonce = XNonce::from(nonce_bytes);
 
     let json = serde_json::to_vec(header)
         .map_err(|e| YeCryptError::PqcError(format!("Header serialize failed: {e}")))?;
@@ -135,15 +199,13 @@ fn encrypt_header_slot(passphrase: &str, header: &DiskVolumeHeader) -> Result<[u
     pt[0..2].copy_from_slice(&len_u16.to_le_bytes());
     pt[2..2 + json.len()].copy_from_slice(&json);
 
-    let ct = cipher
-        .encrypt(
-            &nonce,
-            Payload {
-                msg: &pt,
-                aad: b"YeCrypt-HiddenDisk-Header-v1",
-            },
-        )
-        .map_err(|_| YeCryptError::PqcError("Failed to encrypt disk header".into()))?;
+    let ct = aead_encrypt(
+        header.cipher,
+        &key,
+        &nonce_bytes,
+        &pt,
+        b"YeCrypt-HiddenDisk-Header-v1",
+    )?;
 
     let mut slot = [0u8; HEADER_SLOT_SIZE];
     slot[0..32].copy_from_slice(&salt);
@@ -163,19 +225,15 @@ fn try_decrypt_header_slot(file: &mut File, offset: u64, passphrase: &str) -> Re
     salt.copy_from_slice(&slot[0..32]);
     let mut nonce_bytes = [0u8; 24];
     nonce_bytes.copy_from_slice(&slot[32..56]);
-    let nonce = XNonce::from(nonce_bytes);
     let ct = &slot[56..];
 
     let key = derive_argon2id(passphrase, &salt, KDF_M_COST_KIB, KDF_T_COST, KDF_P_COST)?;
-    let cipher = XChaCha20Poly1305::new((&*key).into());
-
-    let Ok(pt) = cipher.decrypt(
-        &nonce,
-        Payload {
-            msg: ct,
-            aad: b"YeCrypt-HiddenDisk-Header-v1",
-        },
-    ) else {
+    let aad = b"YeCrypt-HiddenDisk-Header-v1";
+    let pt = if let Ok(p) = aead_decrypt(CipherSuite::XChaCha20Poly1305, &key, &nonce_bytes, ct, aad) {
+        p
+    } else if let Ok(p) = aead_decrypt(CipherSuite::Aes256Gcm, &key, &nonce_bytes, ct, aad) {
+        p
+    } else {
         return Ok(None);
     };
 
@@ -273,22 +331,19 @@ fn write_encrypted_fs(
     writable_limit: u64,
     master_key: &[u8; 32],
     kind: DiskVolumeKind,
+    cipher_suite: CipherSuite,
     nodes: &BTreeMap<String, FsNode>,
 ) -> Result<()> {
     let pt = Zeroizing::new(serialize_fs(nodes));
     let mut nonce_bytes = [0u8; 24];
     fill_random(&mut nonce_bytes);
 
-    let cipher = XChaCha20Poly1305::new(master_key.into());
-    let nonce = XNonce::from(nonce_bytes);
     let aad: &[u8] = match kind {
         DiskVolumeKind::Outer => b"YeCrypt-HiddenDisk-OuterFS-v1",
         DiskVolumeKind::Hidden => b"YeCrypt-HiddenDisk-HiddenFS-v1",
     };
 
-    let ct = cipher
-        .encrypt(&nonce, Payload { msg: &pt, aad })
-        .map_err(|_| YeCryptError::PqcError("Failed to encrypt virtual FS".into()))?;
+    let ct = aead_encrypt(cipher_suite, master_key, &nonce_bytes, &pt, aad)?;
 
     // Layout at data_offset: [u64 ct_len][24B nonce][ct]
     let total_needed = 8u64 + 24u64 + ct.len() as u64;
@@ -313,6 +368,7 @@ fn read_encrypted_fs(
     data_len: u64,
     master_key: &[u8; 32],
     kind: DiskVolumeKind,
+    cipher_suite: CipherSuite,
 ) -> Result<BTreeMap<String, FsNode>> {
     file.seek(SeekFrom::Start(data_offset))?;
     let mut len_buf = [0u8; 8];
@@ -327,16 +383,13 @@ fn read_encrypted_fs(
     let mut ct = vec![0u8; ct_len as usize];
     file.read_exact(&mut ct)?;
 
-    let cipher = XChaCha20Poly1305::new(master_key.into());
-    let nonce = XNonce::from(nonce_bytes);
     let aad: &[u8] = match kind {
         DiskVolumeKind::Outer => b"YeCrypt-HiddenDisk-OuterFS-v1",
         DiskVolumeKind::Hidden => b"YeCrypt-HiddenDisk-HiddenFS-v1",
     };
 
     let pt = Zeroizing::new(
-        cipher
-            .decrypt(&nonce, Payload { msg: &ct, aad })
+        aead_decrypt(cipher_suite, master_key, &nonce_bytes, &ct, aad)
             .map_err(|_| YeCryptError::InvalidKey("Failed to authenticate virtual disk payload".into()))?,
     );
     deserialize_fs(&pt)
@@ -364,6 +417,9 @@ pub fn create_hidden_disk(
     outer_passphrase: &str,
     hidden_passphrase: Option<&str>,
     hidden_percent: u8,
+    outer_label: Option<&str>,
+    hidden_label: Option<&str>,
+    cipher_suite: CipherSuite,
 ) -> Result<HiddenDiskCreateResult> {
     if size_mb < 8 || size_mb > 16_384 {
         return Err(YeCryptError::InvalidPath(
@@ -414,6 +470,10 @@ pub fn create_hidden_disk(
         data_offset: DATA_START_OFFSET,
         data_len: usable_bytes,
         master_key: outer_key,
+        label: outer_label
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        cipher: cipher_suite,
     };
     let outer_slot = encrypt_header_slot(outer_passphrase, &outer_header)?;
 
@@ -429,6 +489,7 @@ pub fn create_hidden_disk(
         usable_bytes,
         &outer_header.master_key,
         DiskVolumeKind::Outer,
+        cipher_suite,
         &empty_nodes,
     )?;
 
@@ -441,6 +502,10 @@ pub fn create_hidden_disk(
             data_offset: hidden_offset,
             data_len: hidden_bytes,
             master_key: hidden_key,
+            label: hidden_label
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            cipher: cipher_suite,
         };
         let hidden_slot = encrypt_header_slot(hp, &hidden_header)?;
         file.seek(SeekFrom::Start(HIDDEN_HEADER_OFFSET))?;
@@ -451,6 +516,7 @@ pub fn create_hidden_disk(
             hidden_bytes,
             &hidden_header.master_key,
             DiskVolumeKind::Hidden,
+            cipher_suite,
             &empty_nodes,
         )?;
         Some(hidden_bytes)
@@ -520,11 +586,14 @@ pub fn unlock_hidden_disk(
         header.data_len,
         &header.master_key,
         header.kind,
+        header.cipher,
     )?;
 
     Ok(UnlockedDiskVolume {
         container_path: container_path.to_path_buf(),
         kind: header.kind,
+        cipher: header.cipher,
+        label: header.label.clone(),
         data_offset: header.data_offset,
         data_len: header.data_len,
         writable_limit,
@@ -546,6 +615,7 @@ impl UnlockedDiskVolume {
             self.writable_limit,
             &self.master_key,
             self.kind,
+            self.cipher,
             &self.nodes,
         )
     }
@@ -746,6 +816,68 @@ impl UnlockedDiskVolume {
         }
         self.persist()
     }
+
+    /// Recursively imports a host folder into `disk_dir` and persists once atomically.
+    pub fn import_folder(&mut self, host_dir: &Path, raw_disk_dir: &str) -> Result<usize> {
+        if !host_dir.is_dir() {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Folder not found: {}",
+                host_dir.display()
+            )));
+        }
+        let folder_name = host_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| YeCryptError::InvalidPath("Invalid folder name".into()))?;
+        let base_dir = normalize_disk_path(raw_disk_dir);
+        let root_target = if base_dir == "/" {
+            format!("/{folder_name}")
+        } else {
+            format!("{base_dir}/{folder_name}")
+        };
+
+        let snapshot = self.nodes.clone();
+        let now = Utc::now().timestamp().max(0) as u64;
+        self.nodes
+            .entry(root_target.clone())
+            .or_insert(FsNode::Dir { modified_unix: now });
+
+        let mut imported_files = 0usize;
+        for entry in walkdir::WalkDir::new(host_dir) {
+            let entry = entry.map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+            let rel = entry
+                .path()
+                .strip_prefix(host_dir)
+                .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+            if rel.as_os_str().is_empty() {
+                continue;
+            }
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            let disk_path = normalize_disk_path(&format!("{root_target}/{rel_str}"));
+
+            if entry.file_type().is_dir() {
+                self.nodes
+                    .entry(disk_path)
+                    .or_insert(FsNode::Dir { modified_unix: now });
+            } else if entry.file_type().is_file() {
+                let data = fs::read(entry.path())?;
+                self.nodes.insert(
+                    disk_path,
+                    FsNode::File {
+                        data,
+                        modified_unix: now,
+                    },
+                );
+                imported_files += 1;
+            }
+        }
+
+        if let Err(e) = self.persist() {
+            self.nodes = snapshot;
+            return Err(e);
+        }
+        Ok(imported_files)
+    }
 }
 
 #[cfg(test)]
@@ -763,8 +895,17 @@ mod tests {
     #[test]
     fn outer_and_hidden_volumes_are_isolated_and_deniable() {
         let container = temp_file("deniable_disk.dat");
-        let res = create_hidden_disk(&container, 8, "outer-pass-123", Some("hidden-pass-999"), 40)
-            .expect("create hidden disk");
+        let res = create_hidden_disk(
+            &container,
+            8,
+            "outer-pass-123",
+            Some("hidden-pass-999"),
+            40,
+            Some("Public Docs"),
+            Some("Secret Vault"),
+            CipherSuite::Aes256Gcm,
+        )
+        .expect("create hidden disk");
         assert_eq!(res.total_bytes, 8 * 1024 * 1024);
         assert!(res.hidden_capacity_bytes.is_some());
 
@@ -777,6 +918,8 @@ mod tests {
         {
             let mut outer = unlock_hidden_disk(&container, "outer-pass-123", None).unwrap();
             assert_eq!(outer.kind, DiskVolumeKind::Outer);
+            assert_eq!(outer.cipher, CipherSuite::Aes256Gcm);
+            assert_eq!(outer.label.as_deref(), Some("Public Docs"));
             outer
                 .write_file("/decoy.txt", b"normal tax documents".to_vec())
                 .unwrap();
@@ -786,6 +929,7 @@ mod tests {
         {
             let mut hidden = unlock_hidden_disk(&container, "hidden-pass-999", None).unwrap();
             assert_eq!(hidden.kind, DiskVolumeKind::Hidden);
+            assert_eq!(hidden.label.as_deref(), Some("Secret Vault"));
             // Outer file must NOT be visible in Hidden volume
             assert!(hidden.list_entries("/").unwrap().is_empty());
             hidden

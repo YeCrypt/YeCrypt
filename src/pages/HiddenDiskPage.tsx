@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   ArrowUp,
   CheckCircle2,
+  Clock,
   Download,
   Eye,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   HardDrive,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -22,20 +24,31 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
-import type { DiskEntryInfo, MountedDiskInfo } from "../types/crypto";
+import type { CipherSuite, DiskEntryInfo, MountedDiskInfo } from "../types/crypto";
 
 const DRIVE_LETTERS = ["", "Z:", "Y:", "X:", "W:", "V:"];
-const SIZE_PRESETS = [16, 32, 64, 128, 256, 512, 1024];
+const SIZE_PRESETS = [
+  { label: "16 MB", mb: 16 },
+  { label: "64 MB", mb: 64 },
+  { label: "256 MB", mb: 256 },
+  { label: "1 GB", mb: 1024 },
+  { label: "4 GB", mb: 4096 },
+];
 
 export function HiddenDiskPage() {
   const [tab, setTab] = useState<"mount" | "create">("mount");
 
   // Create form
   const [createPath, setCreatePath] = useState("");
-  const [sizeMb, setSizeMb] = useState(64);
+  const [sizeValue, setSizeValue] = useState(64);
+  const [sizeUnit, setSizeUnit] = useState<"MB" | "GB">("MB");
+  const sizeMb = Math.max(8, Math.min(16384, sizeUnit === "GB" ? sizeValue * 1024 : sizeValue));
   const [outerPass, setOuterPass] = useState("");
+  const [outerLabel, setOuterLabel] = useState("");
+  const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
   const [enableHidden, setEnableHidden] = useState(true);
   const [hiddenPass, setHiddenPass] = useState("");
+  const [hiddenLabel, setHiddenLabel] = useState("");
   const [hiddenPercent, setHiddenPercent] = useState(40);
   const [showCreatePasses, setShowCreatePasses] = useState(false);
 
@@ -44,6 +57,7 @@ export function HiddenDiskPage() {
   const [mountPass, setMountPass] = useState("");
   const [protectHiddenPass, setProtectHiddenPass] = useState("");
   const [driveLetter, setDriveLetter] = useState("Z:");
+  const [autoDismountMinutes, setAutoDismountMinutes] = useState<number>(15);
   const [showMountPasses, setShowMountPasses] = useState(false);
 
   // Mounted state & browser
@@ -52,6 +66,8 @@ export function HiddenDiskPage() {
   const [currentDir, setCurrentDir] = useState("/");
   const [entries, setEntries] = useState<DiskEntryInfo[]>([]);
   const [newFolderName, setNewFolderName] = useState("");
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -87,6 +103,15 @@ export function HiddenDiskPage() {
     void refreshMounts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!mounts.some((m) => m.autoDismountMinutes != null)) return;
+    const id = window.setInterval(() => {
+      void refreshMounts();
+    }, 5000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mounts]);
 
   const loadDir = async (mountId: string, dirPath: string) => {
     try {
@@ -141,6 +166,9 @@ export function HiddenDiskPage() {
         outerPassphrase: outerPass,
         hiddenPassphrase: enableHidden ? hiddenPass : null,
         hiddenPercent,
+        outerLabel: outerLabel.trim() || null,
+        hiddenLabel: enableHidden ? hiddenLabel.trim() || null : null,
+        cipher,
       });
       setNotice(
         `Created ${formatBytes(res.totalBytes)} deniable container${
@@ -151,7 +179,9 @@ export function HiddenDiskPage() {
       );
       setMountPath(res.containerPath);
       setOuterPass("");
+      setOuterLabel("");
       setHiddenPass("");
+      setHiddenLabel("");
       setTab("mount");
     } catch (err) {
       setError(String(err));
@@ -177,6 +207,7 @@ export function HiddenDiskPage() {
         passphrase: mountPass,
         protectHiddenPassphrase: protectHiddenPass.trim() || null,
         driveLetter: driveLetter || null,
+        autoDismountMinutes: autoDismountMinutes > 0 ? autoDismountMinutes : null,
       });
       setMountPass("");
       setProtectHiddenPass("");
@@ -298,6 +329,51 @@ export function HiddenDiskPage() {
     setBusyLabel(`Removing ${entry.name}...`);
     try {
       await api.diskDeleteEntry(activeMountId, entry.path);
+      await refreshMounts(activeMountId);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleUploadFolder = async () => {
+    if (!activeMountId) return;
+    const chosen = await open({
+      directory: true,
+      multiple: false,
+      title: "Import Entire Folder into Encrypted Virtual Disk",
+    });
+    if (!chosen || Array.isArray(chosen)) return;
+    setBusy(true);
+    setBusyLabel("Encrypting folder contents into virtual disk...");
+    try {
+      const count = await api.diskImportFolder(activeMountId, chosen, currentDir);
+      await refreshMounts(activeMountId);
+      setNotice(`Encrypted and imported folder (${count} file(s)) into virtual volume.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleConfirmRename = async (entry: DiskEntryInfo) => {
+    if (!activeMountId) return;
+    const clean = renameValue.trim().replace(/[/\\]/g, "");
+    if (!clean || clean === entry.name) {
+      setRenamingPath(null);
+      return;
+    }
+    const parent = entry.path.slice(0, entry.path.lastIndexOf("/"));
+    const toPath = parent ? `${parent}/${clean}` : `/${clean}`;
+    setBusy(true);
+    setBusyLabel(`Renaming ${entry.name} to ${clean}...`);
+    try {
+      await api.diskRenameEntry(activeMountId, entry.path, toPath);
+      setRenamingPath(null);
       await refreshMounts(activeMountId);
     } catch (err) {
       setError(String(err));
@@ -435,33 +511,122 @@ export function HiddenDiskPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                Total Size (MB)
+                Custom Size (8 MB – 16 GB)
               </label>
-              <select
-                value={sizeMb}
-                onChange={(e) => setSizeMb(Number(e.target.value))}
-                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-              >
-                {SIZE_PRESETS.map((mb) => (
-                  <option key={mb} value={mb}>
-                    {mb >= 1024 ? `${mb / 1024} GB (${mb} MB)` : `${mb} MB`}
-                  </option>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={sizeUnit === "GB" ? 1 : 8}
+                  max={sizeUnit === "GB" ? 16 : 16384}
+                  value={sizeValue}
+                  onChange={(e) => setSizeValue(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <select
+                  value={sizeUnit}
+                  onChange={(e) => {
+                    const nextUnit = e.target.value as "MB" | "GB";
+                    if (nextUnit === "GB" && sizeUnit === "MB") {
+                      setSizeValue(Math.max(1, Math.round(sizeValue / 1024)));
+                    } else if (nextUnit === "MB" && sizeUnit === "GB") {
+                      setSizeValue(sizeValue * 1024);
+                    }
+                    setSizeUnit(nextUnit);
+                  }}
+                  className="rounded-xl border border-zinc-800/80 bg-black px-3 py-2.5 text-xs font-semibold text-zinc-200 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="MB">MB</option>
+                  <option value="GB">GB</option>
+                </select>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {SIZE_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => {
+                      if (p.mb >= 1024) {
+                        setSizeUnit("GB");
+                        setSizeValue(p.mb / 1024);
+                      } else {
+                        setSizeUnit("MB");
+                        setSizeValue(p.mb);
+                      }
+                    }}
+                    className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                      sizeMb === p.mb
+                        ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-300"
+                        : "border-zinc-800 bg-black text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Outer Volume Passphrase (Decoy / Normal)
+              Encryption Algorithm (AEAD)
             </label>
-            <input
-              type={showCreatePasses ? "text" : "password"}
-              value={outerPass}
-              onChange={(e) => setOuterPass(e.target.value)}
-              placeholder="Passphrase for the outer decoy volume..."
-              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-            />
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    id: "XChaCha20Poly1305",
+                    title: "XChaCha20-Poly1305",
+                    desc: "256-bit AEAD · 192-bit nonce · Fast in software",
+                  },
+                  {
+                    id: "Aes256Gcm",
+                    title: "AES-256-GCM",
+                    desc: "256-bit AEAD · FIPS-aligned · Hardware AES-NI",
+                  },
+                ] as const
+              ).map((alg) => (
+                <button
+                  key={alg.id}
+                  type="button"
+                  onClick={() => setCipher(alg.id)}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    cipher === alg.id
+                      ? "border-cyan-500/60 bg-cyan-500/10 text-white"
+                      : "border-zinc-800/80 bg-black/60 text-zinc-400 hover:border-zinc-700"
+                  }`}
+                >
+                  <p className="text-xs font-semibold">{alg.title}</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">{alg.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                Outer Disk Name (optional, encrypted)
+              </label>
+              <input
+                type="text"
+                value={outerLabel}
+                onChange={(e) => setOuterLabel(e.target.value)}
+                placeholder="e.g. Personal Archive"
+                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                Outer Volume Passphrase (Decoy / Normal)
+              </label>
+              <input
+                type={showCreatePasses ? "text" : "password"}
+                value={outerPass}
+                onChange={(e) => setOuterPass(e.target.value)}
+                placeholder="Passphrase for the outer decoy volume..."
+                className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div className="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4">
@@ -483,7 +648,19 @@ export function HiddenDiskPage() {
             </label>
 
             {enableHidden && (
-              <div className="grid gap-3 border-t border-indigo-500/20 pt-3 md:grid-cols-2">
+              <div className="grid gap-3 border-t border-indigo-500/20 pt-3 md:grid-cols-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                    Hidden Disk Name (optional, encrypted)
+                  </label>
+                  <input
+                    type="text"
+                    value={hiddenLabel}
+                    onChange={(e) => setHiddenLabel(e.target.value)}
+                    placeholder="e.g. Cold Storage"
+                    className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+                  />
+                </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                     Hidden Volume Passphrase (must differ)
@@ -587,7 +764,7 @@ export function HiddenDiskPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                   Volume Passphrase (auto-detects Outer or Hidden)
@@ -603,15 +780,32 @@ export function HiddenDiskPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  Protect-Hidden Passphrase (optional when mounting Outer)
+                  Protect-Hidden Passphrase (optional)
                 </label>
                 <input
                   type={showMountPasses ? "text" : "password"}
                   value={protectHiddenPass}
                   onChange={(e) => setProtectHiddenPass(e.target.value)}
-                  placeholder="Prevents Outer writes from overwriting Hidden..."
+                  placeholder="Protects Hidden when mounting Outer..."
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                  Auto-Dismount on Inactivity
+                </label>
+                <select
+                  value={autoDismountMinutes}
+                  onChange={(e) => setAutoDismountMinutes(Number(e.target.value))}
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value={0}>Manual only (Never)</option>
+                  <option value={5}>After 5 minutes idle</option>
+                  <option value={15}>After 15 minutes idle</option>
+                  <option value={30}>After 30 minutes idle</option>
+                  <option value={60}>After 60 minutes idle</option>
+                </select>
               </div>
             </div>
 
@@ -662,6 +856,9 @@ export function HiddenDiskPage() {
                             >
                               {m.kind === "hidden" ? "Hidden Volume" : "Outer Volume"}
                             </span>
+                            <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                              {m.cipher === "Aes256Gcm" ? "AES-256-GCM" : "XChaCha20-Poly1305"}
+                            </span>
                             {m.protectHidden && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                                 <ShieldCheck className="h-3 w-3" />
@@ -673,8 +870,19 @@ export function HiddenDiskPage() {
                                 Drive {m.driveLetter}
                               </span>
                             )}
+                            {m.autoDismountMinutes && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                <Clock className="h-3 w-3" />
+                                Auto {m.autoDismountMinutes}m
+                              </span>
+                            )}
                           </div>
-                          <p className="mt-1.5 truncate font-mono text-xs text-zinc-300">
+                          {m.label && (
+                            <p className="mt-1.5 text-sm font-semibold text-white">
+                              {m.label}
+                            </p>
+                          )}
+                          <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
                             {m.containerPath}
                           </p>
                         </div>
@@ -764,6 +972,15 @@ export function HiddenDiskPage() {
                   <button
                     type="button"
                     disabled={busy}
+                    onClick={() => void handleUploadFolder()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20 disabled:opacity-40"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    Add Folder
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
                     onClick={() => void loadDir(activeMount.mountId, currentDir)}
                     className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-cyan-400/50"
                     title="Refresh"
@@ -788,26 +1005,60 @@ export function HiddenDiskPage() {
                       key={entry.path}
                       className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (entry.isDir) {
-                            void loadDir(activeMount.mountId, entry.path);
-                          }
-                        }}
-                        className={`flex min-w-0 flex-1 items-center gap-2.5 text-left ${
-                          entry.isDir
-                            ? "cursor-pointer font-semibold text-cyan-300 hover:underline"
-                            : "cursor-default text-zinc-200"
-                        }`}
-                      >
-                        {entry.isDir ? (
-                          <Folder className="h-4 w-4 shrink-0 text-cyan-400" />
-                        ) : (
-                          <FileIcon className="h-4 w-4 shrink-0 text-zinc-400" />
-                        )}
-                        <span className="truncate">{entry.name}</span>
-                      </button>
+                      {renamingPath === entry.path ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleConfirmRename(entry);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setRenamingPath(null);
+                            }}
+                            className="w-full max-w-xs rounded-lg border border-cyan-500/50 bg-black px-2.5 py-1 text-xs text-white focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/30"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingPath(null)}
+                            className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-700"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (entry.isDir) {
+                              void loadDir(activeMount.mountId, entry.path);
+                            }
+                          }}
+                          className={`flex min-w-0 flex-1 items-center gap-2.5 text-left ${
+                            entry.isDir
+                              ? "cursor-pointer font-semibold text-cyan-300 hover:underline"
+                              : "cursor-default text-zinc-200"
+                          }`}
+                        >
+                          {entry.isDir ? (
+                            <Folder className="h-4 w-4 shrink-0 text-cyan-400" />
+                          ) : (
+                            <FileIcon className="h-4 w-4 shrink-0 text-zinc-400" />
+                          )}
+                          <span className="truncate">{entry.name}</span>
+                        </button>
+                      )}
 
                       <span className="shrink-0 font-mono text-[11px] text-zinc-500">
                         {entry.isDir ? "Folder" : formatBytes(entry.size)}
@@ -824,6 +1075,17 @@ export function HiddenDiskPage() {
                             Extract
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingPath(entry.path);
+                            setRenameValue(entry.name);
+                          }}
+                          className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-cyan-400/50"
+                          title="Rename"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handleDeleteEntry(entry)}

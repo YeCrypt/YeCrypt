@@ -11,6 +11,7 @@ import {
   Flame,
   FolderCheck,
   FolderCog,
+  HardDrive,
   Hash,
   History,
   Info,
@@ -142,6 +143,13 @@ const quickActionGroups = [
         desc: "Hide .yec in PNG / WAV",
         icon: EyeOff,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/disks",
+        title: "Hidden Disks",
+        desc: "Deniable Outer + Hidden volumes",
+        icon: HardDrive,
+        accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/metadata",

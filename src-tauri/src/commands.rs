@@ -27,6 +27,7 @@ use crate::crypto::hasher::{
 use crate::crypto::hidden_disk::{
     create_hidden_disk, DiskEntryInfo, HiddenDiskCreateResult,
 };
+use crate::crypto::types::CipherSuite;
 use crate::crypto::manifest::{
     create_folder_manifest, verify_folder_manifest, ManifestCreateResult, ManifestVerifyReport,
 };
@@ -1790,6 +1791,9 @@ pub async fn create_hidden_disk_cmd(
     outer_passphrase: String,
     hidden_passphrase: Option<String>,
     hidden_percent: u8,
+    outer_label: Option<String>,
+    hidden_label: Option<String>,
+    cipher: Option<CipherSuite>,
 ) -> Result<HiddenDiskCreateResult> {
     let p_clone = container_path.clone();
     let res = tokio::task::spawn_blocking(move || {
@@ -1799,6 +1803,9 @@ pub async fn create_hidden_disk_cmd(
             &outer_passphrase,
             hidden_passphrase.as_deref().filter(|s| !s.is_empty()),
             hidden_percent,
+            outer_label.as_deref(),
+            hidden_label.as_deref(),
+            cipher.unwrap_or(CipherSuite::XChaCha20Poly1305),
         )
     })
     .await
@@ -1828,6 +1835,7 @@ pub async fn mount_hidden_disk(
     passphrase: String,
     protect_hidden_passphrase: Option<String>,
     drive_letter: Option<String>,
+    auto_dismount_minutes: Option<u64>,
 ) -> Result<MountedDiskInfo> {
     let mgr = (*disks).clone();
     tokio::task::spawn_blocking(move || {
@@ -1836,6 +1844,7 @@ pub async fn mount_hidden_disk(
             &passphrase,
             protect_hidden_passphrase.as_deref().filter(|s| !s.is_empty()),
             drive_letter,
+            auto_dismount_minutes,
         )
     })
     .await
@@ -1902,4 +1911,27 @@ pub fn disk_delete_entry(
     disk_path: String,
 ) -> Result<()> {
     disks.delete_entry(&mount_id, &disk_path)
+}
+
+#[tauri::command]
+pub fn disk_rename_entry(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    from_path: String,
+    to_path: String,
+) -> Result<()> {
+    disks.rename_entry(&mount_id, &from_path, &to_path)
+}
+
+#[tauri::command]
+pub async fn disk_import_folder(
+    disks: State<'_, MountedDiskManager>,
+    mount_id: String,
+    host_dir: String,
+    disk_dir: String,
+) -> Result<usize> {
+    let mgr = (*disks).clone();
+    tokio::task::spawn_blocking(move || mgr.import_folder(&mount_id, &host_dir, &disk_dir))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }

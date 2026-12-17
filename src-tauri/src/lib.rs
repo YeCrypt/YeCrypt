@@ -261,6 +261,8 @@ pub fn run() {
             commands::disk_import_file,
             commands::disk_extract_file,
             commands::disk_delete_entry,
+            commands::disk_rename_entry,
+            commands::disk_import_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

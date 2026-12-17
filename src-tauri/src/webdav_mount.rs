@@ -2,17 +2,25 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::hidden_disk::{
     normalize_disk_path, unlock_hidden_disk, DiskEntryInfo, DiskVolumeKind, UnlockedDiskVolume,
 };
+use crate::crypto::types::CipherSuite;
 use crate::error::{Result, YeCryptError};
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +28,8 @@ pub struct MountedDiskInfo {
     pub mount_id: String,
     pub container_path: String,
     pub kind: DiskVolumeKind,
+    pub cipher: CipherSuite,
+    pub label: Option<String>,
     pub protect_hidden: bool,
     pub drive_letter: Option<String>,
     pub webdav_url: String,
@@ -27,17 +37,23 @@ pub struct MountedDiskInfo {
     pub mount_note: Option<String>,
     pub used_bytes: u64,
     pub writable_bytes: u64,
+    pub auto_dismount_minutes: Option<u64>,
+    pub expires_at_unix: Option<u64>,
 }
 
 struct MountedEntry {
     mount_id: String,
     container_path: String,
     kind: DiskVolumeKind,
+    cipher: CipherSuite,
+    label: Option<String>,
     protect_hidden: bool,
     drive_letter: Option<String>,
     port: u16,
     explorer_mounted: bool,
     mount_note: Option<String>,
+    auto_dismount_minutes: Option<u64>,
+    last_activity_unix: Arc<AtomicU64>,
     volume: Arc<Mutex<UnlockedDiskVolume>>,
     stop_flag: Arc<AtomicBool>,
 }
@@ -49,7 +65,37 @@ pub struct MountedDiskManager {
 
 impl MountedDiskManager {
     pub fn new() -> Self {
-        Self::default()
+        let mgr = Self::default();
+        let mounts_ref = Arc::clone(&mgr.mounts);
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(5));
+            let now = now_unix();
+            let expired: Vec<MountedEntry> = {
+                let Ok(mut guard) = mounts_ref.lock() else {
+                    continue;
+                };
+                let expired_ids: Vec<String> = guard
+                    .iter()
+                    .filter_map(|(id, e)| {
+                        let mins = e.auto_dismount_minutes?;
+                        let last = e.last_activity_unix.load(Ordering::Relaxed);
+                        if now.saturating_sub(last) >= mins.saturating_mul(60) {
+                            Some(id.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                expired_ids
+                    .into_iter()
+                    .filter_map(|id| guard.remove(&id))
+                    .collect()
+            };
+            for entry in expired {
+                teardown_entry(entry);
+            }
+        });
+        mgr
     }
 
     pub fn mount(
@@ -58,6 +104,7 @@ impl MountedDiskManager {
         passphrase: &str,
         protect_hidden_passphrase: Option<&str>,
         drive_letter: Option<String>,
+        auto_dismount_minutes: Option<u64>,
     ) -> Result<MountedDiskInfo> {
         let vol = unlock_hidden_disk(
             Path::new(container_path),
@@ -65,6 +112,8 @@ impl MountedDiskManager {
             protect_hidden_passphrase,
         )?;
         let kind = vol.kind;
+        let cipher = vol.cipher;
+        let label = vol.label.clone();
         let protect_hidden = vol.protect_hidden;
 
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -74,6 +123,7 @@ impl MountedDiskManager {
 
         let volume = Arc::new(Mutex::new(vol));
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let last_activity_unix = Arc::new(AtomicU64::new(now_unix()));
         let mount_id = format!(
             "disk_{}_{}",
             chrono::Utc::now().timestamp_millis(),
@@ -82,8 +132,9 @@ impl MountedDiskManager {
 
         let srv_vol = Arc::clone(&volume);
         let srv_stop = Arc::clone(&stop_flag);
+        let srv_act = Arc::clone(&last_activity_unix);
         thread::spawn(move || {
-            run_webdav_loop(listener, srv_vol, srv_stop);
+            run_webdav_loop(listener, srv_vol, srv_stop, srv_act);
         });
 
         let normalized_drive = drive_letter
@@ -97,15 +148,21 @@ impl MountedDiskManager {
             None => (false, None),
         };
 
+        let auto_mins = auto_dismount_minutes.filter(|m| *m > 0);
+
         let entry = MountedEntry {
             mount_id: mount_id.clone(),
             container_path: container_path.to_string(),
             kind,
+            cipher,
+            label,
             protect_hidden,
             drive_letter: normalized_drive,
             port,
             explorer_mounted,
             mount_note,
+            auto_dismount_minutes: auto_mins,
+            last_activity_unix,
             volume,
             stop_flag,
         };
@@ -166,10 +223,13 @@ impl MountedDiskManager {
             .mounts
             .lock()
             .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
-        guard
+        let entry = guard
             .get(mount_id)
-            .map(|e| Arc::clone(&e.volume))
-            .ok_or_else(|| YeCryptError::InvalidPath("Mounted disk not found".into()))
+            .ok_or_else(|| YeCryptError::InvalidPath("Mounted disk not found".into()))?;
+        entry
+            .last_activity_unix
+            .store(now_unix(), Ordering::Relaxed);
+        Ok(Arc::clone(&entry.volume))
     }
 
     pub fn list_entries(&self, mount_id: &str, dir_path: &str) -> Result<Vec<DiskEntryInfo>> {
@@ -234,6 +294,22 @@ impl MountedDiskManager {
             .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
         guard.delete_entry(disk_path)
     }
+
+    pub fn rename_entry(&self, mount_id: &str, from_path: &str, to_path: &str) -> Result<()> {
+        let vol = self.get_volume(mount_id)?;
+        let mut guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.rename_entry(from_path, to_path)
+    }
+
+    pub fn import_folder(&self, mount_id: &str, host_dir: &str, disk_dir: &str) -> Result<usize> {
+        let vol = self.get_volume(mount_id)?;
+        let mut guard = vol
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+        guard.import_folder(Path::new(host_dir), disk_dir)
+    }
 }
 
 fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
@@ -241,10 +317,16 @@ fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
         .volume
         .lock()
         .map_err(|_| YeCryptError::PqcError("Disk volume lock poisoned".into()))?;
+    let last = entry.last_activity_unix.load(Ordering::Relaxed);
+    let expires_at_unix = entry
+        .auto_dismount_minutes
+        .map(|m| last.saturating_add(m.saturating_mul(60)));
     Ok(MountedDiskInfo {
         mount_id: entry.mount_id.clone(),
         container_path: entry.container_path.clone(),
         kind: entry.kind,
+        cipher: entry.cipher,
+        label: entry.label.clone(),
         protect_hidden: entry.protect_hidden,
         drive_letter: entry.drive_letter.clone(),
         webdav_url: format!("http://127.0.0.1:{}/", entry.port),
@@ -252,6 +334,8 @@ fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
         mount_note: entry.mount_note.clone(),
         used_bytes: guard.used_bytes(),
         writable_bytes: guard.writable_limit,
+        auto_dismount_minutes: entry.auto_dismount_minutes,
+        expires_at_unix,
     })
 }
 
@@ -310,6 +394,7 @@ fn run_webdav_loop(
     listener: TcpListener,
     volume: Arc<Mutex<UnlockedDiskVolume>>,
     stop_flag: Arc<AtomicBool>,
+    last_activity_unix: Arc<AtomicU64>,
 ) {
     while !stop_flag.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -317,6 +402,7 @@ fn run_webdav_loop(
                 if stop_flag.load(Ordering::SeqCst) {
                     break;
                 }
+                last_activity_unix.store(now_unix(), Ordering::Relaxed);
                 let vol = Arc::clone(&volume);
                 thread::spawn(move || {
                     let _ = handle_webdav_conn(stream, vol);

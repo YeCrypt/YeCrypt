@@ -44,11 +44,11 @@ const cryptoStack = [
   },
   {
     label: "Privacy & Stealth",
-    value: "Blind .yec · Privacy Blur · PDF/Office/EXIF Stripper · OS Trace Cleaner · Shredder",
+    value: "Hidden Virtual Disks (Outer + Invisible) · Blind .yec · Privacy Blur · PDF/Office/EXIF Stripper · OS Trace Cleaner · Shredder",
   },
   {
     label: "Vaults, Portable & Automation",
-    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · .yec-backup",
+    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · .yec-backup",
   },
   {
     label: "Integrity, Hashing & Audit",

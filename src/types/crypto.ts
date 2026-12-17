@@ -701,6 +701,8 @@ export interface MountedDiskInfo {
   mountId: string;
   containerPath: string;
   kind: DiskVolumeKind;
+  cipher: CipherSuite;
+  label: string | null;
   protectHidden: boolean;
   driveLetter: string | null;
   webdavUrl: string;
@@ -708,4 +710,6 @@ export interface MountedDiskInfo {
   mountNote: string | null;
   usedBytes: number;
   writableBytes: number;
+  autoDismountMinutes: number | null;
+  expiresAtUnix: number | null;
 }

@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddOtpRequest,
   ArchiveListingResult,
+  CipherSuite,
   DiskEntryInfo,
   HiddenDiskCreateResult,
   MountedDiskInfo,
@@ -393,12 +394,16 @@ export const api = {
     outerPassphrase: string;
     hiddenPassphrase: string | null;
     hiddenPercent: number;
+    outerLabel: string | null;
+    hiddenLabel: string | null;
+    cipher: CipherSuite;
   }) => invoke<HiddenDiskCreateResult>("create_hidden_disk_cmd", params),
   mountHiddenDisk: (params: {
     containerPath: string;
     passphrase: string;
     protectHiddenPassphrase: string | null;
     driveLetter: string | null;
+    autoDismountMinutes: number | null;
   }) => invoke<MountedDiskInfo>("mount_hidden_disk", params),
   dismountHiddenDisk: (mountId: string) =>
     invoke<void>("dismount_hidden_disk", { mountId }),
@@ -415,6 +420,10 @@ export const api = {
     invoke<void>("disk_extract_file", { mountId, diskPath, hostDest }),
   diskDeleteEntry: (mountId: string, diskPath: string) =>
     invoke<void>("disk_delete_entry", { mountId, diskPath }),
+  diskRenameEntry: (mountId: string, fromPath: string, toPath: string) =>
+    invoke<void>("disk_rename_entry", { mountId, fromPath, toPath }),
+  diskImportFolder: (mountId: string, hostDir: string, diskDir: string) =>
+    invoke<number>("disk_import_folder", { mountId, hostDir, diskDir }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };
