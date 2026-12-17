@@ -33,6 +33,7 @@ import {
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
+import { api } from "../lib/tauri";
 
 interface NavSection {
   title: string | null;
@@ -103,6 +104,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem("yecrypt:sidebar-collapsed");
@@ -141,6 +143,31 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
         return next;
       });
     }
+  }, [pathname]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshCounts = () => {
+      Promise.all([
+        api.listPasswordMetadata().catch(() => []),
+        api.listEnvMetadata().catch(() => []),
+        api.listOtpCodes().catch(() => []),
+      ]).then(([pws, envs, otps]) => {
+        if (active) {
+          setVaultCounts({
+            passwords: pws.length,
+            envs: envs.length,
+            totp: otps.length,
+          });
+        }
+      });
+    };
+    refreshCounts();
+    const timer = window.setInterval(refreshCounts, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -265,32 +292,40 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span
-              title="ML-KEM-1024 (FIPS 203) + ML-DSA-87 (FIPS 204)"
-              className="hidden items-center gap-1.5 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-cyan-300 md:inline-flex"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-              NIST FIPS 203 · 204
-            </span>
-            <button
-              type="button"
-              onClick={toggleManualPrivacy}
-              title="Privacy Screen Blur — blurs 2FA codes, Secure Notes, and sensitive fields (also auto-triggers when window loses focus)"
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-                manualPrivacy
-                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
-                  : privacyBlur
-                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                  : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-              }`}
-            >
-              {privacyBlur ? (
-                <EyeOff className="h-3.5 w-3.5" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" />
-              )}
-              <span>{manualPrivacy ? "Privacy On" : "Privacy"}</span>
-            </button>
+            <div className="hidden items-center gap-1 rounded-xl border border-zinc-800/80 bg-zinc-950/90 px-2 py-1 text-[11px] font-medium lg:inline-flex">
+              <button
+                type="button"
+                onClick={() => navigate("/passwords")}
+                title="Stored Passwords"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
+              >
+                <LockKeyhole className="h-3 w-3 text-cyan-400" />
+                <span className="font-mono font-semibold text-white">{vaultCounts.passwords}</span>
+                <span className="text-zinc-500">PW</span>
+              </button>
+              <span className="text-zinc-800">·</span>
+              <button
+                type="button"
+                onClick={() => navigate("/env")}
+                title="Stored .env Projects"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
+              >
+                <FileCode2 className="h-3 w-3 text-indigo-400" />
+                <span className="font-mono font-semibold text-white">{vaultCounts.envs}</span>
+                <span className="text-zinc-500">Env</span>
+              </button>
+              <span className="text-zinc-800">·</span>
+              <button
+                type="button"
+                onClick={() => navigate("/authenticator")}
+                title="TOTP / HOTP Accounts"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-zinc-300 transition hover:bg-zinc-900 hover:text-emerald-300"
+              >
+                <ShieldCheck className="h-3 w-3 text-emerald-400" />
+                <span className="font-mono font-semibold text-white">{vaultCounts.totp}</span>
+                <span className="text-zinc-500">TOTP</span>
+              </button>
+            </div>
             {lockEnabled && (
               <button
                 type="button"
@@ -349,6 +384,34 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="border-t border-zinc-800/70 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleManualPrivacy();
+                      }}
+                      title="Privacy Screen Blur — blurs 2FA codes, Secure Notes, and sensitive fields (also auto-triggers when window loses focus)"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {privacyBlur ? (
+                          <EyeOff className="h-3.5 w-3.5 text-cyan-400" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5 text-zinc-400" />
+                        )}
+                        <span>Privacy Blur</span>
+                      </span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          manualPrivacy
+                            ? "bg-cyan-500/20 text-cyan-300"
+                            : "bg-zinc-800 text-zinc-500"
+                        }`}
+                      >
+                        {manualPrivacy ? "ON" : "OFF"}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
