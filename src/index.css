@@ -28,4 +28,14 @@
   ::-webkit-scrollbar-thumb:active {
     background: #3f3f46;
   }
+  main::-webkit-scrollbar-track {
+    background: #030305;
+  }
+  main::-webkit-scrollbar-thumb {
+    background: #27272a;
+    border-radius: 4px;
+  }
+  main::-webkit-scrollbar-thumb:hover {
+    background: #3f3f46;
+  }
 }
