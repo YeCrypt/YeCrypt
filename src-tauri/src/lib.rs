@@ -62,13 +62,21 @@ fn parse_launch_action() -> Option<LaunchAction> {
         }
         let p = Path::new(arg);
         if p.exists() {
-            let is_yec = p
+            let ext = p
                 .extension()
                 .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("yec"))
-                .unwrap_or(false);
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let action = match ext.as_str() {
+                "yec" | "part001" => "decrypt",
+                "yec-backup" => "backup",
+                "yec-manifest" => "manifest",
+                "yecrypt-key" => "keyvault",
+                "yecsig" | "yesig" => "signatures",
+                _ => "encrypt",
+            };
             return Some(LaunchAction {
-                action: if is_yec { "decrypt" } else { "encrypt" }.into(),
+                action: action.into(),
                 path: arg.clone(),
             });
         }

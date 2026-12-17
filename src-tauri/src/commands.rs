@@ -835,6 +835,45 @@ fn reg_delete(key: &str) {
         .output();
 }
 
+#[cfg(target_os = "windows")]
+const YECRYPT_FILE_ASSOCS: &[(&str, &str, &str)] = &[
+    (
+        ".yec",
+        "YeCrypt.EncryptedFile",
+        "YeCrypt Post-Quantum Encrypted Binary",
+    ),
+    (
+        ".yec-backup",
+        "YeCrypt.VaultBackup",
+        "YeCrypt Encrypted Vault Backup",
+    ),
+    (
+        ".yec-manifest",
+        "YeCrypt.FolderManifest",
+        "YeCrypt Signed Folder Manifest",
+    ),
+    (
+        ".yecrypt-key",
+        "YeCrypt.Keypair",
+        "YeCrypt Post-Quantum Keypair",
+    ),
+    (
+        ".yecsig",
+        "YeCrypt.Signature",
+        "YeCrypt Detached Digital Signature",
+    ),
+    (
+        ".yesig",
+        "YeCrypt.Signature",
+        "YeCrypt Detached Digital Signature",
+    ),
+    (
+        ".part001",
+        "YeCrypt.SplitShard",
+        "YeCrypt Split Binary Shard",
+    ),
+];
+
 #[tauri::command]
 pub fn get_windows_integration_status() -> Result<WindowsIntegrationStatus> {
     let exe = std::env::current_exe()
@@ -843,7 +882,11 @@ pub fn get_windows_integration_status() -> Result<WindowsIntegrationStatus> {
 
     #[cfg(target_os = "windows")]
     {
-        let yec_associated = reg_query_exists(r"HKCU\Software\Classes\YeCrypt.EncryptedFile\shell\open\command");
+        let yec_associated = YECRYPT_FILE_ASSOCS.iter().all(|(_, prog_id, _)| {
+            reg_query_exists(&format!(
+                r"HKCU\Software\Classes\{prog_id}\shell\open\command"
+            ))
+        });
         let context_menu_installed =
             reg_query_exists(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt")
                 && reg_query_exists(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
@@ -870,23 +913,21 @@ pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus>
     {
         let exe = std::env::current_exe()?.display().to_string();
         if enable {
-            // 1. .yec file association -> opens Decrypt tab with file loaded
-            reg_add(r"HKCU\Software\Classes\.yec", None, "YeCrypt.EncryptedFile")?;
-            reg_add(
-                r"HKCU\Software\Classes\YeCrypt.EncryptedFile",
-                None,
-                "YeCrypt Post-Quantum Encrypted Binary",
-            )?;
-            reg_add(
-                r"HKCU\Software\Classes\YeCrypt.EncryptedFile\DefaultIcon",
-                None,
-                &format!("\"{exe}\",0"),
-            )?;
-            reg_add(
-                r"HKCU\Software\Classes\YeCrypt.EncryptedFile\shell\open\command",
-                None,
-                &format!("\"{exe}\" \"%1\""),
-            )?;
+            // 1. All YeCrypt file associations
+            for (ext, prog_id, desc) in YECRYPT_FILE_ASSOCS {
+                reg_add(&format!(r"HKCU\Software\Classes\{ext}"), None, prog_id)?;
+                reg_add(&format!(r"HKCU\Software\Classes\{prog_id}"), None, desc)?;
+                reg_add(
+                    &format!(r"HKCU\Software\Classes\{prog_id}\DefaultIcon"),
+                    None,
+                    &format!("\"{exe}\",0"),
+                )?;
+                reg_add(
+                    &format!(r"HKCU\Software\Classes\{prog_id}\shell\open\command"),
+                    None,
+                    &format!("\"{exe}\" \"%1\""),
+                )?;
+            }
 
             // 2. Explorer context menu ("Encrypt with YeCrypt") for files and folders
             for root in [
@@ -902,11 +943,16 @@ pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus>
                 )?;
             }
         } else {
-            reg_delete(r"HKCU\Software\Classes\.yec");
-            reg_delete(r"HKCU\Software\Classes\YeCrypt.EncryptedFile");
+            for (ext, prog_id, _) in YECRYPT_FILE_ASSOCS {
+                reg_delete(&format!(r"HKCU\Software\Classes\{ext}"));
+                reg_delete(&format!(r"HKCU\Software\Classes\{prog_id}"));
+            }
             reg_delete(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt");
             reg_delete(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
         }
+        let _ = std::process::Command::new("ie4uinit.exe")
+            .arg("-show")
+            .status();
     }
     get_windows_integration_status()
 }

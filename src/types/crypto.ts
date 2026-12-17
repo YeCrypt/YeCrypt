@@ -160,7 +160,7 @@ export interface GeneratedSecret {
 }
 
 export interface LaunchAction {
-  action: "encrypt" | "decrypt";
+  action: "encrypt" | "decrypt" | "backup" | "manifest" | "keyvault" | "signatures";
   path: string;
 }
 

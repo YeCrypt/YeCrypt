@@ -78,6 +78,14 @@ function AppShell() {
         if (!launch) return;
         if (launch.action === "decrypt") {
           navigate(`/decrypt?file=${encodeURIComponent(launch.path)}`);
+        } else if (launch.action === "backup") {
+          navigate("/settings?tab=vault");
+        } else if (launch.action === "manifest") {
+          navigate("/manifest");
+        } else if (launch.action === "keyvault") {
+          navigate("/keys");
+        } else if (launch.action === "signatures") {
+          navigate("/signatures");
         } else {
           navigate(`/encrypt?target=${encodeURIComponent(launch.path)}`);
         }

@@ -42,6 +42,17 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
+  const initialTab = new URLSearchParams(window.location.search).get("tab");
+  const [activeTab, setActiveTab] = useState<
+    "security" | "vault" | "desktop" | "audit" | "license"
+  >(
+    initialTab === "vault" ||
+      initialTab === "desktop" ||
+      initialTab === "audit" ||
+      initialTab === "license"
+      ? initialTab
+      : "security"
+  );
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
     timeoutMinutes: 5,
@@ -379,13 +390,51 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-bold tracking-tight text-white">
-          Security &amp; Desktop Settings
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Configure inactivity Master Lock and Windows Explorer integration (.yec association &amp; right-click menu).
-        </p>
+      <header className="space-y-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            Security &amp; Desktop Settings
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            Configure Master Lock, hardware keys, vault backups, Explorer integration, and YeDawa licensing.
+          </p>
+        </div>
+
+        <nav className="flex flex-wrap gap-2 border-b border-zinc-800/80 pb-3">
+          {(
+            [
+              { id: "security", label: "Security & Lock", icon: Lock },
+              { id: "vault", label: "Vault & Backup", icon: Archive },
+              { id: "desktop", label: "Desktop & Storage", icon: Monitor },
+              { id: "audit", label: "Password Audit", icon: ShieldCheck },
+              { id: "license", label: "License", icon: Sparkles },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                  active
+                    ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.12)]"
+                    : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                }`}
+              >
+                <Icon
+                  className={`h-3.5 w-3.5 ${
+                    active ? "text-cyan-400" : "text-zinc-500"
+                  }`}
+                />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {busy && (
@@ -409,7 +458,9 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </div>
       )}
 
-      {/* Master Lock Section */}
+      {activeTab === "security" && (
+        <>
+          {/* Master Lock Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -774,8 +825,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+        </>
+      )}
 
-      {/* Windows Explorer Integration */}
+      {activeTab === "desktop" && (
+        <>
+          {/* Windows Explorer Integration */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
@@ -928,8 +983,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
       </section>
+        </>
+      )}
 
-      {/* Full Vault Backup (.yec-backup) */}
+      {activeTab === "vault" && (
+        <>
+          {/* Full Vault Backup (.yec-backup) */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
@@ -1154,8 +1213,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
       </section>
+        </>
+      )}
 
-      {/* Offline Weak / Breach Password Checker */}
+      {activeTab === "audit" && (
+        <>
+          {/* Offline Weak / Breach Password Checker */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
@@ -1212,8 +1275,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+        </>
+      )}
 
-      {/* YeDawa Offline License */}
+      {activeTab === "license" && (
+        <>
+          {/* YeDawa Offline License */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1311,6 +1378,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
       </section>
+        </>
+      )}
 
       <PasswordGeneratorModal
         open={showGenModal}
