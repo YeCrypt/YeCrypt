@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   Binary,
+  ChevronDown,
   ChevronRight,
   Eraser,
   Eye,
@@ -95,10 +96,44 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("yecrypt:sidebar-collapsed");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleSection = (title: string) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [title]: !prev[title] };
+      try {
+        localStorage.setItem("yecrypt:sidebar-collapsed", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setMenuOpen(false);
+    const parentSection = navSections.find(
+      (s) => s.title && s.items.some((item) => item.to === pathname)
+    );
+    if (parentSection?.title && collapsedSections[parentSection.title]) {
+      setCollapsedSections((prev) => {
+        const next = { ...prev, [parentSection.title!]: false };
+        try {
+          localStorage.setItem("yecrypt:sidebar-collapsed", JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -147,42 +182,57 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
       <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
 
         <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
-          {navSections.map((section, idx) => (
-            <div
-              key={section.title ?? `section-${idx}`}
-              className={
-                section.divider ? "border-t border-zinc-800/70 pt-3" : ""
-              }
-            >
-              {section.title && (
-                <p className="mb-1 px-3.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                  {section.title}
-                </p>
-              )}
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end}
-                      className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
-                          isActive
-                            ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
-                            : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
-                        }`
-                      }
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
+          {navSections.map((section, idx) => {
+            const isCollapsed = Boolean(section.title && collapsedSections[section.title]);
+            return (
+              <div
+                key={section.title ?? `section-${idx}`}
+                className={
+                  section.divider ? "border-t border-zinc-800/70 pt-3" : ""
+                }
+              >
+                {section.title && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.title!)}
+                    aria-expanded={!isCollapsed}
+                    className="mb-1 flex w-full items-center justify-between rounded-lg px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 transition hover:bg-zinc-900/60 hover:text-zinc-300"
+                  >
+                    <span>{section.title}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        isCollapsed ? "-rotate-90" : ""
+                      }`}
+                    />
+                  </button>
+                )}
+                {!isCollapsed && (
+                  <div className="space-y-0.5">
+                    {section.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          end={item.end}
+                          className={({ isActive }) =>
+                            `flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
+                              isActive
+                                ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
+                                : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
+                            }`
+                          }
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
       </aside>
 
