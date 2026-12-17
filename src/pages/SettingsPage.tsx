@@ -26,6 +26,7 @@ import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   HardwareKeySummary,
+  LicenseStatus,
   LockConfigPublic,
   PasswordCheckReport,
   PortableStatus,
@@ -61,6 +62,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [newProfileName, setNewProfileName] = useState("");
   const [hwKeys, setHwKeys] = useState<HardwareKeySummary[]>([]);
   const [hwLabel, setHwLabel] = useState("");
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
+  const [licenseInput, setLicenseInput] = useState("");
   const [checkPwInput, setCheckPwInput] = useState("");
   const [checkPwReport, setCheckPwReport] = useState<PasswordCheckReport | null>(null);
   const [backupPass, setBackupPass] = useState("");
@@ -84,6 +87,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     api.getPortableStatus().then(setPortable).catch(() => {});
     api.listVaultProfiles().then(setProfiles).catch(() => {});
     api.listHardwareKeys().then(setHwKeys).catch(() => {});
+    api.getLicenseStatus().then(setLicenseStatus).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1055,6 +1059,105 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             )}
           </div>
         )}
+      </section>
+
+      {/* YeDawa Offline License */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                YeDawa Offline License
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Activate a cryptographically signed Ed25519 license key (YEDW1...) 100% offline.
+              </p>
+            </div>
+          </div>
+          {licenseStatus?.valid ? (
+            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+              {licenseStatus.tier} &bull; Verified
+            </span>
+          ) : (
+            <span className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs font-medium text-zinc-400">
+              Community / Unactivated
+            </span>
+          )}
+        </div>
+
+        {licenseStatus?.valid && (
+          <div className="grid gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-zinc-500">Holder</span>
+              <p className="font-semibold text-white">
+                {licenseStatus.holderName}
+                {licenseStatus.holderEmail ? ` (${licenseStatus.holderEmail})` : ""}
+              </p>
+            </div>
+            <div>
+              <span className="text-zinc-500">License ID &amp; Seats</span>
+              <p className="font-mono text-cyan-300">
+                {licenseStatus.licenseId} &bull; {licenseStatus.seats} seat(s)
+              </p>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-zinc-500">Validity</span>
+                <p className="text-zinc-200">
+                  {licenseStatus.expiresAtUnix === 0
+                    ? "Perpetual / Lifetime"
+                    : new Date(licenseStatus.expiresAtUnix * 1000).toLocaleDateString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await api.clearLicense();
+                  setLicenseStatus(await api.getLicenseStatus());
+                  setMessage("License removed.");
+                }}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+              >
+                Deactivate
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={licenseInput}
+            onChange={(e) => setLicenseInput(e.target.value)}
+            placeholder="Paste YeDawa license key (YEDW1....)..."
+            className="min-w-60 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={busy || !licenseInput.trim()}
+            onClick={async () => {
+              setError(null);
+              setBusy(true);
+              try {
+                const st = await api.activateLicense(licenseInput.trim());
+                setLicenseStatus(st);
+                setLicenseInput("");
+                setMessage(`Activated YeDawa ${st.tier} license for ${st.holderName}!`);
+              } catch (err) {
+                setError(String(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Activate License
+          </button>
+        </div>
       </section>
 
       <PasswordGeneratorModal

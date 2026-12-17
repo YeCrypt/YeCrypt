@@ -7,6 +7,7 @@ pub mod env_vault;
 pub mod error;
 pub mod hardware_key;
 pub mod history;
+pub mod license;
 pub mod lock;
 pub mod notes;
 pub mod passwords;
@@ -24,6 +25,7 @@ use crypto::signatures::SigningVault;
 use env_vault::EnvVault;
 use hardware_key::HardwareKeyVault;
 use history::OperationHistory;
+use license::LicenseStore;
 use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
 use passwords::PasswordVault;
@@ -101,6 +103,8 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let hw_vault = HardwareKeyVault::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let license_store = LicenseStore::load(active_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let auth_vault =
                 AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -122,6 +126,7 @@ pub fn run() {
             app.manage(password_vault);
             app.manage(env_vault);
             app.manage(hw_vault);
+            app.manage(license_store);
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
@@ -226,6 +231,9 @@ pub fn run() {
             commands::set_hardware_key_unlock,
             commands::delete_hardware_key,
             commands::unlock_with_hardware_key,
+            commands::get_license_status,
+            commands::activate_license,
+            commands::clear_license,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

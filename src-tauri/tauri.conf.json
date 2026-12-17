@@ -40,6 +40,36 @@
         "name": "YeCrypt Encrypted Binary",
         "description": "YeCrypt Post-Quantum Encrypted Container",
         "mimeType": "application/x-yecrypt"
+      },
+      {
+        "ext": ["yec-backup"],
+        "name": "YeCrypt Vault Backup",
+        "description": "YeCrypt Encrypted Full Vault Backup",
+        "mimeType": "application/x-yecrypt-backup"
+      },
+      {
+        "ext": ["yec-manifest"],
+        "name": "YeCrypt Folder Manifest",
+        "description": "YeCrypt Signed Folder Integrity Manifest",
+        "mimeType": "application/x-yecrypt-manifest"
+      },
+      {
+        "ext": ["yecrypt-key"],
+        "name": "YeCrypt Keypair",
+        "description": "YeCrypt Post-Quantum Keypair File",
+        "mimeType": "application/x-yecrypt-key"
+      },
+      {
+        "ext": ["yecsig", "yesig"],
+        "name": "YeCrypt Digital Signature",
+        "description": "YeCrypt Detached ML-DSA-87 + Ed25519 Signature",
+        "mimeType": "application/x-yecrypt-signature"
+      },
+      {
+        "ext": ["part001"],
+        "name": "YeCrypt Split Shard",
+        "description": "YeCrypt Split Binary First Shard",
+        "mimeType": "application/x-yecrypt-part"
       }
     ]
   }

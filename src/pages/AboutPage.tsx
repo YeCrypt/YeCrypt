@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
 import { Cpu, Info, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "react-router";
 import yecryptLogo from "../assets/yecrypt-logo.png";
+import { api } from "../lib/tauri";
+import type { LicenseStatus } from "../types/crypto";
 
 const cryptoStack = [
   {
@@ -72,6 +75,12 @@ const guarantees = [
 ];
 
 export function AboutPage() {
+  const [license, setLicense] = useState<LicenseStatus | null>(null);
+
+  useEffect(() => {
+    api.getLicenseStatus().then(setLicense).catch(() => {});
+  }, []);
+
   return (
     <div className="space-y-6">
       <header>
@@ -100,6 +109,11 @@ export function AboutPage() {
             <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
               NIST FIPS 203 · 204
             </span>
+            {license?.valid && (
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                YeDawa {license.tier} ({license.holderName})
+              </span>
+            )}
           </div>
           <p className="text-sm text-zinc-400">
             Designed to protect files, folders, keys, notes, and 2FA tokens against classical and quantum threats.

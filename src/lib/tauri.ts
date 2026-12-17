@@ -29,6 +29,7 @@ import type {
   InspectReport,
   KeyPairSummary,
   LaunchAction,
+  LicenseStatus,
   LockConfigPublic,
   ManifestCreateResult,
   ManifestVerifyReport,
@@ -373,6 +374,10 @@ export const api = {
     invoke<void>("delete_hardware_key", { keyId }),
   unlockWithHardwareKey: () =>
     invoke<VerifyLockResult>("unlock_with_hardware_key"),
+  getLicenseStatus: () => invoke<LicenseStatus>("get_license_status"),
+  activateLicense: (token: string) =>
+    invoke<LicenseStatus>("activate_license", { token }),
+  clearLicense: () => invoke<void>("clear_license"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

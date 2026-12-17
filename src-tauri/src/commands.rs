@@ -61,6 +61,7 @@ use crate::env_vault::{
 use crate::hardware_key::{
     enroll_hardware_key_native, verify_hardware_key_native, HardwareKeySummary, HardwareKeyVault,
 };
+use crate::license::{LicenseStatus, LicenseStore};
 use crate::error::{Result, YeCryptError};
 use crate::history::{
     verify_history_output, HistorySnapshot, HistoryVerifyResult, OperationHistory,
@@ -1624,4 +1625,38 @@ pub async fn unlock_with_hardware_key(
         .await
         .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
     lock.reset_failed_attempts()
+}
+
+#[tauri::command]
+pub fn get_license_status(lic: State<'_, LicenseStore>) -> Result<LicenseStatus> {
+    lic.status()
+}
+
+#[tauri::command]
+pub fn activate_license(
+    lic: State<'_, LicenseStore>,
+    history: State<'_, OperationHistory>,
+    token: String,
+) -> Result<LicenseStatus> {
+    let status = lic.activate(&token)?;
+    history.record(
+        "Activate License",
+        status.license_id.as_deref().unwrap_or("YeDawa License"),
+        None,
+        &format!(
+            "{} · {} ({} seat(s))",
+            status
+                .tier
+                .map(|t| t.to_string())
+                .unwrap_or_else(|| "Licensed".into()),
+            status.holder_name.as_deref().unwrap_or(""),
+            status.seats
+        ),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn clear_license(lic: State<'_, LicenseStore>) -> Result<()> {
+    lic.clear()
 }

@@ -13,6 +13,7 @@ use yecrypt_lib::crypto::types::{
 };
 use yecrypt_lib::env_vault::EnvVault;
 use yecrypt_lib::error::{Result, YeCryptError};
+use yecrypt_lib::license::{generate_vendor_keypair, issue_signed_license, LicenseTier};
 use yecrypt_lib::notes::NotesVault;
 use yecrypt_lib::passwords::PasswordVault;
 use yecrypt_lib::portable::resolve_active_vault_dir;
@@ -80,6 +81,14 @@ COMMANDS:
     --passes <1|3|7>          Overwrite passes (default: 3)
 
   keys                  List PQC & Signing keys in the active vault
+  license-keygen <out>  Generate a YeDawa Ed25519 vendor signing keypair
+  license-issue         Issue a signed offline YeDawa license key (YEDW1...)
+    --vendor-key <path>       Vendor signing key JSON (required)
+    --tier <Personal|Pro|Business>  License tier (default: Pro)
+    --holder <name>           License holder name (required)
+    --email <email>           License holder email
+    --seats <n>               Number of seats (default: 1)
+    --days <n>                Validity in days, 0 = lifetime (default: 0)
 "#
     );
 }
@@ -466,6 +475,59 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 .ok_or_else(|| YeCryptError::InvalidPath("Missing <path> to shred".into()))?;
             let bytes = shred_path(Path::new(&p), passes)?;
             println!("Shredded {} ({} bytes overwritten, {passes}-pass)", p, bytes);
+        }
+        "license-keygen" => {
+            let out = sub_args
+                .first()
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing <out_vendor_key.json>".into()))?;
+            let pub_b64 = generate_vendor_keypair(Path::new(out))?;
+            println!("Vendor keypair saved -> {out}");
+            println!("Build with YEDAWA_LICENSE_PUBKEY={pub_b64}");
+        }
+        "license-issue" => {
+            let mut vk_path: Option<String> = None;
+            let mut tier = LicenseTier::Pro;
+            let mut holder: Option<String> = None;
+            let mut email = String::new();
+            let mut seats: u32 = 1;
+            let mut days: u64 = 0;
+
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--vendor-key" => vk_path = Some(take_opt_val(sub_args, &mut j, "--vendor-key")?),
+                    "--tier" => {
+                        let v = take_opt_val(sub_args, &mut j, "--tier")?;
+                        tier = match v.to_ascii_lowercase().as_str() {
+                            "personal" => LicenseTier::Personal,
+                            "business" => LicenseTier::Business,
+                            _ => LicenseTier::Pro,
+                        };
+                    }
+                    "--holder" => holder = Some(take_opt_val(sub_args, &mut j, "--holder")?),
+                    "--email" => email = take_opt_val(sub_args, &mut j, "--email")?,
+                    "--seats" => {
+                        seats = take_opt_val(sub_args, &mut j, "--seats")?
+                            .parse::<u32>()
+                            .unwrap_or(1);
+                    }
+                    "--days" => {
+                        days = take_opt_val(sub_args, &mut j, "--days")?
+                            .parse::<u64>()
+                            .unwrap_or(0);
+                    }
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let vk = vk_path
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing --vendor-key <path>".into()))?;
+            let h = holder
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing --holder <name>".into()))?;
+            let token = issue_signed_license(Path::new(&vk), tier, &h, &email, seats, days)?;
+            println!("{token}");
         }
         other => {
             return Err(YeCryptError::InvalidPath(format!(

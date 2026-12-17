@@ -339,6 +339,23 @@ export interface InMemoryPreviewResult {
   textContent: string | null;
 }
 
+export type LicenseTier = "Personal" | "Pro" | "Business";
+
+export interface LicenseStatus {
+  activated: boolean;
+  valid: boolean;
+  expired: boolean;
+  licenseId: string | null;
+  tier: LicenseTier | null;
+  holderName: string | null;
+  holderEmail: string | null;
+  seats: number;
+  issuedAtUnix: number;
+  expiresAtUnix: number;
+  issuer: string;
+  error: string | null;
+}
+
 export interface SplitResult {
   sourcePath: string;
   partPaths: string[];
