@@ -1,5 +1,6 @@
 import Select from "../components/Select";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import {
   Check,
   Copy,
@@ -29,6 +30,8 @@ export function NotesPage() {
   const [unlockedNotes, setUnlockedNotes] = useState<Record<string, DecryptedNote>>({});
 
   const [title, setTitle] = useState("");
+  const titleRef = useRef<HTMLInputElement | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [category, setCategory] = useState("Recovery");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,6 +69,15 @@ export function NotesPage() {
     window.addEventListener("yecrypt://panic", onPanic);
     return () => window.removeEventListener("yecrypt://panic", onPanic);
   }, []);
+
+  // "New note" from the command palette lands here with ?new=1.
+  useEffect(() => {
+    if (searchParams.get("new")) {
+      titleRef.current?.focus();
+      titleRef.current?.scrollIntoView({ block: "center" });
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const selectedKey = keys.find((k) => k.id === selectedKeyId);
 
@@ -257,6 +269,7 @@ export function NotesPage() {
 
         <div className="grid gap-3 md:grid-cols-3">
           <input
+            ref={titleRef}
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}

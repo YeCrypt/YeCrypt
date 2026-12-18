@@ -33,6 +33,7 @@ import {
   type EncryptionPreset,
 } from "../lib/presets";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { takeDrop } from "../lib/pendingDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 import type {
@@ -160,6 +161,13 @@ export function EncryptPage() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  // Files dropped on the window while another page was open.
+  useEffect(() => {
+    const dropped = takeDrop();
+    if (dropped) void addTargetPaths(dropped);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const addTargetPaths = async (paths: string[]) => {
     setError(null);

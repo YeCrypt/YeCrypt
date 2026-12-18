@@ -7,6 +7,8 @@ import {
   CalendarClock,
   Binary,
   BrushCleaning,
+  Dices,
+  FilePlus2,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -43,6 +45,9 @@ import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
 import { JobQueuePanel } from "./JobQueuePanel";
 import { api } from "../lib/tauri";
+import { GlobalFileDrop } from "./GlobalFileDrop";
+import { PasswordGeneratorModal } from "./PasswordGeneratorModal";
+import { getClipboardSeconds, scheduleClipboardClear } from "../lib/clipboard";
 
 interface NavSection {
   title: string | null;
@@ -116,9 +121,10 @@ const navSections: NavSection[] = [
 interface LayoutProps {
   lockEnabled: boolean;
   onLockNow: () => void;
+  locked?: boolean;
 }
 
-export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
+export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
@@ -128,6 +134,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     overdue: 0,
   });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
   const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
@@ -300,6 +307,37 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
       {searchOpen && (
         <ToolSearchModal
+          actions={[
+            {
+              id: "lock",
+              label: "Lock now",
+              hint: "Ctrl+Shift+L",
+              keywords: "bloquear travar lock panic",
+              icon: Lock,
+              run: onLockNow,
+            },
+            {
+              id: "generate",
+              label: "Generate password",
+              keywords: "gerar senha password passphrase diceware",
+              icon: Dices,
+              run: () => setGeneratorOpen(true),
+            },
+            {
+              id: "blur",
+              label: manualPrivacy ? "Turn off Privacy Blur" : "Turn on Privacy Blur",
+              keywords: "privacy blur ativar desativar privacidade borrar",
+              icon: manualPrivacy ? Eye : EyeOff,
+              run: toggleManualPrivacy,
+            },
+            {
+              id: "note",
+              label: "New secure note",
+              keywords: "nova nota note criar new",
+              icon: FilePlus2,
+              run: () => navigate("/notes?new=1"),
+            },
+          ]}
           onClose={() => setSearchOpen(false)}
           onSelect={(to) => {
             setSearchOpen(false);
@@ -307,6 +345,18 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           }}
         />
       )}
+      <GlobalFileDrop disabled={locked} />
+      <PasswordGeneratorModal
+        open={generatorOpen}
+        onClose={() => setGeneratorOpen(false)}
+        onUseSecret={(secret) => {
+          setGeneratorOpen(false);
+          void navigator.clipboard
+            .writeText(secret)
+            .then(() => scheduleClipboardClear(secret, getClipboardSeconds("password")))
+            .catch(() => {});
+        }}
+      />
       <JobQueuePanel />
       {tip && sidebarHidden && (
         <div
@@ -647,10 +697,25 @@ const searchEntries: SearchEntry[] = [
   { to: "/about", label: "About YeCrypt", section: "System", icon: Info },
 ];
 
+interface PaletteAction {
+  id: string;
+  label: string;
+  hint?: string;
+  keywords: string;
+  icon: LucideIcon;
+  run: () => void;
+}
+
+type PaletteRow =
+  | { kind: "action"; key: string; label: string; section: string; icon: LucideIcon; action: PaletteAction }
+  | { kind: "tool"; key: string; label: string; section: string; icon: LucideIcon; to: string };
+
 function ToolSearchModal({
+  actions,
   onClose,
   onSelect,
 }: {
+  actions: PaletteAction[];
   onClose: () => void;
   onSelect: (to: string) => void;
 }) {
@@ -660,11 +725,40 @@ function ToolSearchModal({
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const q = query.trim().toLowerCase();
-  const results = q
-    ? searchEntries.filter(
-        (e) => e.label.toLowerCase().includes(q) || e.section.toLowerCase().includes(q)
-      )
-    : searchEntries;
+  const actionRows: PaletteRow[] = actions
+    .filter((a) => !q || `${a.label} ${a.keywords}`.toLowerCase().includes(q))
+    .map((a) => ({
+      kind: "action",
+      key: `action:${a.id}`,
+      label: a.label,
+      section: a.hint ?? "Action",
+      icon: a.icon,
+      action: a,
+    }));
+  const toolRows: PaletteRow[] = (
+    q
+      ? searchEntries.filter(
+          (e) => e.label.toLowerCase().includes(q) || e.section.toLowerCase().includes(q)
+        )
+      : searchEntries
+  ).map((e) => ({
+    kind: "tool",
+    key: e.to,
+    label: e.label,
+    section: e.section,
+    icon: e.icon,
+    to: e.to,
+  }));
+  const results = [...actionRows, ...toolRows];
+
+  const choose = (row: PaletteRow) => {
+    if (row.kind === "tool") {
+      onSelect(row.to);
+    } else {
+      onClose();
+      row.action.run();
+    }
+  };
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -693,7 +787,7 @@ function ToolSearchModal({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const hit = results[active];
-      if (hit) onSelect(hit.to);
+      if (hit) choose(hit);
     }
   };
 
@@ -707,7 +801,7 @@ function ToolSearchModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Search tools"
+        aria-label="Command palette"
         onKeyDown={onKeyDown}
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-zinc-800 bg-[#09090d] shadow-2xl shadow-black/70"
       >
@@ -718,7 +812,7 @@ function ToolSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search all tools..."
+            placeholder="Search tools or run an action..."
             className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
           <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
@@ -728,17 +822,17 @@ function ToolSearchModal({
 
         <div ref={listRef} className="max-h-80 overflow-y-auto p-1.5">
           {results.length === 0 ? (
-            <p className="px-3 py-6 text-center text-xs text-zinc-500">No matching tools.</p>
+            <p className="px-3 py-6 text-center text-xs text-zinc-500">No matching tools or actions.</p>
           ) : (
             results.map((entry, i) => {
               const Icon = entry.icon;
               return (
                 <button
-                  key={entry.to}
+                  key={entry.key}
                   type="button"
                   data-index={i}
                   onMouseEnter={() => setActive(i)}
-                  onClick={() => onSelect(entry.to)}
+                  onClick={() => choose(entry)}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
                     i === active
                       ? "bg-cyan-500/10 text-cyan-200 ring-1 ring-cyan-500/30"

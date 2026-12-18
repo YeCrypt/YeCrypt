@@ -23,6 +23,7 @@ import { api, formatBytes } from "../lib/tauri";
 import { useVaultSession } from "../lib/session";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { takeDrop } from "../lib/pendingDrop";
 import type {
   ArchiveListingResult,
   CryptoProgress,
@@ -90,6 +91,13 @@ export function DecryptPage() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  // Containers dropped on the window while another page was open.
+  useEffect(() => {
+    const dropped = takeDrop();
+    if (dropped) void addBinaryPaths(dropped);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const addBinaryPaths = async (paths: string[]) => {
     setError(null);

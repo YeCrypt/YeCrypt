@@ -162,6 +162,7 @@ function AppShell() {
             <Layout
               lockEnabled={lockCfg.enabled}
               onLockNow={triggerPanicLock}
+              locked={isLocked}
             />
           }
         >
