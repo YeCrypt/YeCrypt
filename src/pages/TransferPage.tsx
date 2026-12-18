@@ -537,7 +537,7 @@ export function TransferPage() {
                 className={`${primaryBtn} w-full justify-center`}
               >
                 {busy === "export-qr" ? <Loader2 className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
-                Google Authenticator QR
+                Google Authenticator
               </button>
             </div>
           </div>
