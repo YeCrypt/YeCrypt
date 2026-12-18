@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -324,6 +324,18 @@ impl JobQueue {
         }
     }
 
+    /// Jobs that are waiting or running. The app must stay alive (and keep its keys) for them.
+    pub fn active_count(&self) -> usize {
+        self.lock()
+            .map(|g| {
+                g.jobs
+                    .iter()
+                    .filter(|e| matches!(e.info.status, JobStatus::Queued | JobStatus::Running))
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
     pub fn list(&self) -> Vec<JobInfo> {
         self.lock()
             .map(|g| g.jobs.iter().map(|e| e.info.clone()).collect())
@@ -333,6 +345,60 @@ impl JobQueue {
 
 fn emit(app: &AppHandle, info: JobInfo) {
     let _ = app.emit("jobs://update", info);
+    refresh_tray(app);
+}
+
+const TRAY_BASE_TOOLTIP: &str = "YeCrypt — Post-Quantum Vault";
+
+/// What the tray icon says: the idle name, or how many tasks are working and how far along.
+pub fn tray_tooltip(active: usize, percent: Option<u8>) -> String {
+    match (active, percent) {
+        (0, _) => TRAY_BASE_TOOLTIP.to_string(),
+        (n, Some(p)) => format!("YeCrypt — {n} task{} running · {p}%", if n == 1 { "" } else { "s" }),
+        (n, None) => format!("YeCrypt — {n} task{} waiting", if n == 1 { "" } else { "s" }),
+    }
+}
+
+/// Keeps the tray tooltip honest, so a hidden window still shows that work is going on.
+fn refresh_tray(app: &AppHandle) {
+    let Some(queue) = app.try_state::<JobQueue>() else { return };
+    let jobs = queue.list();
+    let active = jobs
+        .iter()
+        .filter(|j| matches!(j.status, JobStatus::Queued | JobStatus::Running))
+        .count();
+    let percent = jobs.iter().find(|j| j.status == JobStatus::Running).map(|j| j.percent);
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(tray_tooltip(active, percent)));
+    }
+}
+
+/// Outcomes since the queue last went idle, for the "tasks finished" notification.
+static FINISHED_OK: AtomicUsize = AtomicUsize::new(0);
+static FINISHED_FAILED: AtomicUsize = AtomicUsize::new(0);
+
+/// The wording of the notification for a batch; generic on purpose (no file names or errors).
+pub fn finished_message(ok: usize, failed: usize) -> Option<(String, String)> {
+    let plural = |n: usize| if n == 1 { "task" } else { "tasks" };
+    match (ok, failed) {
+        (0, 0) => None,
+        (ok, 0) => Some(("Tasks finished".into(), format!("{ok} {} completed in the background.", plural(ok)))),
+        (0, f) => Some(("Tasks failed".into(), format!("{f} {} failed. Open the Task Queue to see why.", plural(f)))),
+        (ok, f) => Some((
+            "Tasks finished with errors".into(),
+            format!("{ok} completed, {f} failed. Open the Task Queue to see why."),
+        )),
+    }
+}
+
+fn announce_idle(app: &AppHandle) {
+    let ok = FINISHED_OK.swap(0, Ordering::SeqCst);
+    let failed = FINISHED_FAILED.swap(0, Ordering::SeqCst);
+    if let Some((title, body)) = finished_message(ok, failed) {
+        let key = format!("jobs:{}", chrono::Utc::now().to_rfc3339());
+        crate::notify::notify(app, crate::notify::Category::JobsFinished, &key, &title, &body);
+    }
+    refresh_tray(app);
 }
 
 // ───────────────────────────── worker ─────────────────────────────
@@ -407,6 +473,7 @@ async fn worker(app: AppHandle) {
     loop {
         let queue = app.state::<JobQueue>().inner().clone();
         let Some((info, spec, cancel)) = queue.take_next() else {
+            announce_idle(&app);
             break;
         };
         let id = info.id;
@@ -461,6 +528,15 @@ async fn worker(app: AppHandle) {
             }
         });
         if let Some(info) = finished {
+            match info.status {
+                JobStatus::Done => {
+                    FINISHED_OK.fetch_add(1, Ordering::SeqCst);
+                }
+                JobStatus::Failed => {
+                    FINISHED_FAILED.fetch_add(1, Ordering::SeqCst);
+                }
+                _ => {}
+            }
             emit(&app, info);
         }
     }
@@ -547,6 +623,23 @@ pub fn clear_finished_jobs(queue: State<'_, JobQueue>) -> Vec<JobInfo> {
 mod tests {
     use super::*;
     use crate::crypto::types::{CipherSuite, CompressionAlgo, KdfPreset, KeyMode};
+
+    #[test]
+    fn tray_tooltip_reflects_the_queue() {
+        assert_eq!(tray_tooltip(0, None), "YeCrypt — Post-Quantum Vault");
+        assert_eq!(tray_tooltip(1, Some(42)), "YeCrypt — 1 task running · 42%");
+        assert_eq!(tray_tooltip(3, Some(7)), "YeCrypt — 3 tasks running · 7%");
+        assert_eq!(tray_tooltip(2, None), "YeCrypt — 2 tasks waiting");
+    }
+
+    #[test]
+    fn finished_message_is_generic_and_skips_empty_batches() {
+        assert_eq!(finished_message(0, 0), None);
+        assert_eq!(finished_message(1, 0).unwrap().1, "1 task completed in the background.");
+        assert!(finished_message(0, 2).unwrap().0.contains("failed"));
+        let mixed = finished_message(3, 1).unwrap();
+        assert!(mixed.0.contains("errors") && mixed.1.starts_with("3 completed, 1 failed"));
+    }
 
     fn handle(cancelled: bool) -> (JobHandle, Arc<Mutex<Vec<(u8, u64, u64)>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));

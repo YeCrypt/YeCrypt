@@ -247,6 +247,7 @@ export interface NotifyConfig {
   unusualAccess: boolean;
   rotationDue: boolean;
   failedUnlocks: boolean;
+  jobsFinished: boolean;
 }
 
 export interface SearchHit {

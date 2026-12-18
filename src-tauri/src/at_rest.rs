@@ -671,6 +671,13 @@ pub fn start_memory_lock_watcher(app: tauri::AppHandle) {
         let Some(state) = app.try_state::<AtRestState>() else {
             continue;
         };
+        // Do not pull the key out from under a running upload or encryption: wait for the queue.
+        if app
+            .try_state::<crate::jobs::JobQueue>()
+            .is_some_and(|q| q.active_count() > 0)
+        {
+            continue;
+        }
         if state.wipe_if_due() {
             let _ = app.emit("vault-key-wiped", ());
         }

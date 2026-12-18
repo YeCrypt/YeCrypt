@@ -99,6 +99,12 @@ pub struct AccessLog {
 
 impl AccessLog {
     pub fn load(dir: PathBuf) -> Result<Self> {
+        Self::load_inner(dir, true)
+    }
+
+    /// `take_pending` is false only in tests, which run in parallel and must not steal each
+    /// other's entries from the process-wide queue of early failed unlocks.
+    fn load_inner(dir: PathBuf, take_pending: bool) -> Result<Self> {
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(FILE);
         let stored = if path.exists() {
@@ -113,10 +119,11 @@ impl AccessLog {
             Stored::default()
         };
         let mut events = stored.events;
-        let pending: Vec<AccessEvent> = PENDING_FAILED
-            .lock()
-            .map(|mut p| std::mem::take(&mut *p))
-            .unwrap_or_default();
+        let pending: Vec<AccessEvent> = if take_pending {
+            PENDING_FAILED.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let had_pending = !pending.is_empty();
         events.extend(pending);
         let log = Self {
@@ -545,11 +552,11 @@ mod tests {
     fn log_persists_caps_and_clears() {
         let dir = std::env::temp_dir().join(format!("yec-access-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let log = AccessLog::load(dir.clone()).unwrap();
+        let log = AccessLog::load_inner(dir.clone(), false).unwrap();
         log.record("password", "a", "GitHub", "reveal");
         log.record("note", "n", "Wifi", "copy");
 
-        let again = AccessLog::load(dir.clone()).unwrap();
+        let again = AccessLog::load_inner(dir.clone(), false).unwrap();
         let r = again.report(30);
         assert_eq!(r.total_events, 2);
         // The log keeps names and times only, never a secret.
@@ -557,7 +564,7 @@ mod tests {
         assert!(raw.contains("GitHub") && !raw.contains("password\":\""));
 
         assert_eq!(again.clear(), 2);
-        assert_eq!(AccessLog::load(dir.clone()).unwrap().report(30).total_events, 0);
+        assert_eq!(AccessLog::load_inner(dir.clone(), false).unwrap().report(30).total_events, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -565,7 +572,7 @@ mod tests {
     fn resolving_alerts_keeps_totals_and_loads_old_files() {
         let dir = std::env::temp_dir().join(format!("yec-access-resolve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let log = AccessLog::load(dir.clone()).unwrap();
+        let log = AccessLog::load_inner(dir.clone(), false).unwrap();
         for _ in 0..50 {
             log.record("password", "a", "Bulk", "reveal");
         }
@@ -574,11 +581,11 @@ mod tests {
         let r = log.report(7);
         assert!(r.alerts.is_empty(), "resolved alerts are gone");
         assert_eq!(r.total_events, 50, "totals are untouched");
-        let again = AccessLog::load(dir.clone()).unwrap();
+        let again = AccessLog::load_inner(dir.clone(), false).unwrap();
         assert!(again.report(7).alerts.is_empty(), "resolution survives a restart");
         // The previous format was a bare list.
         std::fs::write(dir.join(FILE), r#"[{"at":"2026-01-01T00:00:00Z","kind":"note","itemId":"n","label":"L","action":"copy"}]"#).unwrap();
-        assert_eq!(AccessLog::load(dir.clone()).unwrap().report(3650).total_events, 1);
+        assert_eq!(AccessLog::load_inner(dir.clone(), false).unwrap().report(3650).total_events, 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -586,7 +593,7 @@ mod tests {
     fn a_bulk_unlock_is_one_quiet_event() {
         let dir = std::env::temp_dir().join(format!("yec-access-bulk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let log = AccessLog::load(dir.clone()).unwrap();
+        let log = AccessLog::load_inner(dir.clone(), false).unwrap();
         log.record("password", "*bulk*", "Unlock all (2310 entries)", "reveal");
         let r = log.report(7);
         assert_eq!(r.total_events, 1);

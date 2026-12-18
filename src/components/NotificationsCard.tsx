@@ -8,6 +8,7 @@ const ROWS: Array<{ key: keyof NotifyConfig; title: string; desc: string }> = [
   { key: "unusualAccess", title: "Unusual access", desc: "Many secrets opened in a short time." },
   { key: "rotationDue", title: "Rotation due", desc: "Passwords or keys past your rotation policy (once a day)." },
   { key: "failedUnlocks", title: "Failed unlock attempts", desc: "Three wrong attempts within 10 minutes." },
+  { key: "jobsFinished", title: "Background tasks finished", desc: "Encrypt, shred or upload queue finished or failed while the window was hidden." },
 ];
 
 /** Windows notifications: what is worth interrupting you for while the window is in the background. */

@@ -27,6 +27,7 @@ pub enum Category {
     UnusualAccess,
     RotationDue,
     FailedUnlocks,
+    JobsFinished,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -40,6 +41,8 @@ pub struct NotifyConfig {
     pub rotation_due: bool,
     #[serde(default = "yes")]
     pub failed_unlocks: bool,
+    #[serde(default = "yes")]
+    pub jobs_finished: bool,
 }
 
 fn yes() -> bool {
@@ -48,7 +51,13 @@ fn yes() -> bool {
 
 impl Default for NotifyConfig {
     fn default() -> Self {
-        Self { backup_failed: true, unusual_access: true, rotation_due: true, failed_unlocks: true }
+        Self {
+            backup_failed: true,
+            unusual_access: true,
+            rotation_due: true,
+            failed_unlocks: true,
+            jobs_finished: true,
+        }
     }
 }
 
@@ -59,6 +68,7 @@ impl NotifyConfig {
             Category::UnusualAccess => self.unusual_access,
             Category::RotationDue => self.rotation_due,
             Category::FailedUnlocks => self.failed_unlocks,
+            Category::JobsFinished => self.jobs_finished,
         }
     }
 }

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Select from "../components/Select";
 import { api } from "../lib/tauri";
+import { startBgTask, useBgTasks } from "../lib/bgTasks";
 import { useVaultSession } from "../lib/session";
 import type { IndexStatus, KeyPairSummary, SearchHit } from "../types/crypto";
 
@@ -29,8 +30,9 @@ export function VaultSearchPage() {
   const [status, setStatus] = useState<IndexStatus | null>(null);
   const [entryPass, setEntryPass] = useState("");
   const [keyPass, setKeyPass] = useState("");
-  const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const buildTask = useBgTasks().find((t) => t.id === "search-index");
+  const building = buildTask?.status === "running";
 
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<string[]>([]);
@@ -52,29 +54,45 @@ export function VaultSearchPage() {
 
   const needsKeyPass = keys.some((k) => k.hasPassphrase && !getKeyPassphrase(k.id));
 
-  const build = async () => {
-    setBuilding(true);
-    setError(null);
-    try {
-      const keyPassphrases: Record<string, string> = {};
-      for (const k of keys) {
-        if (!k.hasPassphrase) continue;
-        const known = getKeyPassphrase(k.id) ?? (keyPass || undefined);
-        if (known) keyPassphrases[k.id] = known;
-      }
-      const passphrases: Record<string, string> = entryPass
-        ? { password: entryPass, note: entryPass, env: entryPass }
-        : {};
-      setStatus(await api.buildSearchIndex(passphrases, keyPassphrases));
-      setEntryPass("");
-      // Every category in the index, for the category filter.
-      const all = await api.searchVault("", [], undefined, undefined, 5000);
-      setCategories([...new Set(all.map((h) => h.category).filter(Boolean))].sort());
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBuilding(false);
+  const loadCategories = useCallback(async () => {
+    const all = await api.searchVault("", [], undefined, undefined, 5000);
+    setCategories([...new Set(all.map((h) => h.category).filter(Boolean))].sort());
+  }, []);
+
+  // The build runs in the background store, so it keeps going if you leave this page. When it
+  // finishes (or when you come back to a finished index) the page picks the result up.
+  useEffect(() => {
+    if (buildTask?.status === "done" || (!buildTask && status?.built && categories.length === 0)) {
+      refreshStatus();
+      void loadCategories().catch(() => {});
     }
+    if (buildTask?.status === "failed") setError(buildTask.message ?? "Could not build the index.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buildTask?.status, status?.built]);
+
+  const build = () => {
+    setError(null);
+    const keyPassphrases: Record<string, string> = {};
+    for (const k of keys) {
+      if (!k.hasPassphrase) continue;
+      const known = getKeyPassphrase(k.id) ?? (keyPass || undefined);
+      if (known) keyPassphrases[k.id] = known;
+    }
+    const passphrases: Record<string, string> = entryPass
+      ? { password: entryPass, note: entryPass, env: entryPass }
+      : {};
+    setEntryPass("");
+    startBgTask(
+      {
+        id: "search-index",
+        label: "Building the search index",
+        route: "/search",
+        doneMessage: (s: IndexStatus) => `${s.entries} entries indexed. Open Vault Search to use it.`,
+      },
+      () => api.buildSearchIndex(passphrases, keyPassphrases)
+    )
+      .then(setStatus)
+      .catch(() => {});
   };
 
   // Debounced search over the in-memory index.
@@ -187,11 +205,11 @@ export function VaultSearchPage() {
           <button
             type="button"
             disabled={building}
-            onClick={() => void build()}
+            onClick={build}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
           >
             {building && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {status?.built ? "Rebuild index" : "Build index"}
+            {building ? "Building…" : status?.built ? "Rebuild index" : "Build index"}
           </button>
         </div>
         {error && <p className="text-xs text-rose-300">{error}</p>}

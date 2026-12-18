@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, formatBytes } from "../lib/tauri";
+import { startBgTask } from "../lib/bgTasks";
 import Select from "./Select";
 import type { BackupScheduleStatus, CloudProvider } from "../types/crypto";
 
@@ -91,7 +92,15 @@ export function BackupScheduleCard() {
     setError(null);
     setNotice(null);
     try {
-      const msg = await api.runBackupNow();
+      const msg = await startBgTask(
+        {
+          id: "backup-now",
+          label: "Backing up the vault",
+          route: "/settings?tab=vault",
+          doneMessage: (m: string) => `Backup done: ${m}.`,
+        },
+        () => api.runBackupNow()
+      );
       setNotice(`Backup done: ${msg}.`);
     } catch (err) {
       setError(String(err));

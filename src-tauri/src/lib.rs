@@ -240,7 +240,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit YeCrypt", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &lock_item, &quit_item])?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id("main")
                 .menu(&tray_menu)
                 .tooltip("YeCrypt — Post-Quantum Vault")
                 .show_menu_on_left_click(false)
@@ -262,10 +262,37 @@ pub fn run() {
                         let _ = app.emit("tray://lock-vault", ());
                     }
                     "quit" => {
-                        if let Some(disks) = app.try_state::<MountedDiskManager>() {
-                            let _ = disks.dismount_all();
+                        let running = app
+                            .try_state::<jobs::JobQueue>()
+                            .map(|q| q.active_count())
+                            .unwrap_or(0);
+                        let quit = |app: &tauri::AppHandle| {
+                            if let Some(disks) = app.try_state::<MountedDiskManager>() {
+                                let _ = disks.dismount_all();
+                            }
+                            app.exit(0);
+                        };
+                        if running == 0 {
+                            quit(app);
+                        } else {
+                            // Quitting stops them mid-way, so ask first.
+                            use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+                            let handle = app.clone();
+                            app.dialog()
+                                .message(format!(
+                                    "{running} task{} still running in the background. Quitting now stops {} (a shred or upload cut short can leave partial results).",
+                                    if running == 1 { " is" } else { "s are" },
+                                    if running == 1 { "it" } else { "them" },
+                                ))
+                                .title("Quit YeCrypt?")
+                                .kind(MessageDialogKind::Warning)
+                                .buttons(MessageDialogButtons::OkCancelCustom("Quit anyway".into(), "Keep running".into()))
+                                .show(move |confirmed| {
+                                    if confirmed {
+                                        quit(&handle);
+                                    }
+                                });
                         }
-                        app.exit(0);
                     }
                     _ => {}
                 })
