@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use walkdir::WalkDir;
 
 use crate::audit::{
@@ -799,13 +799,25 @@ pub fn get_lock_status(lock: State<'_, MasterLockState>) -> Result<LockConfigPub
 
 #[tauri::command]
 pub fn set_master_lock(
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     passphrase: String,
     timeout_minutes: u32,
     self_destroy_enabled: bool,
     max_attempts: u32,
 ) -> Result<LockConfigPublic> {
-    lock.set_lock(&passphrase, timeout_minutes, self_destroy_enabled, max_attempts)
+    let encrypted = crate::at_rest::is_enabled(&paths.active_dir);
+    if encrypted {
+        // Re-wrap the vault key first, so a failure leaves the old passphrase fully working.
+        crate::at_rest::rewrap_passphrase(&paths.active_dir, &passphrase)?;
+    }
+    let cfg = lock.set_lock(&passphrase, timeout_minutes, self_destroy_enabled, max_attempts)?;
+    if encrypted {
+        // set_lock turned Windows Hello off; drop its wrap and credential as well.
+        let _ = crate::at_rest::remove_wrap(&paths.active_dir, "hello");
+        crate::hello::delete_token();
+    }
+    Ok(cfg)
 }
 
 #[tauri::command]
@@ -820,27 +832,44 @@ pub fn update_lock_policy(
 
 #[tauri::command]
 pub fn disable_master_lock(
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<LockConfigPublic> {
+    if crate::at_rest::is_enabled(&paths.active_dir) {
+        return Err(YeCryptError::InvalidKey(
+            "Turn off encryption at rest first: the Master Lock protects the vault key.".into(),
+        ));
+    }
     lock.disable(&passphrase)
 }
 
 #[tauri::command]
 pub fn verify_master_lock(
+    app: AppHandle,
     paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
-    vault: State<'_, KeyVault>,
     passphrase: String,
 ) -> Result<VerifyLockResult> {
     let res = lock.verify_with_policy(&passphrase)?;
     if res.self_destroyed {
-        if let Ok(list) = vault.list() {
-            for k in list {
-                let _ = vault.delete(&k.id);
+        // The vault stores only exist in memory once unlocked.
+        if let Some(vault) = app.try_state::<KeyVault>() {
+            if let Ok(list) = vault.list() {
+                for k in list {
+                    let _ = vault.delete(&k.id);
+                }
             }
         }
     } else if res.unlocked {
+        // Encrypted at rest and not opened yet: the passphrase also opens the vault key.
+        if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
+            if !state.is_ready() {
+                crate::at_rest::unlock(&paths.active_dir, "passphrase", passphrase.as_bytes())?;
+                crate::build_vault_state(&app, &paths.active_dir).map_err(YeCryptError::InvalidKey)?;
+                state.mark_ready();
+            }
+        }
         if res.is_decoy {
             let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "decoy");
         } else if paths.mode == "profile:decoy" {
@@ -1499,9 +1528,17 @@ pub fn switch_vault_profile(
 
 #[tauri::command]
 pub fn set_decoy_lock(
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     decoy_passphrase: Option<String>,
 ) -> Result<LockConfigPublic> {
+    if decoy_passphrase.as_deref().is_some_and(|p| !p.is_empty())
+        && crate::at_rest::is_enabled(&paths.active_dir)
+    {
+        return Err(YeCryptError::InvalidKey(
+            "A decoy passphrase can't be combined with encryption at rest. Turn that off first.".into(),
+        ));
+    }
     lock.set_decoy_passphrase(decoy_passphrase.as_deref())
 }
 
@@ -1817,9 +1854,15 @@ pub fn delete_hardware_key(hw: State<'_, HardwareKeyVault>, key_id: String) -> R
 
 #[tauri::command]
 pub async fn unlock_with_hardware_key(
-    hw: State<'_, HardwareKeyVault>,
+    app: AppHandle,
     lock: State<'_, MasterLockState>,
 ) -> Result<VerifyLockResult> {
+    // The hardware key does not carry the vault key, so it can't open an encrypted vault.
+    let Some(hw) = app.try_state::<HardwareKeyVault>() else {
+        return Err(YeCryptError::InvalidKey(
+            "This vault is encrypted at rest: unlock it with your passphrase first.".into(),
+        ));
+    };
     let candidates = hw.unlock_candidates()?;
     if candidates.is_empty() {
         return Err(YeCryptError::InvalidPath(
@@ -1865,13 +1908,11 @@ pub async fn biometric_availability() -> Result<crate::hello::HelloAvailability>
 #[tauri::command]
 pub async fn enable_biometric_unlock(
     window: tauri::WebviewWindow,
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<LockConfigPublic> {
-    let res = lock.verify_with_policy(&passphrase)?;
-    if !res.unlocked || res.is_decoy {
-        return Err(YeCryptError::AuthenticationFailed);
-    }
+    lock.check_passphrase(&passphrase)?;
     let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     tokio::task::spawn_blocking(move || {
         crate::hello::verify(hwnd, "Confirm to enable Windows Hello unlock for YeCrypt")
@@ -1882,26 +1923,42 @@ pub async fn enable_biometric_unlock(
     let mut token = [0u8; 32];
     rand_core::Rng::fill_bytes(&mut rand_core::UnwrapErr(rand::rngs::SysRng), &mut token);
     crate::hello::store_token(&token)?;
+    // With encryption at rest the token also unlocks the vault key.
+    if crate::at_rest::is_enabled(&paths.active_dir) {
+        if let Err(e) = crate::at_rest::add_wrap(&paths.active_dir, "hello", &token) {
+            crate::hello::delete_token();
+            return Err(e);
+        }
+    }
     let hash = crate::hello::token_hash_b64(&token);
     match lock.set_biometric_hash(Some(hash)) {
         Ok(cfg) => Ok(cfg),
         Err(e) => {
             crate::hello::delete_token();
+            let _ = crate::at_rest::remove_wrap(&paths.active_dir, "hello");
             Err(e)
         }
     }
 }
 
 #[tauri::command]
-pub fn disable_biometric_unlock(lock: State<'_, MasterLockState>) -> Result<LockConfigPublic> {
+pub fn disable_biometric_unlock(
+    paths: State<'_, ActiveVaultPaths>,
+    lock: State<'_, MasterLockState>,
+) -> Result<LockConfigPublic> {
     crate::hello::delete_token();
+    if crate::at_rest::is_enabled(&paths.active_dir) {
+        crate::at_rest::remove_wrap(&paths.active_dir, "hello")?;
+    }
     lock.set_biometric_hash(None)
 }
 
 /// Unlock by Windows Hello. Wrong or cancelled prompts don't count as failed passphrase attempts.
 #[tauri::command]
 pub async fn unlock_with_biometric(
+    app: AppHandle,
     window: tauri::WebviewWindow,
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
 ) -> Result<VerifyLockResult> {
     if !lock.status()?.has_biometric {
@@ -1920,6 +1977,14 @@ pub async fn unlock_with_biometric(
         return Err(YeCryptError::InvalidKey(
             "The saved Windows Hello credential no longer matches. Unlock with your passphrase and enable it again.".into(),
         ));
+    }
+    if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
+        if !state.is_ready() {
+            let dir = paths.active_dir.clone();
+            crate::at_rest::unlock(&dir, "hello", &token)?;
+            crate::build_vault_state(&app, &dir).map_err(YeCryptError::InvalidKey)?;
+            state.mark_ready();
+        }
     }
     lock.reset_failed_attempts()
 }

@@ -16,7 +16,7 @@ impl KeyVault {
         fs::create_dir_all(&app_data_dir)?;
         let file_path = app_data_dir.join("vault_keys.json");
         let records = if file_path.exists() {
-            let data = fs::read_to_string(&file_path)?;
+            let data = crate::at_rest::read_to_string(&file_path)?;
             serde_json::from_str::<Vec<StoredKeyRecord>>(&data).unwrap_or_default()
         } else {
             Vec::new()
@@ -31,7 +31,7 @@ impl KeyVault {
     fn save_locked(&self, records: &[StoredKeyRecord]) -> Result<()> {
         let json = serde_json::to_string_pretty(records)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        fs::write(&self.file_path, json)?;
+        crate::at_rest::write(&self.file_path, json)?;
         Ok(())
     }
 

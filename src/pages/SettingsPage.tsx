@@ -26,6 +26,7 @@ import {
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
+import { AtRestCard } from "../components/AtRestCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
@@ -635,6 +636,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+
+      <AtRestCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       <ContextLockCard lockCfg={lockCfg} />
 

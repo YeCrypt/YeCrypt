@@ -22,6 +22,7 @@ pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
+pub mod at_rest;
 pub mod context_lock;
 pub mod hello;
 pub mod vault_diff;
@@ -101,6 +102,45 @@ fn parse_launch_action() -> Option<LaunchAction> {
     None
 }
 
+/// Loads the vault stores and starts their background workers. Runs at startup, or after the
+/// passphrase when the vault is encrypted at rest. Safe to call twice.
+pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::result::Result<(), String> {
+    if app.try_state::<KeyVault>().is_some() {
+        return Ok(());
+    }
+    let dir = active_dir.to_path_buf();
+    let err = |e: error::YeCryptError| e.to_string();
+
+    let vault = KeyVault::load(dir.clone()).map_err(err)?;
+    let signing_vault = SigningVault::load(dir.clone()).map_err(err)?;
+    let notes_vault = NotesVault::load(dir.clone()).map_err(err)?;
+    let password_vault = PasswordVault::load(dir.clone()).map_err(err)?;
+    let env_vault = EnvVault::load(dir.clone()).map_err(err)?;
+    let hw_vault = HardwareKeyVault::load(dir.clone()).map_err(err)?;
+    let license_store = LicenseStore::load(dir.clone()).map_err(err)?;
+    let cloud_store = CloudSyncStore::load(dir.clone()).map_err(err)?;
+    let auth_vault =
+        AuthenticatorVault::load_or_init(dir.join("authenticator_vault.json")).map_err(err)?;
+    let op_history =
+        OperationHistory::load_or_init(dir.join("operation_history.json")).map_err(err)?;
+    let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
+    let auto_sync = AutoSyncManager::new_and_spawn(cloud_store.clone(), dir, op_history.clone());
+
+    app.manage(vault);
+    app.manage(signing_vault);
+    app.manage(notes_vault);
+    app.manage(password_vault);
+    app.manage(env_vault);
+    app.manage(hw_vault);
+    app.manage(license_store);
+    app.manage(cloud_store);
+    app.manage(auth_vault);
+    app.manage(op_history);
+    app.manage(watch_state);
+    app.manage(auto_sync);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -112,38 +152,19 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let (active_dir, mode, _) = resolve_active_vault_dir(&app_data_dir);
 
-            let vault = KeyVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let signing_vault = SigningVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let master_lock = MasterLockState::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let attempt_tracker = BinaryAttemptTracker::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let notes_vault = NotesVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let password_vault = PasswordVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let env_vault = EnvVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let hw_vault = HardwareKeyVault::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let license_store = LicenseStore::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let cloud_store = CloudSyncStore::load(active_dir.clone())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let auth_vault =
-                AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let op_history =
-                OperationHistory::load_or_init(active_dir.join("operation_history.json"))
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
-            let auto_sync = AutoSyncManager::new_and_spawn(
-                cloud_store.clone(),
-                active_dir.clone(),
-                op_history.clone(),
-            );
+
+            // With encryption at rest the stores can't be read until the passphrase is entered;
+            // they are loaded then (see `build_vault_state`).
+            let encrypted = at_rest::is_enabled(&active_dir);
+            if !encrypted {
+                build_vault_state(app.handle(), &active_dir)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            }
+            app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
 
             // Machine-level setting, so it lives next to the app data and not in a vault profile.
             let context_lock = context_lock::ContextLockState::load(app_data_dir.clone());
@@ -159,21 +180,9 @@ pub fn run() {
                 active_dir,
                 mode,
             });
-            app.manage(vault);
-            app.manage(signing_vault);
             app.manage(master_lock);
             app.manage(attempt_tracker);
-            app.manage(notes_vault);
-            app.manage(password_vault);
-            app.manage(env_vault);
-            app.manage(hw_vault);
-            app.manage(license_store);
-            app.manage(cloud_store);
-            app.manage(auth_vault);
-            app.manage(op_history);
             app.manage(jobs::JobQueue::default());
-            app.manage(watch_state);
-            app.manage(auto_sync);
             app.manage(MountedDiskManager::new());
             app.manage(EphemeralTracker(Mutex::new(Vec::new())));
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
@@ -372,6 +381,9 @@ pub fn run() {
             commands::get_cloud_status,
             commands::set_cloud_client_config,
             commands::biometric_availability,
+            at_rest::get_at_rest_status,
+            at_rest::enable_at_rest,
+            at_rest::disable_at_rest,
             commands::get_context_lock,
             commands::set_context_lock,
             commands::enable_biometric_unlock,

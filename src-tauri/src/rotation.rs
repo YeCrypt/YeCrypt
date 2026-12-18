@@ -4,7 +4,6 @@
 //! nothing is decrypted. The policy (and per-item snoozes) live in `rotation_policy.json`.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
@@ -64,7 +63,7 @@ impl RotationPolicy {
 }
 
 pub fn load_policy(dir: &Path) -> RotationPolicy {
-    fs::read_to_string(dir.join(POLICY_FILE))
+    crate::at_rest::read_to_string(&dir.join(POLICY_FILE))
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
@@ -73,7 +72,7 @@ pub fn load_policy(dir: &Path) -> RotationPolicy {
 fn save_policy(dir: &Path, policy: &RotationPolicy) -> Result<()> {
     let json = serde_json::to_string_pretty(policy)
         .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-    fs::write(dir.join(POLICY_FILE), json)?;
+    crate::at_rest::write(&dir.join(POLICY_FILE), json)?;
     Ok(())
 }
 
@@ -342,6 +341,7 @@ pub fn snooze_rotation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn now() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z").unwrap().with_timezone(&Utc)

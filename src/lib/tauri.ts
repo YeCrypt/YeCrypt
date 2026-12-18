@@ -35,7 +35,9 @@ import type {
   GeneratedSecret,
   HardcodedSecretFinding,
   HardwareKeySummary,
+  AtRestStatus,
   ContextLockStatus,
+  EnableAtRestResult,
   HelloAvailability,
   HistorySnapshot,
   HistoryVerifyResult,
@@ -400,6 +402,11 @@ export const api = {
     invoke<void>("set_hardware_key_unlock", { keyId, enabled }),
   deleteHardwareKey: (keyId: string) =>
     invoke<void>("delete_hardware_key", { keyId }),
+  getAtRestStatus: () => invoke<AtRestStatus>("get_at_rest_status"),
+  enableAtRest: (passphrase: string) =>
+    invoke<EnableAtRestResult>("enable_at_rest", { passphrase }),
+  disableAtRest: (passphrase: string) =>
+    invoke<AtRestStatus>("disable_at_rest", { passphrase }),
   getContextLock: () => invoke<ContextLockStatus>("get_context_lock"),
   setContextLock: (cfg: { onSleep: boolean; onSessionLock: boolean; onNetworkLoss: boolean }) =>
     invoke<ContextLockStatus>("set_context_lock", cfg),

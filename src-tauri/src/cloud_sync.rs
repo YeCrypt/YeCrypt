@@ -189,7 +189,7 @@ fn provider_key(p: CloudProvider) -> &'static str {
 
 fn load_or_create_key(key_path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     if key_path.is_file() {
-        let raw = fs::read(key_path)?;
+        let raw = crate::at_rest::read(key_path)?;
         if raw.len() == 32 {
             let mut k = Zeroizing::new([0u8; 32]);
             k.copy_from_slice(&raw);
@@ -201,7 +201,7 @@ fn load_or_create_key(key_path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     if let Some(parent) = key_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(key_path, &*k)?;
+    crate::at_rest::write(key_path, &*k)?;
     Ok(k)
 }
 
@@ -268,7 +268,7 @@ impl CloudSyncStore {
         let key_path = active_dir.join("cloud_sync.key");
         let key = load_or_create_key(&key_path)?;
         let data = if store_path.is_file() {
-            let raw = fs::read(&store_path)?;
+            let raw = crate::at_rest::read(&store_path)?;
             decrypt_store(&key, &raw).unwrap_or_default()
         } else {
             CloudStoreFile::default()
@@ -286,7 +286,7 @@ impl CloudSyncStore {
         if let Some(parent) = self.store_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&self.store_path, bytes)?;
+        crate::at_rest::write(&self.store_path, bytes)?;
         Ok(())
     }
 

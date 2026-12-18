@@ -104,6 +104,7 @@ pub struct RecoveryBundle {
 /// Creates a new recovery key (replacing any previous one). Requires the current passphrase.
 #[tauri::command]
 pub fn generate_recovery_key(
+    paths: State<'_, crate::ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     history: State<'_, OperationHistory>,
     passphrase: String,
@@ -115,14 +116,8 @@ pub fn generate_recovery_key(
             "Enable the Master Lock first: a recovery key resets its passphrase.".into(),
         ));
     }
-    let check = lock.verify_with_policy(&passphrase)?;
-    if !check.unlocked {
-        return Err(YeCryptError::AuthenticationFailed);
-    }
-    if check.is_decoy {
-        // A decoy session must never be able to mint a key that takes over the real vault.
-        return Err(YeCryptError::AuthenticationFailed);
-    }
+    // The decoy passphrase does not pass, so a decoy session can't mint a key for the real vault.
+    lock.check_passphrase(&passphrase)?;
 
     let canonical = generate_canonical_key();
     let formatted = format_key(&canonical);
@@ -137,6 +132,10 @@ pub fn generate_recovery_key(
     };
 
     let created_at = Utc::now().to_rfc3339();
+    // With encryption at rest the key must also be able to open the vault key.
+    if crate::at_rest::is_enabled(&paths.active_dir) {
+        crate::at_rest::add_wrap(&paths.active_dir, "recovery", canonical.as_bytes())?;
+    }
     let public = lock.set_recovery_secret(&canonical, created_at.clone())?;
     history.record(
         "Recovery Key",
@@ -179,29 +178,61 @@ pub fn resolve_key(entries: &[String]) -> Result<String> {
 /// Sets a new Master Lock passphrase from a recovery key or Shamir shares. Usable while locked.
 #[tauri::command]
 pub fn recover_master_lock(
+    app: tauri::AppHandle,
     lock: State<'_, MasterLockState>,
-    history: State<'_, OperationHistory>,
     entries: Vec<String>,
     new_passphrase: String,
 ) -> Result<LockConfigPublic> {
+    use tauri::Manager;
     let canonical = resolve_key(&entries)?;
-    let public = lock.recover_with_secret(&canonical, &new_passphrase)?;
-    history.record("Recovery Key", "Master Lock reset", None, "recovery key consumed");
+    let dir = app.state::<crate::ActiveVaultPaths>().active_dir.clone();
+    let encrypted = crate::at_rest::is_enabled(&dir);
+    if encrypted {
+        // Prove the key opens the vault before anything changes, then re-wrap it afterwards.
+        if new_passphrase.chars().count() < 8 {
+            return Err(YeCryptError::InvalidKey(
+                "With encryption at rest the Master Lock passphrase must be at least 8 characters.".into(),
+            ));
+        }
+        crate::at_rest::unlock(&dir, "recovery", canonical.as_bytes())?;
+    }
+    let public = match lock.recover_with_secret(&canonical, &new_passphrase) {
+        Ok(p) => p,
+        Err(e) => {
+            if encrypted {
+                crate::at_rest::lock_memory(&dir);
+            }
+            return Err(e);
+        }
+    };
+    if encrypted {
+        crate::at_rest::add_wrap(&dir, "passphrase", new_passphrase.as_bytes())?;
+        // The key is single-use and Windows Hello was switched off with the old passphrase.
+        crate::at_rest::remove_wrap(&dir, "recovery")?;
+        crate::at_rest::remove_wrap(&dir, "hello")?;
+        crate::hello::delete_token();
+        // Make the caller sign in with the new passphrase to load the vault.
+        crate::at_rest::lock_memory(&dir);
+    }
+    if let Some(history) = app.try_state::<OperationHistory>() {
+        history.record("Recovery Key", "Master Lock reset", None, "recovery key consumed");
+    }
     Ok(public)
 }
 
 /// Deletes the stored recovery hash; any printed key stops working. Requires the passphrase.
 #[tauri::command]
 pub fn revoke_recovery_key(
+    paths: State<'_, crate::ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     history: State<'_, OperationHistory>,
     passphrase: String,
 ) -> Result<LockConfigPublic> {
-    let check = lock.verify_with_policy(&passphrase)?;
-    if !check.unlocked || check.is_decoy {
-        return Err(YeCryptError::AuthenticationFailed);
-    }
+    lock.check_passphrase(&passphrase)?;
     let public = lock.clear_recovery()?;
+    if crate::at_rest::is_enabled(&paths.active_dir) {
+        crate::at_rest::remove_wrap(&paths.active_dir, "recovery")?;
+    }
     history.record("Recovery Key", "Revoked", None, "stored hash removed");
     Ok(public)
 }

@@ -98,7 +98,7 @@ impl PasswordVault {
         fs::create_dir_all(&app_data_dir)?;
         let file_path = app_data_dir.join("passwords_vault.json");
         let records = if file_path.exists() {
-            let raw = fs::read_to_string(&file_path)?;
+            let raw = crate::at_rest::read_to_string(&file_path)?;
             serde_json::from_str(&raw).unwrap_or_default()
         } else {
             Vec::new()
@@ -112,7 +112,7 @@ impl PasswordVault {
     fn persist(&self, records: &[EncryptedPasswordRecord]) -> Result<()> {
         let json = serde_json::to_string_pretty(records)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        fs::write(&self.file_path, json)?;
+        crate::at_rest::write(&self.file_path, json)?;
         Ok(())
     }
 

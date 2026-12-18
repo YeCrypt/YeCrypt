@@ -120,7 +120,7 @@ impl AuthenticatorVault {
         let wrapping_key = load_or_create_wrapping_key(&key_path)?;
 
         let records = if vault_path.exists() {
-            let raw = fs::read_to_string(&vault_path)?;
+            let raw = crate::at_rest::read_to_string(&vault_path)?;
             serde_json::from_str::<Vec<SealedOtpRecord>>(&raw).unwrap_or_default()
         } else {
             Vec::new()
@@ -137,7 +137,7 @@ impl AuthenticatorVault {
     fn persist(&self, records: &[SealedOtpRecord]) -> Result<()> {
         let json = serde_json::to_string_pretty(records)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        fs::write(&self.vault_path, json)?;
+        crate::at_rest::write(&self.vault_path, json)?;
         Ok(())
     }
 
@@ -535,7 +535,7 @@ impl AuthenticatorVault {
 
 fn load_or_create_wrapping_key(key_path: &PathBuf) -> Result<Zeroizing<[u8; 32]>> {
     if key_path.exists() {
-        let raw = fs::read_to_string(key_path)?;
+        let raw = crate::at_rest::read_to_string(key_path)?;
         let bytes = B64
             .decode(raw.trim())
             .map_err(|_| YeCryptError::InvalidKey("Invalid authenticator key file".into()))?;
@@ -547,7 +547,7 @@ fn load_or_create_wrapping_key(key_path: &PathBuf) -> Result<Zeroizing<[u8; 32]>
     }
     let mut key = Zeroizing::new([0u8; 32]);
     UnwrapErr(SysRng).fill_bytes(&mut *key);
-    fs::write(key_path, B64.encode(&*key))?;
+    crate::at_rest::write(key_path, B64.encode(&*key))?;
     Ok(key)
 }
 

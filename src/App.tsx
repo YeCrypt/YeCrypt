@@ -54,6 +54,14 @@ function AppShell() {
     hasBiometric: false,
   });
   const [isLocked, setIsLocked] = useState(false);
+  // False while the vault is encrypted at rest and still waiting for the passphrase.
+  const [vaultReady, setVaultReady] = useState(true);
+  const refreshVaultReady = useCallback(() => {
+    api
+      .getAtRestStatus()
+      .then((st) => setVaultReady(st.ready))
+      .catch(() => {});
+  }, []);
   const [panicToast, setPanicToast] = useState(false);
   const timerRef = useRef<number | null>(null);
   const didInitRef = useRef(false);
@@ -83,6 +91,7 @@ function AppShell() {
         if (cfg.enabled) setIsLocked(true);
       })
       .catch(() => {});
+    refreshVaultReady();
 
     api
       .takeLaunchAction()
@@ -172,6 +181,7 @@ function AppShell() {
 
   return (
     <>
+      {vaultReady && (
       <Routes>
         <Route
           element={
@@ -221,6 +231,7 @@ function AppShell() {
           <Route path="about" element={<AboutPage />} />
         </Route>
       </Routes>
+      )}
       {panicToast && (
         <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-cyan-500/40 bg-zinc-950/95 px-4 py-2.5 text-xs font-medium text-cyan-300 shadow-xl">
           Panic Hotkey (Ctrl+Shift+L): Clipboard &amp; memory cleared. Enable Master Lock in Settings for full screen lock.
@@ -230,7 +241,10 @@ function AppShell() {
         <LockScreen
           selfDestroyEnabled={lockCfg.selfDestroyEnabled}
           maxAttempts={lockCfg.maxAttempts}
-          onUnlocked={() => setIsLocked(false)}
+          onUnlocked={() => {
+            setIsLocked(false);
+            refreshVaultReady();
+          }}
           onSelfDestroyed={() => {
             setIsLocked(false);
             setLockCfg({

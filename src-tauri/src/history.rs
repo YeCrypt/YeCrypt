@@ -68,7 +68,7 @@ impl OperationHistory {
             fs::create_dir_all(parent)?;
         }
         let state = if path.exists() {
-            let raw = fs::read_to_string(&path)?;
+            let raw = crate::at_rest::read_to_string(&path)?;
             serde_json::from_str::<HistoryDiskState>(&raw).unwrap_or_default()
         } else {
             HistoryDiskState::default()
@@ -82,7 +82,7 @@ impl OperationHistory {
     fn persist(&self, state: &HistoryDiskState) -> Result<()> {
         let json = serde_json::to_string_pretty(state)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        fs::write(&self.path, json)?;
+        crate::at_rest::write(&self.path, json)?;
         Ok(())
     }
 

@@ -199,6 +199,22 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let sub_args = &rest[1..];
     let vault_dir = resolve_vault_dir(vault_override.as_deref());
 
+    // A vault encrypted at rest needs its Master Lock passphrase; scripts pass it in the environment.
+    if yecrypt_lib::at_rest::is_enabled(&vault_dir) {
+        match env::var("YEC_VAULT_PASSPHRASE") {
+            Ok(p) => yecrypt_lib::at_rest::unlock(&vault_dir, "passphrase", p.as_bytes())
+                .map_err(|_| {
+                    yecrypt_lib::error::YeCryptError::InvalidKey(
+                        "YEC_VAULT_PASSPHRASE does not open this vault.".into(),
+                    )
+                })?,
+            Err(_) if matches!(cmd, "keys" | "sign" | "backup" | "vault-clear" | "notes" | "passwords" | "env" | "totp" | "encrypt" | "decrypt") => {
+                eprintln!("note: this vault is encrypted at rest; set YEC_VAULT_PASSPHRASE to the Master Lock passphrase to use vault data.");
+            }
+            Err(_) => {}
+        }
+    }
+
     match cmd {
         "keys" => {
             let pqc = KeyVault::load(vault_dir.clone())?;

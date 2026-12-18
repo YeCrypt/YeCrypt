@@ -282,11 +282,33 @@ impl MasterLockState {
         })
     }
 
-    pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
-        let res = self.verify_with_policy(passphrase)?;
-        if !res.unlocked {
-            return Err(YeCryptError::AuthenticationFailed);
+    /// Confirms the real passphrase for a sensitive action in a session that is already open
+    /// (turning something on or off in Settings). Unlike [`Self::verify_with_policy`] a typo here is
+    /// not an unlock attempt: it does not raise the failed-attempt counter and can never trigger
+    /// self-destruct. The decoy passphrase does not pass.
+    pub fn check_passphrase(&self, passphrase: &str) -> Result<()> {
+        let wrong = || YeCryptError::InvalidKey("Incorrect Master Lock passphrase. Nothing was changed and this did not count as an unlock attempt.".into());
+        let guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to read lock state".into()))?;
+        let Some(cfg) = guard.as_ref() else {
+            return Err(YeCryptError::InvalidKey("Master Lock is not enabled.".into()));
+        };
+        let salt_vec = B64.decode(&cfg.salt_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        let expected = B64.decode(&cfg.hash_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        if salt_vec.len() != 32 || expected.len() != 32 {
+            return Err(wrong());
         }
+        let mut salt = [0u8; 32];
+        salt.copy_from_slice(&salt_vec);
+        let actual = derive_argon2id(passphrase, &salt, 65_536, 3, 4)?;
+        let diff = actual.iter().zip(expected.iter()).fold(0u8, |d, (a, b)| d | (a ^ b));
+        if diff == 0 { Ok(()) } else { Err(wrong()) }
+    }
+
+    pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
+        self.check_passphrase(passphrase)?;
         let mut guard = self
             .config
             .lock()
@@ -597,6 +619,28 @@ impl BinaryAttemptTracker {
 mod tests {
     use super::MasterLockState;
     use std::fs;
+
+    #[test]
+    fn confirmations_never_count_as_unlock_attempts() {
+        let dir = std::env::temp_dir().join(format!("yecrypt_confirm_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let vault_file = dir.join("vault_keys.json");
+        fs::write(&vault_file, b"[]").unwrap();
+        let lock = MasterLockState::load(dir.clone()).unwrap();
+        lock.set_lock("Master123!", 5, true, 3).unwrap();
+
+        for _ in 0..10 {
+            assert!(lock.check_passphrase("wrong").is_err());
+        }
+        assert_eq!(lock.status().unwrap().failed_attempts, 0);
+        assert!(vault_file.exists(), "typos in Settings must never self-destruct the vault");
+        lock.check_passphrase("Master123!").unwrap();
+
+        // The real unlock path still counts.
+        assert_eq!(lock.verify_with_policy("wrong").unwrap().failed_attempts, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn biometric_token_hash_lifecycle() {

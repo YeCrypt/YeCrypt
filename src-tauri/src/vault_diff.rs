@@ -347,7 +347,7 @@ struct SyncBase {
 }
 
 pub fn load_base(dir: &Path) -> Option<BTreeMap<String, String>> {
-    let raw = fs::read_to_string(dir.join(BASE_FILE)).ok()?;
+    let raw = crate::at_rest::read_to_string(&dir.join(BASE_FILE)).ok()?;
     serde_json::from_str::<SyncBase>(&raw).ok().map(|b| b.items)
 }
 
@@ -358,7 +358,7 @@ pub fn save_base(dir: &Path, snap: &Snapshot) -> Result<()> {
     };
     let json = serde_json::to_string_pretty(&base)
         .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-    fs::write(dir.join(BASE_FILE), json)?;
+    crate::at_rest::write(&dir.join(BASE_FILE), json)?;
     Ok(())
 }
 

@@ -176,6 +176,19 @@ export interface LockConfigPublic {
   hasBiometric: boolean;
 }
 
+export interface AtRestStatus {
+  enabled: boolean;
+  ready: boolean;
+  hasHello: boolean;
+  hasRecovery: boolean;
+  fileCount: number;
+}
+
+export interface EnableAtRestResult {
+  status: AtRestStatus;
+  recoveryReset: boolean;
+}
+
 export interface ContextLockStatus {
   onSleep: boolean;
   onSessionLock: boolean;

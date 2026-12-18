@@ -21,6 +21,7 @@ const VAULT_FILES: &[&str] = &[
     "operation_history.json",
     "rotation_policy.json",
     "sync_base.json",
+    "vault_envelope.json",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
