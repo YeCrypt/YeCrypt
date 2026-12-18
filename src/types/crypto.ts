@@ -744,3 +744,25 @@ export interface AutoSyncStatus {
   lastAutoSyncUnix: number | null;
   lastError: string | null;
 }
+
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export type JobKind = "encrypt" | "shred" | "cloudUpload";
+
+export interface JobInfo {
+  id: number;
+  kind: JobKind;
+  label: string;
+  status: JobStatus;
+  percent: number;
+  stage: string;
+  processedBytes: number;
+  totalBytes: number;
+  cancelRequested: boolean;
+  error: string | null;
+  result: unknown;
+}
+
+export type JobSpec =
+  | { kind: "encrypt"; req: EncryptRequest }
+  | { kind: "shred"; path: string; passes: number }
+  | { kind: "cloudUpload"; provider: CloudProvider; localPath: string };

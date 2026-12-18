@@ -38,6 +38,7 @@ import {
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
+import { JobQueuePanel } from "./JobQueuePanel";
 import { api } from "../lib/tauri";
 
 interface NavSection {
@@ -282,6 +283,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           }}
         />
       )}
+      <JobQueuePanel />
       {tip && sidebarHidden && (
         <div
           role="tooltip"

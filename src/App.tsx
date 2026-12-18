@@ -4,6 +4,7 @@ import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
+import { JobsProvider } from "./lib/jobs";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -54,6 +55,7 @@ function AppShell() {
   const triggerPanicLock = useCallback(() => {
     void clearClipboardNow();
     void api.shredEphemeralSessions().catch(() => {});
+    void api.cancelAllJobs().catch(() => {});
     clearSession();
     window.dispatchEvent(new CustomEvent("yecrypt://panic"));
     if (lockCfg.enabled) {
@@ -224,9 +226,11 @@ function AppShell() {
 export function App() {
   return (
     <SessionProvider>
-      <HashRouter>
-        <AppShell />
-      </HashRouter>
+      <JobsProvider>
+        <HashRouter>
+          <AppShell />
+        </HashRouter>
+      </JobsProvider>
     </SessionProvider>
   );
 }

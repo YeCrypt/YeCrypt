@@ -19,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useJobs } from "../lib/jobs";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   AutoSyncStatus,
@@ -103,6 +104,7 @@ function ProviderIcon({
 }
 
 export function CloudSyncPage() {
+  const jobs = useJobs();
   const [statuses, setStatuses] = useState<CloudProviderStatus[]>([]);
   const [activeProvider, setActiveProvider] =
     useState<CloudProvider>("googleDrive");
@@ -345,8 +347,8 @@ export function CloudSyncPage() {
 
   const handleUploadFile = async () => {
     const src = await open({
-      multiple: false,
-      title: `Upload YeCrypt File to ${PROVIDER_META[activeProvider].name}`,
+      multiple: true,
+      title: `Upload YeCrypt Files to ${PROVIDER_META[activeProvider].name}`,
       filters: [
         {
           name: "YeCrypt Files",
@@ -362,14 +364,39 @@ export function CloudSyncPage() {
         },
       ],
     });
-    if (!src || Array.isArray(src)) return;
+    if (!src) return;
+    const paths = Array.isArray(src) ? src : [src];
+    if (paths.length === 0) return;
     setError(null);
     setBusy(true);
-    setBusyLabel(`Uploading file to ${PROVIDER_META[activeProvider].name}...`);
+    setBusyLabel(
+      `Uploading ${paths.length === 1 ? "file" : `${paths.length} files`} to ${PROVIDER_META[activeProvider].name}...`
+    );
     try {
-      const item = await api.uploadFileToCloud(activeProvider, src);
-      setFiles(await api.listCloudFiles(activeProvider));
-      setNotice(`Uploaded ${item.name} (${formatBytes(item.size)}).`);
+      // Queue everything up-front; progress and cancel live in the task queue panel.
+      const provider = activeProvider;
+      const results = await Promise.allSettled(
+        paths.map((localPath) =>
+          jobs.run<CloudFileItem>({ kind: "cloudUpload", provider, localPath })
+        )
+      );
+      const uploaded = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      const failed = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
+      setFiles(await api.listCloudFiles(provider));
+      if (uploaded.length > 0) {
+        setNotice(
+          uploaded.length === 1
+            ? `Uploaded ${uploaded[0].name} (${formatBytes(uploaded[0].size)}).`
+            : `Uploaded ${uploaded.length} files (${formatBytes(
+                uploaded.reduce((sum, f) => sum + f.size, 0)
+              )}).`
+        );
+      }
+      if (failed.length > 0) {
+        setError(
+          `${failed.length} upload${failed.length === 1 ? "" : "s"} did not complete: ${failed[0]}`
+        );
+      }
     } catch (err) {
       setError(String(err));
     } finally {

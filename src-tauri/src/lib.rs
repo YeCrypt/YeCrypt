@@ -8,6 +8,7 @@ pub mod env_vault;
 pub mod error;
 pub mod hardware_key;
 pub mod history;
+pub mod jobs;
 pub mod license;
 pub mod lock;
 pub mod notes;
@@ -151,6 +152,7 @@ pub fn run() {
             app.manage(cloud_store);
             app.manage(auth_vault);
             app.manage(op_history);
+            app.manage(jobs::JobQueue::default());
             app.manage(watch_state);
             app.manage(auto_sync);
             app.manage(MountedDiskManager::new());
@@ -361,6 +363,11 @@ pub fn run() {
             commands::get_auto_sync_status,
             commands::configure_auto_sync,
             commands::clear_auto_sync_session,
+            jobs::enqueue_job,
+            jobs::list_jobs,
+            jobs::cancel_job,
+            jobs::cancel_all_jobs,
+            jobs::clear_finished_jobs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

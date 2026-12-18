@@ -1123,7 +1123,7 @@ pub fn upload_bytes_to_cloud(
                     "Content-Type",
                     format!("multipart/related; boundary={boundary}"),
                 )
-                .body(body)
+                .body(crate::jobs::tracked_body(body))
                 .send()
                 .map_err(|e| YeCryptError::PqcError(format!("Drive upload failed: {e}")))?;
 
@@ -1166,7 +1166,7 @@ pub fn upload_bytes_to_cloud(
                 .bearer_auth(&token)
                 .header("Dropbox-API-Arg", arg)
                 .header("Content-Type", "application/octet-stream")
-                .body(data.clone())
+                .body(crate::jobs::tracked_body(data.clone()))
                 .send()
                 .map_err(|e| YeCryptError::PqcError(format!("Dropbox upload failed: {e}")))?;
 

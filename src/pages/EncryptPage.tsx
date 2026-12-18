@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { estimateEntropy } from "../lib/entropy";
+import { useJobs } from "../lib/jobs";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import {
   loadEncryptionPresets,
@@ -54,6 +55,7 @@ interface ItemOutcome {
 }
 
 export function EncryptPage() {
+  const jobs = useJobs();
   const [searchParams, setSearchParams] = useSearchParams();
   const [targets, setTargets] = useState<PathInfo[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, ItemOutcome>>({});
@@ -403,26 +405,17 @@ export function EncryptPage() {
     for (const t of targets) initial[t.path] = { status: "pending" };
     setOutcomes(initial);
 
-    for (let i = 0; i < targets.length; i++) {
-      const item = targets[i];
+    // Queue every item up-front so the task queue shows (and can cancel) the whole batch.
+    const runs = targets.map((item) => {
       const outPath =
         targets.length === 1 && customSingleOutput.trim()
           ? customSingleOutput.trim()
           : anonymizeMetadata
           ? generateBlindOutputPath(item.path, extension)
           : `${item.path}${extension}`;
-
-      setBatchLabel(`[${i + 1}/${targets.length}] ${item.name}`);
-      setOutcomes((prev) => ({ ...prev, [item.path]: { status: "processing" } }));
-      setProgress({
-        stage: "Starting cryptographic pipeline",
-        percent: 5,
-        processedBytes: 0,
-        totalBytes: item.size,
-      });
-
-      try {
-        const res = await api.encryptTarget({
+      const promise = jobs.run<EncryptResult>({
+        kind: "encrypt",
+        req: {
           inputPath: item.path,
           outputPath: outPath,
           cipher,
@@ -440,7 +433,26 @@ export function EncryptPage() {
           expiresAtUnix,
           shredOnExpiry: expiresAtUnix > 0 ? shredOnExpiry : false,
           anonymizeMetadata,
-        });
+        },
+      });
+      promise.catch(() => {}); // outcome is handled below; avoid unhandled-rejection noise
+      return promise;
+    });
+
+    for (let i = 0; i < targets.length; i++) {
+      const item = targets[i];
+
+      setBatchLabel(`[${i + 1}/${targets.length}] ${item.name}`);
+      setOutcomes((prev) => ({ ...prev, [item.path]: { status: "processing" } }));
+      setProgress({
+        stage: "Starting cryptographic pipeline",
+        percent: 5,
+        processedBytes: 0,
+        totalBytes: item.size,
+      });
+
+      try {
+        const res = await runs[i];
         setOutcomes((prev) => ({
           ...prev,
           [item.path]: { status: "done", result: res },

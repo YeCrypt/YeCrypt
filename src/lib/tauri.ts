@@ -35,6 +35,8 @@ import type {
   HistoryVerifyResult,
   InMemoryPreviewResult,
   InspectReport,
+  JobInfo,
+  JobSpec,
   KeyPairSummary,
   LaunchAction,
   LicenseStatus,
@@ -463,6 +465,13 @@ export const api = {
     passphrase: string | null;
   }) => invoke<AutoSyncStatus>("configure_auto_sync", params),
   clearAutoSyncSession: () => invoke<void>("clear_auto_sync_session"),
+  enqueueJob: (spec: JobSpec) => invoke<JobInfo>("enqueue_job", { spec }),
+  listJobs: () => invoke<JobInfo[]>("list_jobs"),
+  cancelJob: (id: number) => invoke<void>("cancel_job", { id }),
+  cancelAllJobs: () => invoke<number>("cancel_all_jobs"),
+  clearFinishedJobs: () => invoke<JobInfo[]>("clear_finished_jobs"),
+  onJobUpdate: (cb: (job: JobInfo) => void): Promise<UnlistenFn> =>
+    listen<JobInfo>("jobs://update", (event) => cb(event.payload)),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { useJobs } from "../lib/jobs";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type { PathInfo } from "../types/crypto";
@@ -24,6 +25,7 @@ interface ShredOutcome {
 }
 
 export function ShredderPage() {
+  const jobs = useJobs();
   const [targets, setTargets] = useState<PathInfo[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, ShredOutcome>>({});
   const [passes, setPasses] = useState<number>(3);
@@ -108,13 +110,20 @@ export function ShredderPage() {
     for (const t of targets) initial[t.path] = { status: "pending" };
     setOutcomes(initial);
 
+    // Queue every item up-front so the task queue shows (and can cancel) the whole batch.
+    const runs = targets.map((item) => {
+      const promise = jobs.run<number>({ kind: "shred", path: item.path, passes });
+      promise.catch(() => {}); // outcome is handled below; avoid unhandled-rejection noise
+      return promise;
+    });
+
     for (let i = 0; i < targets.length; i++) {
       const item = targets[i];
       setCurrentLabel(`[${i + 1}/${targets.length}] ${item.name}`);
       setOutcomes((prev) => ({ ...prev, [item.path]: { status: "processing" } }));
 
       try {
-        const wipedFiles = await api.shredTarget(item.path, passes);
+        const wipedFiles = await runs[i];
         setOutcomes((prev) => ({
           ...prev,
           [item.path]: { status: "done", wipedFiles },

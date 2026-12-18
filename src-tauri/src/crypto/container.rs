@@ -1,3 +1,4 @@
+use crate::jobs::CancelWriter;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
@@ -460,7 +461,7 @@ where
         let temp_path = make_temp_path("comp_file");
         let guard = TempFileGuard(temp_path.clone());
         let mut src = BufReader::new(File::open(input_path)?);
-        let dst = BufWriter::new(File::create(&temp_path)?);
+        let dst = CancelWriter(BufWriter::new(File::create(&temp_path)?));
         match compression_algo {
             CompressionAlgo::Zstd => {
                 let mut encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
@@ -495,7 +496,7 @@ where
 
         let temp_path = make_temp_path("pack_dir");
         let guard = TempFileGuard(temp_path.clone());
-        let dst = BufWriter::new(File::create(&temp_path)?);
+        let dst = CancelWriter(BufWriter::new(File::create(&temp_path)?));
 
         let folder_name = if anonymize_metadata {
             generate_blind_id()
@@ -727,6 +728,7 @@ where
     let mut processed: u64 = 0;
 
     loop {
+        crate::jobs::check_cancelled()?;
         let mut read_total = 0;
         while read_total < chunk_buf.len() {
             let n = reader.read(&mut chunk_buf[read_total..])?;

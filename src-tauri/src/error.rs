@@ -26,6 +26,9 @@ pub enum YeCryptError {
 
     #[error("Serialization error: {0}")]
     Serialization(String),
+
+    #[error("Operation cancelled")]
+    Cancelled,
 }
 
 impl Serialize for YeCryptError {
