@@ -12,6 +12,7 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
+import { useMasterConfirmPassphrase } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
 import type { AccessReport } from "../types/crypto";
 
@@ -46,10 +47,8 @@ export function AccessReportPage() {
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<AccessReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [pass, setPass] = useState("");
+  const confirmWithPassphrase = useMasterConfirmPassphrase();
   const [busy, setBusy] = useState(false);
-  const [lockOn, setLockOn] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -63,17 +62,18 @@ export function AccessReportPage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    api.getLockStatus().then((c) => setLockOn(c.enabled)).catch(() => {});
-  }, []);
-
   const clear = async () => {
-    setBusy(true);
     setError(null);
+    const pass = await confirmWithPassphrase({
+      title: "Erase the access log?",
+      description:
+        "Every recorded reveal and copy will be deleted. This removes the evidence of who opened what, and cannot be undone.",
+      confirmLabel: "Erase log",
+    });
+    if (pass === null) return;
+    setBusy(true);
     try {
-      await api.clearAccessLog(lockOn ? pass : undefined);
-      setConfirmClear(false);
-      setPass("");
+      await api.clearAccessLog(pass || undefined);
       await load();
     } catch (err) {
       setError(String(err));
@@ -253,38 +253,14 @@ export function AccessReportPage() {
                 ? `Logging since ${new Date(report.loggedSince).toLocaleDateString()}. Keeps the last 5,000 events.`
                 : "Logging starts the next time a secret is opened."}
             </span>
-            {confirmClear ? (
-              <div className="flex items-center gap-2">
-                {lockOn && (
-                  <input
-                    type="password"
-                    value={pass}
-                    onChange={(e) => setPass(e.target.value)}
-                    placeholder="Master Lock passphrase"
-                    className="rounded-lg border border-zinc-800 bg-black px-2.5 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
-                  />
-                )}
-                <button
-                  type="button"
-                  disabled={busy || (lockOn && !pass)}
-                  onClick={() => void clear()}
-                  className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-40"
-                >
-                  Erase log
-                </button>
-                <button type="button" onClick={() => setConfirmClear(false)} className="text-zinc-400 hover:text-zinc-200">
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmClear(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-rose-500/40 hover:text-rose-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Clear log
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void clear()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Clear log
+            </button>
           </footer>
         </>
       )}
