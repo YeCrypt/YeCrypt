@@ -56,17 +56,18 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-zstd = "0.13"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zstd = "0.14"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 ssh2 = "0.9"
 tauri-plugin-notification = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation",
   "Security_Credentials_UI",
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
@@ -77,4 +78,10 @@ windows = { version = "0.62", features = [
   "Win32_Security_Credentials",
   "Win32_System_WinRT",
 ] }
-windows-future = "0.3"
+windows-future = "0.101"
+
+# Argon2, ML-KEM and the AEAD are far too slow unoptimized (a 64 MiB Argon2 takes seconds in a
+# plain debug build), which makes `tauri dev` crawl on anything that opens many entries.
+# Dependencies are optimized even in dev; the app's own code stays debuggable.
+[profile.dev.package."*"]
+opt-level = 3

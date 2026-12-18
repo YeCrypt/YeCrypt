@@ -386,7 +386,10 @@ fn process_office(data: &[u8]) -> Result<(Vec<u8>, Vec<String>)> {
             let mut file = archive
                 .by_index(i)
                 .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-            let name = file.name().to_string();
+            let name = file
+                .name()
+                .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                .to_string();
 
             if file.is_dir() {
                 let opts = SimpleFileOptions::default().last_modified_time(zero_dt);
