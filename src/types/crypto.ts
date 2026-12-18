@@ -171,6 +171,8 @@ export interface LockConfigPublic {
   maxAttempts: number;
   failedAttempts: number;
   hasDecoy: boolean;
+  hasRecovery: boolean;
+  recoveryCreatedAt: string | null;
 }
 
 export interface VerifyLockResult {
@@ -868,4 +870,13 @@ export interface RotationStatus {
   };
   attention: number;
   overdue: number;
+}
+
+export interface RecoveryBundle {
+  key: string;
+  qrPayload: string;
+  shares: string[];
+  threshold: number;
+  createdAt: string;
+  lock: LockConfigPublic;
 }

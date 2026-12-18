@@ -49,6 +49,8 @@ function AppShell() {
     maxAttempts: 5,
     failedAttempts: 0,
     hasDecoy: false,
+    hasRecovery: false,
+    recoveryCreatedAt: null,
   });
   const [isLocked, setIsLocked] = useState(false);
   const [panicToast, setPanicToast] = useState(false);
@@ -221,6 +223,8 @@ function AppShell() {
               maxAttempts: 5,
               failedAttempts: 0,
               hasDecoy: false,
+              hasRecovery: false,
+              recoveryCreatedAt: null,
             });
           }}
         />

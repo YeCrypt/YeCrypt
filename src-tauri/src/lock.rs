@@ -20,6 +20,10 @@ pub struct LockConfigPublic {
     pub max_attempts: u32,
     pub failed_attempts: u32,
     pub has_decoy: bool,
+    #[serde(default)]
+    pub has_recovery: bool,
+    #[serde(default)]
+    pub recovery_created_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +52,13 @@ struct LockConfigStored {
     decoy_salt_b64: Option<String>,
     #[serde(default)]
     decoy_hash_b64: Option<String>,
+    /// Argon2id hash of the vault recovery key (the key itself is never stored).
+    #[serde(default)]
+    recovery_salt_b64: Option<String>,
+    #[serde(default)]
+    recovery_hash_b64: Option<String>,
+    #[serde(default)]
+    recovery_created_at: Option<String>,
 }
 
 fn default_max_attempts() -> u32 {
@@ -86,6 +97,8 @@ impl MasterLockState {
             max_attempts: cfg.max_attempts,
             failed_attempts: cfg.failed_attempts,
             has_decoy: cfg.decoy_hash_b64.is_some(),
+            has_recovery: cfg.recovery_hash_b64.is_some(),
+            recovery_created_at: cfg.recovery_created_at.clone(),
         }
     }
 
@@ -103,6 +116,8 @@ impl MasterLockState {
                 max_attempts: 5,
                 failed_attempts: 0,
                 has_decoy: false,
+                has_recovery: false,
+                recovery_created_at: None,
             }),
         }
     }
@@ -124,16 +139,15 @@ impl MasterLockState {
         UnwrapErr(SysRng).fill_bytes(&mut salt);
         let derived = derive_argon2id(passphrase, &salt, 65_536, 3, 4)?;
 
-        let (decoy_salt_b64, decoy_hash_b64) = {
-            let guard = self
-                .config
-                .lock()
-                .map_err(|_| YeCryptError::InvalidKey("Failed to read lock state".into()))?;
-            match &*guard {
-                Some(prev) => (prev.decoy_salt_b64.clone(), prev.decoy_hash_b64.clone()),
-                None => (None, None),
-            }
-        };
+        let prev = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to read lock state".into()))?
+            .clone();
+        let (decoy_salt_b64, decoy_hash_b64) = prev
+            .as_ref()
+            .map(|p| (p.decoy_salt_b64.clone(), p.decoy_hash_b64.clone()))
+            .unwrap_or((None, None));
 
         let stored = LockConfigStored {
             enabled: true,
@@ -145,6 +159,9 @@ impl MasterLockState {
             hash_b64: B64.encode(*derived),
             decoy_salt_b64,
             decoy_hash_b64,
+            recovery_salt_b64: prev.as_ref().and_then(|p| p.recovery_salt_b64.clone()),
+            recovery_hash_b64: prev.as_ref().and_then(|p| p.recovery_hash_b64.clone()),
+            recovery_created_at: prev.as_ref().and_then(|p| p.recovery_created_at.clone()),
         };
         let json = serde_json::to_string_pretty(&stored)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
@@ -185,6 +202,8 @@ impl MasterLockState {
             max_attempts: max_attempts.clamp(2, 20),
             failed_attempts: 0,
             has_decoy: false,
+            has_recovery: false,
+            recovery_created_at: None,
         })
     }
 
@@ -271,7 +290,99 @@ impl MasterLockState {
             max_attempts: 5,
             failed_attempts: 0,
             has_decoy: false,
+            has_recovery: false,
+            recovery_created_at: None,
         })
+    }
+
+    fn persist(&self, cfg: &LockConfigStored) -> Result<()> {
+        let json = serde_json::to_string_pretty(cfg)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        fs::write(&self.file_path, json)?;
+        Ok(())
+    }
+
+    /// Stores (only) the Argon2id hash of a freshly generated recovery key, replacing any old one.
+    pub fn set_recovery_secret(&self, secret: &str, created_at: String) -> Result<LockConfigPublic> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to update recovery key".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey(
+                "Enable Master Lock first: a recovery key resets its passphrase.".into(),
+            ));
+        };
+        let mut salt = [0u8; 32];
+        UnwrapErr(SysRng).fill_bytes(&mut salt);
+        let derived = derive_argon2id(secret, &salt, 65_536, 3, 4)?;
+        cfg.recovery_salt_b64 = Some(B64.encode(salt));
+        cfg.recovery_hash_b64 = Some(B64.encode(*derived));
+        cfg.recovery_created_at = Some(created_at);
+        self.persist(cfg)?;
+        Ok(Self::to_public(cfg))
+    }
+
+    pub fn clear_recovery(&self) -> Result<LockConfigPublic> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to update recovery key".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey("Master Lock is not enabled.".into()));
+        };
+        cfg.recovery_salt_b64 = None;
+        cfg.recovery_hash_b64 = None;
+        cfg.recovery_created_at = None;
+        self.persist(cfg)?;
+        Ok(Self::to_public(cfg))
+    }
+
+    /// Replaces the Master Lock passphrase when `secret` matches the stored recovery key hash.
+    /// The recovery key is single-use: it is consumed, and failed tries never count towards
+    /// self-destruct (a 256-bit key cannot be guessed, and Argon2id makes each try costly).
+    pub fn recover_with_secret(&self, secret: &str, new_passphrase: &str) -> Result<LockConfigPublic> {
+        if new_passphrase.len() < 4 {
+            return Err(YeCryptError::InvalidKey(
+                "Master lock passphrase must be at least 4 characters".into(),
+            ));
+        }
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to recover lock".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey("Master Lock is not enabled.".into()));
+        };
+        let (Some(salt_b64), Some(hash_b64)) = (&cfg.recovery_salt_b64, &cfg.recovery_hash_b64) else {
+            return Err(YeCryptError::InvalidKey(
+                "No recovery key was ever created for this vault.".into(),
+            ));
+        };
+        let salt = B64.decode(salt_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        let expected = B64.decode(hash_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
+        if salt.len() != 32 || expected.len() != 32 {
+            return Err(YeCryptError::AuthenticationFailed);
+        }
+        let mut salt_arr = [0u8; 32];
+        salt_arr.copy_from_slice(&salt);
+        let actual = derive_argon2id(secret, &salt_arr, 65_536, 3, 4)?;
+        let diff = actual.iter().zip(expected.iter()).fold(0u8, |d, (a, b)| d | (a ^ b));
+        if diff != 0 {
+            return Err(YeCryptError::AuthenticationFailed);
+        }
+
+        let mut new_salt = [0u8; 32];
+        UnwrapErr(SysRng).fill_bytes(&mut new_salt);
+        let derived = derive_argon2id(new_passphrase, &new_salt, 65_536, 3, 4)?;
+        cfg.salt_b64 = B64.encode(new_salt);
+        cfg.hash_b64 = B64.encode(*derived);
+        cfg.failed_attempts = 0;
+        cfg.recovery_salt_b64 = None;
+        cfg.recovery_hash_b64 = None;
+        cfg.recovery_created_at = None;
+        self.persist(cfg)?;
+        Ok(Self::to_public(cfg))
     }
 
     pub fn verify_with_policy(&self, passphrase: &str) -> Result<VerifyLockResult> {

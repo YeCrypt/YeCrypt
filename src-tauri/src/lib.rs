@@ -15,6 +15,7 @@ pub mod notes;
 pub mod password_health;
 pub mod passwords;
 pub mod portable;
+pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
@@ -367,6 +368,9 @@ pub fn run() {
             commands::configure_auto_sync,
             commands::clear_auto_sync_session,
             password_health::analyze_password_health,
+            recovery::generate_recovery_key,
+            recovery::recover_master_lock,
+            recovery::revoke_recovery_key,
             rotation::get_rotation_status,
             rotation::set_rotation_policy,
             rotation::snooze_rotation,

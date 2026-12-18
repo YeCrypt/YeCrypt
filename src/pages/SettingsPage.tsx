@@ -23,6 +23,7 @@ import {
   Upload,
   Usb,
 } from "lucide-react";
+import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
@@ -62,6 +63,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     maxAttempts: 5,
     failedAttempts: 0,
     hasDecoy: false,
+    hasRecovery: false,
+    recoveryCreatedAt: null,
   });
   const [masterPass, setMasterPass] = useState("");
   const [disablePass, setDisablePass] = useState("");
@@ -629,6 +632,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+
+      <RecoveryKeyCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       {/* Dedicated Self-Destroy Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">

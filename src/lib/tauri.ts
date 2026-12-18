@@ -55,6 +55,7 @@ import type {
   PasswordEntryMetadata,
   PasswordExportFormat,
   PasswordExportResult,
+  RecoveryBundle,
   RotationStatus,
   PasswordHealthReport,
   PathInfo,
@@ -494,6 +495,16 @@ export const api = {
       format,
       destPath,
     }),
+  generateRecoveryKey: (
+    passphrase: string,
+    shareThreshold: number | null,
+    shareTotal: number | null
+  ) =>
+    invoke<RecoveryBundle>("generate_recovery_key", { passphrase, shareThreshold, shareTotal }),
+  recoverMasterLock: (entries: string[], newPassphrase: string) =>
+    invoke<LockConfigPublic>("recover_master_lock", { entries, newPassphrase }),
+  revokeRecoveryKey: (passphrase: string) =>
+    invoke<LockConfigPublic>("revoke_recovery_key", { passphrase }),
   getRotationStatus: () => invoke<RotationStatus>("get_rotation_status"),
   setRotationPolicy: (
     enabled: boolean,

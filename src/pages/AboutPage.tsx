@@ -59,6 +59,10 @@ const cryptoStack = [
     value: "Weak · Reused · Stale Detection · 2FA Backup Coverage · Analyzed Locally",
   },
   {
+    label: "Recovery Key",
+    value: "Printable Key + QR to Reset Master Lock · Optional Shamir Split · Single-Use · Only Argon2id Hash Stored",
+  },
+  {
     label: "Rotation Reminders",
     value: "Password & PQC/Signing Key Age Policy · Snooze · Sidebar Badge · No Decryption Needed",
   },
