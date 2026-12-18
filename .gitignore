@@ -25,3 +25,12 @@ rustc-ice-*.txt
 #.idea/
 
 node_modules/
+
+# Frontend build output (Tauri frontendDist)
+dist/
+
+# Tauri generated files
+src-tauri/gen/
+src-tauri/target/
+src-tauri/target-dev/
+src-tauri/WixTools/
