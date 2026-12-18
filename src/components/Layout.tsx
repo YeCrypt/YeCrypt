@@ -7,6 +7,7 @@ import {
   BrushCleaning,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Eraser,
   Eye,
   EyeOff,
@@ -74,6 +75,7 @@ const navSections: NavSection[] = [
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/env", label: "Env Variables", icon: FileCode2 },
       { to: "/shamir", label: "Secret Sharing", icon: Split },
+      { to: "/cloud", label: "Cloud Sync", icon: Cloud },
     ],
   },
   {

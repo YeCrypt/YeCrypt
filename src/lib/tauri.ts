@@ -4,6 +4,9 @@ import type {
   AddOtpRequest,
   ArchiveListingResult,
   CipherSuite,
+  CloudFileItem,
+  CloudProvider,
+  CloudProviderStatus,
   DiskEntryInfo,
   HiddenDiskCreateResult,
   MountedDiskInfo,
@@ -424,6 +427,32 @@ export const api = {
     invoke<void>("disk_rename_entry", { mountId, fromPath, toPath }),
   diskImportFolder: (mountId: string, hostDir: string, diskDir: string) =>
     invoke<number>("disk_import_folder", { mountId, hostDir, diskDir }),
+  getCloudStatus: () => invoke<CloudProviderStatus[]>("get_cloud_status"),
+  setCloudClientConfig: (params: {
+    provider: CloudProvider;
+    clientId: string;
+    clientSecret: string | null;
+  }) => invoke<CloudProviderStatus[]>("set_cloud_client_config", params),
+  connectCloudProvider: (provider: CloudProvider) =>
+    invoke<CloudProviderStatus[]>("connect_cloud_provider", { provider }),
+  disconnectCloudProvider: (provider: CloudProvider) =>
+    invoke<CloudProviderStatus[]>("disconnect_cloud_provider", { provider }),
+  listCloudFiles: (provider: CloudProvider) =>
+    invoke<CloudFileItem[]>("list_cloud_files", { provider }),
+  syncBackupToCloud: (provider: CloudProvider, passphrase: string) =>
+    invoke<CloudFileItem>("sync_backup_to_cloud", { provider, passphrase }),
+  restoreBackupFromCloud: (params: {
+    provider: CloudProvider;
+    remoteId: string;
+    passphrase: string;
+    merge: boolean;
+  }) => invoke<BackupImportResult>("restore_backup_from_cloud", params),
+  uploadFileToCloud: (provider: CloudProvider, localPath: string) =>
+    invoke<CloudFileItem>("upload_file_to_cloud", { provider, localPath }),
+  downloadFileFromCloud: (provider: CloudProvider, remoteId: string, destPath: string) =>
+    invoke<void>("download_file_from_cloud", { provider, remoteId, destPath }),
+  deleteCloudFile: (provider: CloudProvider, remoteId: string) =>
+    invoke<void>("delete_cloud_file", { provider, remoteId }),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

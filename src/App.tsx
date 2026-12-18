@@ -8,6 +8,7 @@ import { api } from "./lib/tauri";
 import { AboutPage } from "./pages/AboutPage";
 import { AuditPage } from "./pages/AuditPage";
 import { AuthenticatorPage } from "./pages/AuthenticatorPage";
+import { CloudSyncPage } from "./pages/CloudSyncPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DecryptPage } from "./pages/DecryptPage";
 import { EncryptPage } from "./pages/EncryptPage";
@@ -151,6 +152,7 @@ function AppShell() {
           <Route path="notes" element={<NotesPage />} />
           <Route path="env" element={<EnvVaultPage />} />
           <Route path="shamir" element={<ShamirPage />} />
+          <Route path="cloud" element={<CloudSyncPage />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="signatures" element={<SignaturesPage />} />
           <Route path="manifest" element={<FolderManifestPage />} />

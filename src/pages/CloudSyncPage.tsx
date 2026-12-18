@@ -1,0 +1,657 @@
+import { useEffect, useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import {
+  CheckCircle2,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  Download,
+  ExternalLink,
+  KeyRound,
+  Link2,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Unlink,
+  Upload,
+} from "lucide-react";
+import { api, formatBytes } from "../lib/tauri";
+import { useAutoDismiss } from "../lib/useAutoDismiss";
+import type {
+  CloudFileItem,
+  CloudProvider,
+  CloudProviderStatus,
+} from "../types/crypto";
+
+const PROVIDER_META: Record<
+  CloudProvider,
+  {
+    name: string;
+    subtitle: string;
+    consoleUrl: string;
+    consoleLabel: string;
+    scopeNote: string;
+  }
+> = {
+  googleDrive: {
+    name: "Google Drive",
+    subtitle: "App Data Folder (drive.appdata) + User-created .yec files (drive.file)",
+    consoleUrl: "https://console.cloud.google.com/apis/credentials",
+    consoleLabel: "Google Cloud Console",
+    scopeNote:
+      "Create an OAuth 2.0 Desktop App Client ID. Add http://127.0.0.1 as an authorized redirect URI (loopback port is auto-selected).",
+  },
+  dropbox: {
+    name: "Dropbox",
+    subtitle: "Scoped App Folder (/Apps/YeCrypt) with PKCE offline refresh",
+    consoleUrl: "https://www.dropbox.com/developers/apps",
+    consoleLabel: "Dropbox App Console",
+    scopeNote:
+      "Create a Scoped Access App (App folder). Add http://127.0.0.1/oauth/callback or enable PKCE loopback redirect.",
+  },
+};
+
+export function CloudSyncPage() {
+  const [statuses, setStatuses] = useState<CloudProviderStatus[]>([]);
+  const [activeProvider, setActiveProvider] =
+    useState<CloudProvider>("googleDrive");
+  const [clientIdInput, setClientIdInput] = useState("");
+  const [clientSecretInput, setClientSecretInput] = useState("");
+  const [showSetup, setShowSetup] = useState(false);
+
+  const [backupPass, setBackupPass] = useState("");
+  const [restoreMerge, setRestoreMerge] = useState(true);
+  const [files, setFiles] = useState<CloudFileItem[]>([]);
+
+  const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useAutoDismiss(notice, () => setNotice(null), 6000);
+  useAutoDismiss(error, () => setError(null), 7000);
+
+  const activeStatus =
+    statuses.find((s) => s.provider === activeProvider) ?? null;
+
+  const loadStatuses = async (providerToSelect?: CloudProvider) => {
+    try {
+      const list = await api.getCloudStatus();
+      setStatuses(list);
+      const target = providerToSelect ?? activeProvider;
+      const st = list.find((s) => s.provider === target);
+      if (st) {
+        setClientIdInput(st.clientId);
+        setShowSetup(!st.configured);
+        if (st.connected) {
+          const remote = await api.listCloudFiles(target);
+          setFiles(remote);
+        } else {
+          setFiles([]);
+        }
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  useEffect(() => {
+    void loadStatuses();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSelectProvider = async (p: CloudProvider) => {
+    setActiveProvider(p);
+    setFiles([]);
+    setClientSecretInput("");
+    const st = statuses.find((s) => s.provider === p);
+    setClientIdInput(st?.clientId ?? "");
+    setShowSetup(!st?.configured);
+    if (st?.connected) {
+      setBusy(true);
+      setBusyLabel(`Loading ${PROVIDER_META[p].name} files...`);
+      try {
+        setFiles(await api.listCloudFiles(p));
+      } catch (err) {
+        setError(String(err));
+      } finally {
+        setBusy(false);
+        setBusyLabel(null);
+      }
+    }
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!clientIdInput.trim()) {
+      setError("Enter a valid OAuth Client ID.");
+      return;
+    }
+    setBusy(true);
+    setBusyLabel("Saving encrypted OAuth configuration...");
+    try {
+      const next = await api.setCloudClientConfig({
+        provider: activeProvider,
+        clientId: clientIdInput.trim(),
+        clientSecret: clientSecretInput.trim() || null,
+      });
+      setStatuses(next);
+      setClientSecretInput("");
+      setShowSetup(false);
+      setNotice(`${PROVIDER_META[activeProvider].name} OAuth Client ID saved.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleConnect = async () => {
+    setError(null);
+    setBusy(true);
+    setBusyLabel(
+      `Waiting for ${PROVIDER_META[activeProvider].name} OAuth 2.0 PKCE approval in browser...`
+    );
+    try {
+      const next = await api.connectCloudProvider(activeProvider);
+      setStatuses(next);
+      setFiles(await api.listCloudFiles(activeProvider));
+      setNotice(`Connected to ${PROVIDER_META[activeProvider].name}!`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Disconnecting ${PROVIDER_META[activeProvider].name}...`);
+    try {
+      const next = await api.disconnectCloudProvider(activeProvider);
+      setStatuses(next);
+      setFiles([]);
+      setNotice(`${PROVIDER_META[activeProvider].name} disconnected and tokens wiped.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleRefreshFiles = async () => {
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Refreshing ${PROVIDER_META[activeProvider].name} files...`);
+    try {
+      setFiles(await api.listCloudFiles(activeProvider));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleSyncBackup = async () => {
+    setError(null);
+    if (backupPass.length < 8) {
+      setError("Backup passphrase must be at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    setBusyLabel(
+      `Encrypting .yec-backup & uploading to ${PROVIDER_META[activeProvider].name}...`
+    );
+    try {
+      const item = await api.syncBackupToCloud(activeProvider, backupPass);
+      await loadStatuses(activeProvider);
+      setNotice(
+        `Synced ${item.name} (${formatBytes(item.size)}) to ${PROVIDER_META[activeProvider].name}.`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleRestoreBackup = async (item: CloudFileItem) => {
+    setError(null);
+    if (backupPass.length < 8) {
+      setError("Enter your Backup Passphrase (min. 8 chars) above to decrypt and restore.");
+      return;
+    }
+    setBusy(true);
+    setBusyLabel(`Downloading & decrypting ${item.name}...`);
+    try {
+      const res = await api.restoreBackupFromCloud({
+        provider: activeProvider,
+        remoteId: item.id,
+        passphrase: backupPass,
+        merge: restoreMerge,
+      });
+      setNotice(
+        `Restored vault: ${res.pqcKeyCount} PQC keys, ${res.passwordCount} passwords, ${res.envCount} .env, ${res.otpCount} 2FA, ${res.noteCount} notes.`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleUploadFile = async () => {
+    const src = await open({
+      multiple: false,
+      title: `Upload Encrypted File to ${PROVIDER_META[activeProvider].name}`,
+    });
+    if (!src || Array.isArray(src)) return;
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Uploading file to ${PROVIDER_META[activeProvider].name}...`);
+    try {
+      const item = await api.uploadFileToCloud(activeProvider, src);
+      setFiles(await api.listCloudFiles(activeProvider));
+      setNotice(`Uploaded ${item.name} (${formatBytes(item.size)}).`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleDownloadFile = async (item: CloudFileItem) => {
+    const dest = await save({
+      title: "Save Cloud File",
+      defaultPath: item.name,
+    });
+    if (!dest) return;
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Downloading ${item.name}...`);
+    try {
+      await api.downloadFileFromCloud(activeProvider, item.id, dest);
+      setNotice(`Downloaded "${item.name}".`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleDeleteFile = async (item: CloudFileItem) => {
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Deleting ${item.name}...`);
+    try {
+      await api.deleteCloudFile(activeProvider, item.id);
+      setFiles(await api.listCloudFiles(activeProvider));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const meta = PROVIDER_META[activeProvider];
+
+  return (
+    <div className="space-y-6">
+      <header className="space-y-4">
+        <div>
+          <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
+            <Cloud className="h-6 w-6 text-cyan-400" />
+            <span>Zero-Knowledge Cloud Sync</span>
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            Sync encrypted <code className="text-cyan-400">.yec-backup</code> archives and <code className="text-cyan-400">.yec</code> containers to Google Drive or Dropbox via OAuth 2.0 PKCE. Plaintext keys never leave your device.
+          </p>
+        </div>
+
+        {/* Provider Switcher */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(["googleDrive", "dropbox"] as const).map((p) => {
+            const st = statuses.find((s) => s.provider === p);
+            const active = activeProvider === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => void handleSelectProvider(p)}
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                  active
+                    ? "border-cyan-500/60 bg-cyan-500/10"
+                    : "border-zinc-800/80 bg-[#09090d] hover:border-zinc-700"
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white">
+                    {PROVIDER_META[p].name}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-zinc-400">
+                    {st?.connected
+                      ? st.accountLabel || "Connected"
+                      : st?.configured
+                        ? "Configured (not connected)"
+                        : "OAuth setup required"}
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                    st?.connected
+                      ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : "border border-zinc-700 bg-zinc-900 text-zinc-400"
+                  }`}
+                >
+                  {st?.connected ? "Connected" : "Offline"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {busy && (
+        <div className="flex items-center gap-3 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3 text-xs font-medium text-cyan-200">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-400" />
+          <span>{busyLabel || "Syncing with cloud provider..."}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Connection & OAuth Setup */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              {meta.name} Connection
+            </h3>
+            <p className="text-xs text-zinc-400">{meta.subtitle}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSetup((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:border-cyan-400/50"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {showSetup ? "Hide OAuth Setup" : "OAuth App Config"}
+            </button>
+
+            {activeStatus?.connected ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDisconnect()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
+              >
+                <Unlink className="h-3.5 w-3.5" />
+                Disconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || !activeStatus?.configured}
+                onClick={() => void handleConnect()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Connect {meta.name}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showSetup && (
+          <form
+            onSubmit={handleSaveConfig}
+            className="space-y-3 border-t border-zinc-800/80 pt-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+              <span>{meta.scopeNote}</span>
+              <button
+                type="button"
+                onClick={() => void api.openExternalUrl(meta.consoleUrl)}
+                className="inline-flex items-center gap-1 text-cyan-400 hover:underline"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {meta.consoleLabel}
+              </button>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  OAuth Client ID
+                </label>
+                <input
+                  type="text"
+                  value={clientIdInput}
+                  onChange={(e) => setClientIdInput(e.target.value)}
+                  placeholder="Paste your OAuth Client ID..."
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Client Secret (optional for Desktop PKCE)
+                </label>
+                <input
+                  type="password"
+                  value={clientSecretInput}
+                  onChange={(e) => setClientSecretInput(e.target.value)}
+                  placeholder={
+                    activeStatus?.hasClientSecret
+                      ? "Saved (leave blank to keep)"
+                      : "Optional client secret..."
+                  }
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+              >
+                Save OAuth Config
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* Zero-Knowledge Backup Sync */}
+      {activeStatus?.connected && (
+        <>
+          <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  Encrypted Vault Backup Sync (.yec-backup)
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Encrypts your keys, passwords, .env secrets, 2FA tokens, and notes with Argon2id + XChaCha20-Poly1305 before uploading.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Backup Encryption Passphrase (min. 8 chars)
+                </label>
+                <input
+                  type="password"
+                  value={backupPass}
+                  onChange={(e) => setBackupPass(e.target.value)}
+                  placeholder="Passphrase to seal or restore .yec-backup..."
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Restore Mode
+                </label>
+                <select
+                  value={restoreMerge ? "merge" : "replace"}
+                  onChange={(e) => setRestoreMerge(e.target.value === "merge")}
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="merge">Merge with local vault</option>
+                  <option value="replace">Replace local vault</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={busy || backupPass.length < 8}
+                onClick={() => void handleSyncBackup()}
+                className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+              >
+                <CloudUpload className="h-4 w-4" />
+                Push .yec-backup to {meta.name}
+              </button>
+            </div>
+          </section>
+
+          {/* Remote Files */}
+          <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-white">
+                Remote Files in {meta.name} ({files.length})
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleUploadFile()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload .yec / File
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRefreshFiles()}
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-300 hover:border-cyan-400/50"
+                  title="Refresh"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {files.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                No files in {meta.name} YeCrypt storage yet. Push a backup or upload a .yec container above.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-800/70 rounded-xl border border-zinc-800/80 bg-black/50">
+                {files.map((item) => {
+                  const isBackup = item.name.endsWith(".yec-backup");
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url =
+                              item.webUrl ||
+                              (activeProvider === "googleDrive"
+                                ? "https://drive.google.com/drive/my-drive"
+                                : `https://www.dropbox.com/home?preview=${encodeURIComponent(item.name)}`);
+                            void api
+                              .openExternalUrl(url)
+                              .catch((err) => setError(String(err)));
+                          }}
+                          title={`Open ${item.name} in ${meta.name}`}
+                          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 truncate font-mono font-semibold text-zinc-200 transition hover:text-cyan-300 hover:underline"
+                        >
+                          <span className="truncate">{item.name}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0 text-cyan-400" />
+                        </button>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                          {formatBytes(item.size)}
+                          {item.modifiedAt ? ` · ${item.modifiedAt}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {isBackup && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRestoreBackup(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+                          >
+                            <CloudDownload className="h-3 w-3" />
+                            Restore Vault
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDownloadFile(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-cyan-400/50 disabled:opacity-40"
+                        >
+                          <Download className="h-3 w-3" />
+                          Download
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeleteFile(item)}
+                          className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
+                          title="Delete from cloud"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

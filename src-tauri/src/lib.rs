@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod authenticator;
 pub mod backup;
+pub mod cloud_sync;
 pub mod commands;
 pub mod crypto;
 pub mod env_vault;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use authenticator::AuthenticatorVault;
+use cloud_sync::CloudSyncStore;
 use commands::{EphemeralTracker, LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use env_vault::EnvVault;
@@ -115,6 +117,8 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let license_store = LicenseStore::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let cloud_store = CloudSyncStore::load(active_dir.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let auth_vault =
                 AuthenticatorVault::load_or_init(active_dir.join("authenticator_vault.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -137,6 +141,7 @@ pub fn run() {
             app.manage(env_vault);
             app.manage(hw_vault);
             app.manage(license_store);
+            app.manage(cloud_store);
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
@@ -263,6 +268,16 @@ pub fn run() {
             commands::disk_delete_entry,
             commands::disk_rename_entry,
             commands::disk_import_folder,
+            commands::get_cloud_status,
+            commands::set_cloud_client_config,
+            commands::connect_cloud_provider,
+            commands::disconnect_cloud_provider,
+            commands::list_cloud_files,
+            commands::sync_backup_to_cloud,
+            commands::restore_backup_from_cloud,
+            commands::upload_file_to_cloud,
+            commands::download_file_from_cloud,
+            commands::delete_cloud_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

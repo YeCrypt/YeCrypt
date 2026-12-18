@@ -713,3 +713,24 @@ export interface MountedDiskInfo {
   autoDismountMinutes: number | null;
   expiresAtUnix: number | null;
 }
+
+export type CloudProvider = "googleDrive" | "dropbox";
+
+export interface CloudProviderStatus {
+  provider: CloudProvider;
+  configured: boolean;
+  clientId: string;
+  hasClientSecret: boolean;
+  connected: boolean;
+  accountLabel: string | null;
+  lastSyncUnix: number | null;
+}
+
+export interface CloudFileItem {
+  id: string;
+  name: string;
+  size: number;
+  modifiedAt: string;
+  provider: CloudProvider;
+  webUrl: string | null;
+}

@@ -16,6 +16,10 @@ use crate::authenticator::{
 use crate::backup::{
     export_full_backup, import_full_backup, BackupExportResult, BackupImportResult,
 };
+use crate::cloud_sync::{
+    connect_provider_oauth, delete_remote_file, download_bytes_from_cloud, list_remote_files,
+    upload_bytes_to_cloud, CloudFileItem, CloudProvider, CloudProviderStatus, CloudSyncStore,
+};
 use crate::crypto::container::{
     decrypt_from_binary, decrypt_to_memory_preview, encrypt_to_binary, inspect_binary,
     list_archive_from_binary,
@@ -1932,6 +1936,221 @@ pub async fn disk_import_folder(
 ) -> Result<usize> {
     let mgr = (*disks).clone();
     tokio::task::spawn_blocking(move || mgr.import_folder(&mount_id, &host_dir, &disk_dir))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn get_cloud_status(cloud: State<'_, CloudSyncStore>) -> Result<Vec<CloudProviderStatus>> {
+    cloud.statuses()
+}
+
+#[tauri::command]
+pub fn set_cloud_client_config(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<Vec<CloudProviderStatus>> {
+    cloud.set_client_config(provider, &client_id, client_secret.as_deref())?;
+    cloud.statuses()
+}
+
+#[tauri::command]
+pub async fn connect_cloud_provider(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+) -> Result<Vec<CloudProviderStatus>> {
+    let store = (*cloud).clone();
+    tokio::task::spawn_blocking(move || connect_provider_oauth(&store, provider))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    cloud.statuses()
+}
+
+#[tauri::command]
+pub fn disconnect_cloud_provider(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+) -> Result<Vec<CloudProviderStatus>> {
+    cloud.disconnect(provider)?;
+    cloud.statuses()
+}
+
+#[tauri::command]
+pub async fn list_cloud_files(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+) -> Result<Vec<CloudFileItem>> {
+    let store = (*cloud).clone();
+    tokio::task::spawn_blocking(move || list_remote_files(&store, provider))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn sync_backup_to_cloud(
+    paths: State<'_, ActiveVaultPaths>,
+    cloud: State<'_, CloudSyncStore>,
+    history: State<'_, OperationHistory>,
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    notes: State<'_, NotesVault>,
+    auth: State<'_, AuthenticatorVault>,
+    passwords: State<'_, PasswordVault>,
+    envs: State<'_, EnvVault>,
+    provider: CloudProvider,
+    passphrase: String,
+) -> Result<CloudFileItem> {
+    let tmp = std::env::temp_dir().join(format!(
+        "yecrypt_cloud_bk_{}.yec-backup",
+        chrono::Utc::now().timestamp_millis()
+    ));
+    let tmp_str = tmp.display().to_string();
+    export_full_backup(
+        &vault,
+        &signing,
+        &notes,
+        &auth,
+        &passwords,
+        &envs,
+        &tmp_str,
+        &passphrase,
+    )?;
+    record_backup_timestamp(&paths.active_dir);
+
+    let data = std::fs::read(&tmp);
+    let _ = shred_path(&tmp, 1);
+    let bytes = data?;
+
+    let store = (*cloud).clone();
+    let item = tokio::task::spawn_blocking(move || {
+        upload_bytes_to_cloud(&store, provider, "yecrypt-vault-backup.yec-backup", bytes)
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    history.record(
+        "Cloud Backup Sync",
+        &item.name,
+        None,
+        &format!("{} · {} bytes", provider.label(), item.size),
+    );
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn restore_backup_from_cloud(
+    cloud: State<'_, CloudSyncStore>,
+    history: State<'_, OperationHistory>,
+    vault: State<'_, KeyVault>,
+    signing: State<'_, SigningVault>,
+    notes: State<'_, NotesVault>,
+    auth: State<'_, AuthenticatorVault>,
+    passwords: State<'_, PasswordVault>,
+    envs: State<'_, EnvVault>,
+    provider: CloudProvider,
+    remote_id: String,
+    passphrase: String,
+    merge: bool,
+) -> Result<BackupImportResult> {
+    let store = (*cloud).clone();
+    let rid = remote_id.clone();
+    let bytes = tokio::task::spawn_blocking(move || download_bytes_from_cloud(&store, provider, &rid))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    let tmp = std::env::temp_dir().join(format!(
+        "yecrypt_cloud_restore_{}.yec-backup",
+        chrono::Utc::now().timestamp_millis()
+    ));
+    std::fs::write(&tmp, &bytes)?;
+    let tmp_str = tmp.display().to_string();
+    let res = import_full_backup(
+        &vault,
+        &signing,
+        &notes,
+        &auth,
+        &passwords,
+        &envs,
+        &tmp_str,
+        &passphrase,
+        merge,
+    );
+    let _ = shred_path(&tmp, 1);
+    let imported = res?;
+
+    history.record(
+        "Cloud Backup Restore",
+        &remote_id,
+        None,
+        &format!(
+            "{} · {} keys, {} pw, {} otp",
+            provider.label(),
+            imported.pqc_key_count,
+            imported.password_count,
+            imported.otp_count
+        ),
+    );
+    Ok(imported)
+}
+
+#[tauri::command]
+pub async fn upload_file_to_cloud(
+    cloud: State<'_, CloudSyncStore>,
+    history: State<'_, OperationHistory>,
+    provider: CloudProvider,
+    local_path: String,
+) -> Result<CloudFileItem> {
+    let p = PathBuf::from(&local_path);
+    if !p.is_file() {
+        return Err(YeCryptError::InvalidPath(format!("File not found: {local_path}")));
+    }
+    let name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| YeCryptError::InvalidPath("Invalid filename".into()))?
+        .to_string();
+    let bytes = std::fs::read(&p)?;
+    let store = (*cloud).clone();
+    let item = tokio::task::spawn_blocking(move || upload_bytes_to_cloud(&store, provider, &name, bytes))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    history.record(
+        "Cloud Upload",
+        &item.name,
+        None,
+        &format!("{} · {} bytes", provider.label(), item.size),
+    );
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn download_file_from_cloud(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+    remote_id: String,
+    dest_path: String,
+) -> Result<()> {
+    let store = (*cloud).clone();
+    let bytes = tokio::task::spawn_blocking(move || {
+        download_bytes_from_cloud(&store, provider, &remote_id)
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    std::fs::write(&dest_path, &bytes)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_cloud_file(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+    remote_id: String,
+) -> Result<()> {
+    let store = (*cloud).clone();
+    tokio::task::spawn_blocking(move || delete_remote_file(&store, provider, &remote_id))
         .await
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }

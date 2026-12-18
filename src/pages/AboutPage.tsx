@@ -47,8 +47,8 @@ const cryptoStack = [
     value: "Hidden Virtual Disks (Outer + Invisible) · Blind .yec · Privacy Blur · PDF/Office/EXIF Stripper · OS Trace Cleaner · Shredder",
   },
   {
-    label: "Vaults, Portable & Automation",
-    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · .yec-backup",
+    label: "Vaults, Portable & Cloud Sync",
+    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · Google Drive & Dropbox OAuth Sync",
   },
   {
     label: "Integrity, Hashing & Audit",
@@ -59,8 +59,8 @@ const cryptoStack = [
 const guarantees = [
   {
     icon: ShieldCheck,
-    title: "100% Offline & Zero Telemetry",
-    desc: "All encryption, Zstd compression, secret scanning, QR decoding, folder snapshots, and 2FA codes run locally with zero network calls.",
+    title: "Local Cryptography & Zero-Knowledge Sync",
+    desc: "All encryption, Zstd compression, secret scanning, and 2FA codes run locally. Optional Google Drive & Dropbox sync uploads only sealed ciphertexts.",
   },
   {
     icon: Lock,
