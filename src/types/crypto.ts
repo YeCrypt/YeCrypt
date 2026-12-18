@@ -238,6 +238,36 @@ export interface AccessReport {
   alerts: AccessAlert[];
   recent: AccessEvent[];
   loggedSince: string | null;
+  failedUnlockCount: number;
+  failedUnlocks: AccessEvent[];
+}
+
+export interface NotifyConfig {
+  backupFailed: boolean;
+  unusualAccess: boolean;
+  rotationDue: boolean;
+  failedUnlocks: boolean;
+}
+
+export interface SearchHit {
+  kind: "password" | "note" | "env" | "otp";
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IndexStatus {
+  built: boolean;
+  builtAt: string | null;
+  entries: number;
+  skipped: number;
+  passwords: number;
+  notes: number;
+  envs: number;
+  otp: number;
 }
 
 export interface IntegrityFile {

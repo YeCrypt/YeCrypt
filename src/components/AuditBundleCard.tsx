@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Download, Loader2, PackageOpen } from "lucide-react";
+import { Download, FileSignature, Loader2, PackageOpen } from "lucide-react";
 import { api } from "../lib/tauri";
 import { collectAuditBundle, renderAuditMarkdown } from "../lib/auditBundle";
 import Select from "./Select";
 import { useMasterConfirm } from "./MasterConfirm";
+import { useVaultSession } from "../lib/session";
+import type { SigningKeySummary } from "../types/crypto";
 
 const RANGES = [
   { days: 7, label: "7 days" },
@@ -20,6 +22,19 @@ export function AuditBundleCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [signKeys, setSignKeys] = useState<SigningKeySummary[]>([]);
+  const [signKeyId, setSignKeyId] = useState("");
+  const [signPass, setSignPass] = useState("");
+  const { getKeyPassphrase, rememberKeyPassphrase } = useVaultSession();
+
+  useEffect(() => {
+    api
+      .listSigningKeys()
+      .then(setSignKeys)
+      .catch(() => {});
+  }, []);
+  const signKey = signKeys.find((k) => k.id === signKeyId) ?? null;
+  const signPassNeeded = Boolean(signKey?.hasPassphrase && !getKeyPassphrase(signKey.id));
 
   const run = async () => {
     setError(null);
@@ -52,8 +67,17 @@ export function AuditBundleCard() {
         json ? JSON.stringify(bundle, null, 2) : renderAuditMarkdown(bundle, days)
       );
       const skipped = Object.keys(bundle.unavailable);
+      let signed = "";
+      if (signKey) {
+        const pass = signKey.hasPassphrase ? getKeyPassphrase(signKey.id) ?? (signPass || null) : null;
+        const sigPath = `${dest}.yecsig`;
+        await api.signFile(dest, sigPath, signKey.id, pass);
+        if (signKey.hasPassphrase && pass) rememberKeyPassphrase(signKey.id, pass);
+        setSignPass("");
+        signed = ` Signed with "${signKey.label}": ${sigPath}.`;
+      }
       setNotice(
-        `Audit bundle saved to ${dest}.` +
+        `Audit bundle saved to ${dest}.${signed}` +
           (skipped.length ? ` Not available: ${skipped.join(", ")}.` : "")
       );
     } catch (err) {
@@ -97,6 +121,38 @@ export function AuditBundleCard() {
           </button>
         </div>
       </div>
+      <div className="grid gap-2 md:grid-cols-[1fr_1fr]">
+        <div>
+          <label className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+            <FileSignature className="h-3.5 w-3.5" /> Sign it (ML-DSA-87 + Ed25519)
+          </label>
+          <Select value={signKeyId} onChange={(e) => setSignKeyId(e.target.value)}>
+            <option value="">Don't sign</option>
+            {signKeys.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        {signPassNeeded && (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Signing key passphrase</label>
+            <input
+              type="password"
+              value={signPass}
+              onChange={(e) => setSignPass(e.target.value)}
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+        )}
+      </div>
+      {signKey && (
+        <p className="text-[11px] text-zinc-500">
+          A <code className="text-cyan-400">.yecsig</code> file is saved next to the report. Verify
+          it in Digital Signatures; any change to the report breaks it.
+        </p>
+      )}
       <p className="text-[11px] text-zinc-500">
         Password Health is not included: it needs your entry passphrase, so export it from its own
         page.

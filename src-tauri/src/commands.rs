@@ -971,11 +971,15 @@ fn finish_vault_unlock(
 /// does not count as an unlock attempt (see `check_passphrase`).
 #[tauri::command]
 pub fn confirm_master_passphrase(
+    app: AppHandle,
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<()> {
     if lock.status().map(|s| s.enabled).unwrap_or(false) {
-        lock.check_passphrase(&passphrase)?;
+        if let Err(e) = lock.check_passphrase(&passphrase) {
+            crate::access_log::record_failed_unlock(&app, "Confirmation prompt");
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -987,7 +991,16 @@ pub fn verify_master_lock(
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<VerifyLockResult> {
-    let res = lock.verify_with_policy(&passphrase)?;
+    let res = match lock.verify_with_policy(&passphrase) {
+        Ok(r) => r,
+        Err(e) => {
+            crate::access_log::record_failed_unlock(&app, "Passphrase");
+            return Err(e);
+        }
+    };
+    if !res.unlocked {
+        crate::access_log::record_failed_unlock(&app, "Passphrase");
+    }
     if res.self_destroyed {
         // The vault stores only exist in memory once unlocked.
         if let Some(vault) = app.try_state::<KeyVault>() {
@@ -2079,10 +2092,17 @@ pub async fn unlock_with_hardware_key(
                     "No security key is set up to open the encrypted vault. Use your passphrase, then add one in Settings.".into(),
                 ));
             }
-            let (matched, secret) =
+            let checked =
                 tokio::task::spawn_blocking(move || verify_hardware_key_native(&candidates, true))
                     .await
-                    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+                    .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+            let (matched, secret) = match checked {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::access_log::record_failed_unlock(&app, "Security key");
+                    return Err(e);
+                }
+            };
             let secret = secret.ok_or_else(|| {
                 YeCryptError::InvalidKey(
                     "The key did not return an hmac-secret. Use your passphrase instead.".into(),
@@ -2103,9 +2123,13 @@ pub async fn unlock_with_hardware_key(
             "No hardware keys are enabled for Master Lock unlock.".into(),
         ));
     }
-    tokio::task::spawn_blocking(move || verify_hardware_key_native(&candidates, false))
+    let checked = tokio::task::spawn_blocking(move || verify_hardware_key_native(&candidates, false))
         .await
-        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+    if let Err(e) = checked {
+        crate::access_log::record_failed_unlock(&app, "Security key");
+        return Err(e);
+    }
     lock.reset_failed_attempts()
 }
 
@@ -2206,8 +2230,16 @@ pub async fn unlock_with_biometric(
         crate::hello::read_token()
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?;
+    let token = match token {
+        Ok(t) => t,
+        Err(e) => {
+            crate::access_log::record_failed_unlock(&app, "Windows Hello");
+            return Err(e);
+        }
+    };
     if !lock.biometric_matches(&crate::hello::token_hash_b64(&token)) {
+        crate::access_log::record_failed_unlock(&app, "Windows Hello");
         return Err(YeCryptError::InvalidKey(
             "The saved Windows Hello credential no longer matches. Unlock with your passphrase and enable it again.".into(),
         ));

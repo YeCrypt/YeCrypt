@@ -121,6 +121,12 @@ export function renderAuditMarkdown(b: AuditBundle, days: number): string {
       for (const x of a.alerts) L.push(`- [${x.severity}] **${cell(x.title)}** — ${cell(x.detail)}`);
       L.push("");
     }
+    if (a.failedUnlockCount > 0) {
+      L.push(`Failed unlock attempts: ${a.failedUnlockCount}`, "");
+      L.push("| Time | Method |", "|---|---|");
+      for (const e of a.failedUnlocks) L.push(`| ${e.at} | ${cell(e.label)} |`);
+      L.push("");
+    }
     if (a.items.length) {
       L.push("| Item | Kind | Revealed | Copied | Last |", "|---|---|---|---|---|");
       for (const it of a.items.slice(0, 50)) {

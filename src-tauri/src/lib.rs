@@ -27,6 +27,8 @@ pub mod at_rest;
 pub mod guest;
 pub mod integrity;
 pub mod integrity_repair;
+pub mod notify;
+pub mod vault_search;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod hello;
@@ -179,6 +181,7 @@ fn guarded<R: tauri::Runtime>(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -199,6 +202,9 @@ pub fn run() {
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             }
             app.manage(guest::ReadOnlyState::default());
+            app.manage(notify::NotifyState::load(app_data_dir.clone()));
+            app.manage(vault_search::SearchIndex::default());
+            notify::spawn_checker(app.handle().clone());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
             at_rest::start_memory_lock_watcher(app.handle().clone());
 
@@ -437,6 +443,13 @@ pub fn run() {
             access_log::log_secret_copy,
             access_log::log_bulk_reveal,
             access_log::export_access_log,
+            notify::get_notify_config,
+            notify::set_notify_config,
+            notify::send_test_notification,
+            vault_search::build_search_index,
+            vault_search::get_search_index_status,
+            vault_search::search_vault,
+            vault_search::clear_search_index,
             access_log::clear_access_log,
             access_log::resolve_access_alerts,
             commands::get_password_history,

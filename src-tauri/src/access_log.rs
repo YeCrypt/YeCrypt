@@ -10,13 +10,20 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::error::Result;
 use crate::lock::MasterLockState;
 
 const FILE: &str = "access_log.json";
 const MAX_EVENTS: usize = 5000;
+
+/// Failed unlocks that happen before the vault state exists (a cold start with encrypted files)
+/// wait here and are written into the log as soon as it is loaded.
+static PENDING_FAILED: Mutex<Vec<AccessEvent>> = Mutex::new(Vec::new());
+
+/// Failed unlocks in this window are worth a warning.
+const FAILED_UNLOCK_COUNT: usize = 3;
 
 /// Reads of one item in this window count as a burst.
 const BURST_WINDOW_MIN: i64 = 10;
@@ -68,6 +75,9 @@ pub struct AccessReport {
     pub alerts: Vec<AccessAlert>,
     pub recent: Vec<AccessEvent>,
     pub logged_since: Option<String>,
+    /// Wrong passphrases and failed Hello / security-key attempts in the window, newest first.
+    pub failed_unlock_count: usize,
+    pub failed_unlocks: Vec<AccessEvent>,
 }
 
 /// What is stored in `access_log.json`. Older files were a bare list of events.
@@ -102,11 +112,24 @@ impl AccessLog {
         } else {
             Stored::default()
         };
-        Ok(Self {
+        let mut events = stored.events;
+        let pending: Vec<AccessEvent> = PENDING_FAILED
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default();
+        let had_pending = !pending.is_empty();
+        events.extend(pending);
+        let log = Self {
             path,
-            events: Arc::new(Mutex::new(stored.events)),
+            events: Arc::new(Mutex::new(events)),
             resolved_at: Arc::new(Mutex::new(stored.resolved_at)),
-        })
+        };
+        if had_pending {
+            if let Ok(g) = log.events.lock() {
+                log.persist(&g);
+            }
+        }
+        Ok(log)
     }
 
     fn persist(&self, events: &[AccessEvent]) {
@@ -189,11 +212,14 @@ pub fn build_report(
     local_hour: &dyn Fn(&DateTime<Utc>) -> u32,
 ) -> AccessReport {
     let since = now - Duration::days(i64::from(window_days.clamp(1, 365)));
-    let within: Vec<(&AccessEvent, DateTime<Utc>)> = events
+    let all_within: Vec<(&AccessEvent, DateTime<Utc>)> = events
         .iter()
         .filter_map(|e| parse(&e.at).map(|t| (e, t)))
         .filter(|(_, t)| *t >= since)
         .collect();
+    // Failed unlocks are not reads of a secret: they get their own section and alerts.
+    let (unlocks, within): (Vec<_>, Vec<_>) =
+        all_within.into_iter().partition(|(e, _)| e.kind == "unlock");
 
     let mut stats: HashMap<(String, String), ItemAccessStat> = HashMap::new();
     for (e, _) in &within {
@@ -280,6 +306,36 @@ pub fn build_report(
         });
     }
 
+    // Failed unlock attempts: a handful in a few minutes looks like someone guessing.
+    if !unlocks.is_empty() {
+        let mut times: Vec<DateTime<Utc>> = unlocks.iter().map(|(_, t)| *t).collect();
+        times.sort();
+        let mut worst = 0usize;
+        let mut lo = 0usize;
+        for hi in 0..times.len() {
+            while times[hi] - times[lo] > Duration::minutes(BURST_WINDOW_MIN) {
+                lo += 1;
+            }
+            worst = worst.max(hi - lo + 1);
+        }
+        if worst >= FAILED_UNLOCK_COUNT {
+            alerts.push(AccessAlert {
+                severity: "warn".into(),
+                title: format!("{worst} failed unlock attempts within {BURST_WINDOW_MIN} minutes"),
+                detail: "Someone may be guessing the passphrase. If it wasn't you, change the Master Lock passphrase.".into(),
+            });
+        } else {
+            let mut methods: Vec<&str> = unlocks.iter().map(|(e, _)| e.label.as_str()).collect();
+            methods.sort();
+            methods.dedup();
+            alerts.push(AccessAlert {
+                severity: "info".into(),
+                title: format!("{} failed unlock attempt(s)", unlocks.len()),
+                detail: format!("Method: {}. A typo is normal; look closer if you don't remember them.", methods.join(", ")),
+            });
+        }
+    }
+
     // Small hours.
     let night: Vec<&(&AccessEvent, DateTime<Utc>)> =
         within.iter().filter(|(_, t)| local_hour(t) < 5).collect();
@@ -314,7 +370,26 @@ pub fn build_report(
         alerts,
         recent,
         logged_since: events.first().map(|e| e.at.clone()),
+        failed_unlock_count: unlocks.len(),
+        failed_unlocks: unlocks.iter().rev().take(50).map(|(e, _)| (*e).clone()).collect(),
     }
+}
+
+/// Logs a wrong passphrase / failed Hello / failed security key. Works before the vault state
+/// exists (the attempt is kept in memory and written when the log loads).
+pub fn record_failed_unlock(app: &AppHandle, method: &str) {
+    if let Some(log) = app.try_state::<AccessLog>() {
+        log.record("unlock", "", method, "failed");
+    } else if let Ok(mut p) = PENDING_FAILED.lock() {
+        p.push(AccessEvent {
+            at: Utc::now().to_rfc3339(),
+            kind: "unlock".into(),
+            item_id: String::new(),
+            label: method.to_string(),
+            action: "failed".into(),
+        });
+    }
+    crate::notify::failed_unlock(app);
 }
 
 #[tauri::command]
@@ -527,5 +602,40 @@ mod tests {
         assert!(csv.contains("\"'=HYPERLINK(\"\"x\"\"), \"\"q\"\"\""), "formula neutralised, quotes escaped: {csv}");
         let json = render_export(&e, false).unwrap();
         assert!(json.contains("\"itemId\": \"id1\""));
+    }
+
+    #[test]
+    fn failed_unlocks_have_their_own_section_and_alerts() {
+        let now = noon();
+        let mut events = vec![ev(now - Duration::hours(1), "password", "a", "GitHub", "reveal")];
+        for m in [4, 3, 1] {
+            events.push(ev(now - Duration::minutes(m), "unlock", "", "Passphrase", "failed"));
+        }
+        let r = build_report(&events, 7, now, &|_| 12);
+        assert_eq!(r.total_events, 1, "failed unlocks are not secret reads");
+        assert_eq!((r.reveals, r.copies), (1, 0));
+        assert_eq!(r.failed_unlock_count, 3);
+        assert_eq!(r.failed_unlocks.len(), 3);
+        assert!(r.items.iter().all(|i| i.kind != "unlock"));
+        assert!(r.alerts.iter().any(|a| a.severity == "warn" && a.title.contains("failed unlock")));
+
+        let one = build_report(&events[..2], 7, now, &|_| 12);
+        assert_eq!(one.failed_unlock_count, 1);
+        assert!(one.alerts.iter().any(|a| a.severity == "info" && a.title.contains("failed unlock")));
+        assert!(!one.alerts.iter().any(|a| a.severity == "warn"));
+    }
+
+    #[test]
+    fn failed_unlocks_before_the_log_exists_are_kept_and_written_on_load() {
+        let dir = std::env::temp_dir().join(format!("yec-access-pending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        PENDING_FAILED.lock().unwrap().push(ev(Utc::now(), "unlock", "", "Security key", "failed"));
+        let log = AccessLog::load(dir.clone()).unwrap();
+        let r = log.report(1);
+        assert_eq!(r.failed_unlock_count, 1);
+        assert!(PENDING_FAILED.lock().unwrap().is_empty());
+        let again = AccessLog::load(dir.clone()).unwrap();
+        assert_eq!(again.report(1).failed_unlock_count, 1, "persisted to disk");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

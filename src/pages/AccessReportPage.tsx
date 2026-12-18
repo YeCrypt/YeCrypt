@@ -256,6 +256,28 @@ export function AccessReportPage() {
             )}
           </section>
 
+          {report.failedUnlockCount > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold text-white">
+                Failed unlock attempts{" "}
+                <span className="font-normal text-zinc-500">({report.failedUnlockCount})</span>
+              </h2>
+              <div className="max-h-52 space-y-1 overflow-y-auto rounded-2xl border border-rose-500/20 bg-[#09090d] p-3">
+                {report.failedUnlocks.map((e, i) => (
+                  <div key={i} className="flex items-center justify-between gap-3 px-1 py-1 text-xs">
+                    <span className="text-zinc-300">
+                      Wrong or cancelled attempt · <span className="text-zinc-100">{e.label}</span>
+                    </span>
+                    <span className="shrink-0 text-zinc-500">{new Date(e.at).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                A cancelled Windows Hello or security-key prompt is also recorded here.
+              </p>
+            </section>
+          )}
+
           <section className="space-y-2">
             <h2 className="text-sm font-semibold text-white">Recent activity</h2>
             <div className="max-h-72 space-y-1 overflow-y-auto rounded-2xl border border-zinc-800/80 bg-[#09090d] p-3">

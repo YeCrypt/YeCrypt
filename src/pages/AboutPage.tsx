@@ -60,7 +60,7 @@ const cryptoStack = [
   },
   {
     label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use)",
+    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications",
   },
   {
     label: "Backups",
@@ -87,6 +87,7 @@ const cryptoStack = [
 const shortcuts = [
   { keys: "Ctrl + K", action: "Search every tool and run actions: lock, generate password, new note, guest mode" },
   { keys: "Drop a file", action: "Drop it anywhere to open Encrypt or Decrypt" },
+  { keys: "Vault Search", action: "Find any login, note, .env or 2FA by name, user, site, category or date" },
   { keys: "Ctrl + B", action: "Collapse or expand the sidebar" },
   { keys: "Ctrl + Shift + L", action: "Panic lock: clear clipboard, wipe sessions, cancel running tasks" },
 ];

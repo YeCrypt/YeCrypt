@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   ArrowLeftRight,
+  BookSearch,
   CalendarClock,
   FileSearch,
   ScanEye,
@@ -83,6 +84,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
+      { to: "/search", label: "Vault Search", icon: BookSearch },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },

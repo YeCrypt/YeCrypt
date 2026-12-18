@@ -241,6 +241,16 @@ pub fn evaluate(
     }
 }
 
+/// For the notification checker, which holds plain references and not Tauri `State`.
+pub fn status_for(
+    paths: &ActiveVaultPaths,
+    keys: &KeyVault,
+    signing: &SigningVault,
+    passwords: &PasswordVault,
+) -> Result<RotationStatus> {
+    build_status(paths, keys, signing, passwords)
+}
+
 fn build_status(
     paths: &ActiveVaultPaths,
     keys: &KeyVault,

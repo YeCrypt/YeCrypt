@@ -679,8 +679,12 @@ pub fn start_memory_lock_watcher(app: tauri::AppHandle) {
 
 /// The frontend reports when the lock screen is shown or dismissed.
 #[tauri::command]
-pub fn set_screen_locked(state: tauri::State<'_, AtRestState>, locked: bool) {
+pub fn set_screen_locked(app: tauri::AppHandle, state: tauri::State<'_, AtRestState>, locked: bool) {
     state.set_screen_locked(locked);
+    if locked {
+        // The search index holds names; it does not outlive the unlocked session.
+        crate::vault_search::clear_on_lock(&app);
+    }
 }
 
 #[tauri::command]

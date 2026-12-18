@@ -8,6 +8,7 @@ import {
   BrushCleaning,
   Cloud,
   Archive,
+  BookSearch,
   Eraser,
   FileSearch,
   HardDriveDownload,
@@ -110,6 +111,13 @@ const quickActionGroups = [
         title: "Password Vault",
         desc: "PQC logins & generator",
         icon: LockKeyhole,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/search",
+        title: "Vault Search",
+        desc: "Find logins, notes, .env & 2FA by name",
+        icon: BookSearch,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
@@ -263,7 +271,7 @@ const quickActionGroups = [
       {
         to: "/access",
         title: "Access Report",
-        desc: "Who revealed or copied what, and when",
+        desc: "Reveals, copies & failed unlocks",
         icon: ScanEye,
         accent: "text-amber-400 bg-amber-500/10",
       },

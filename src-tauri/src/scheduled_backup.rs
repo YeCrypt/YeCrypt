@@ -302,6 +302,13 @@ pub fn run_now(app: &AppHandle) -> Result<String> {
                 c.last_ok = Some(false);
                 c.last_message = Some(msg);
             });
+            crate::notify::notify(
+                app,
+                crate::notify::Category::BackupFailed,
+                &format!("backup:{now}"),
+                "YeCrypt backup failed",
+                "The last scheduled backup did not complete. Open Settings > Backup & Data.",
+            );
         }
     }
     result

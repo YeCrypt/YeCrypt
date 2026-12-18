@@ -28,6 +28,7 @@ const MetadataPage = lazy(() => import("./pages/MetadataPage").then((m) => ({ de
 const NotesPage = lazy(() => import("./pages/NotesPage").then((m) => ({ default: m.NotesPage })));
 const PasswordHealthPage = lazy(() => import("./pages/PasswordHealthPage").then((m) => ({ default: m.PasswordHealthPage })));
 const TransferPage = lazy(() => import("./pages/TransferPage").then((m) => ({ default: m.TransferPage })));
+const VaultSearchPage = lazy(() => import("./pages/VaultSearchPage").then((m) => ({ default: m.VaultSearchPage })));
 const AccessReportPage = lazy(() => import("./pages/AccessReportPage").then((m) => ({ default: m.AccessReportPage })));
 const IntegrityPage = lazy(() => import("./pages/IntegrityPage").then((m) => ({ default: m.IntegrityPage })));
 const RotationPage = lazy(() => import("./pages/RotationPage").then((m) => ({ default: m.RotationPage })));
@@ -209,6 +210,7 @@ function AppShell() {
           <Route path="transfer" element={<TransferPage />} />
           <Route path="rotation" element={<RotationPage />} />
           <Route path="access" element={<AccessReportPage />} />
+          <Route path="search" element={<VaultSearchPage />} />
           <Route path="integrity" element={<IntegrityPage />} />
           <Route path="health" element={<PasswordHealthPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
