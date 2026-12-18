@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Copy,
+  Globe,
   HeartPulse,
   Loader2,
   ShieldAlert,
@@ -148,6 +149,7 @@ export function PasswordHealthPage() {
   const [keyPassphrase, setKeyPassphrase] = useState("");
   const [entryPassphrase, setEntryPassphrase] = useState("");
   const [maxAgeDays, setMaxAgeDays] = useState(180);
+  const [checkBreaches, setCheckBreaches] = useState(false);
 
   const [report, setReport] = useState<PasswordHealthReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -213,7 +215,12 @@ export function PasswordHealthPage() {
     setProgress(null);
     setReport(null);
     try {
-      const result = await api.analyzePasswordHealth(passphrases, entryPassphrase, maxAgeDays);
+      const result = await api.analyzePasswordHealth(
+        passphrases,
+        entryPassphrase,
+        maxAgeDays,
+        checkBreaches
+      );
       if (selectedKey?.hasPassphrase && passphrases[selectedKey.id] && result.analyzed > 0) {
         rememberKeyPassphrase(selectedKey.id, passphrases[selectedKey.id]);
       }
@@ -310,6 +317,26 @@ export function PasswordHealthPage() {
           </Select>
         </div>
 
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-800/80 bg-black/60 px-3.5 py-3 md:col-span-2">
+          <input
+            type="checkbox"
+            checked={checkBreaches}
+            onChange={(e) => setCheckBreaches(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-500"
+          />
+          <div>
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+              <Globe className="h-3.5 w-3.5 text-cyan-400" />
+              Also check for known data breaches (uses the internet)
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">
+              Sends only the first 5 characters of each password&apos;s SHA-1 hash to the free
+              Pwned Passwords service (k-anonymity). The password and its full hash never leave this
+              computer, and no account or key is needed. Everything else in this report stays offline.
+            </p>
+          </div>
+        </label>
+
         <div className="md:col-span-2">
           <button
             type="button"
@@ -350,7 +377,14 @@ export function PasswordHealthPage() {
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div
+              className={`mt-5 grid grid-cols-2 gap-3 ${
+                report.breachCheck.performed ? "md:grid-cols-5" : "md:grid-cols-4"
+              }`}
+            >
+              {report.breachCheck.performed && (
+                <SummaryTile icon={Globe} label="Breached" count={report.breached.length} tone="bad" />
+              )}
               <SummaryTile icon={ShieldAlert} label="Weak" count={report.weak.length} tone="bad" />
               <SummaryTile
                 icon={Copy}
@@ -362,6 +396,16 @@ export function PasswordHealthPage() {
               <SummaryTile icon={Smartphone} label="2FA not backed up" count={report.totp.unbacked.length} tone="bad" />
             </div>
 
+            {report.breachCheck.performed && report.breachCheck.failed > 0 && (
+              <p className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {report.breachCheck.failed} password{report.breachCheck.failed === 1 ? "" : "s"} could not
+                be checked against known breaches
+                {report.breachCheck.error ? ` (${report.breachCheck.error})` : ""}. They are not
+                confirmed safe; run the check again when you are online.
+              </p>
+            )}
+
             {report.skipped > 0 && (
               <p className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -371,6 +415,33 @@ export function PasswordHealthPage() {
               </p>
             )}
           </section>
+
+          {report.breachCheck.performed && (
+            <Section
+              title="Found in known data breaches"
+              icon={Globe}
+              count={report.breached.length}
+              emptyText={
+                report.breachCheck.failed > 0
+                  ? "None found among the passwords that could be checked."
+                  : "None of your passwords appear in known breaches."
+              }
+            >
+              {report.breached.map((b) => (
+                <Row
+                  key={b.id}
+                  title={b.service}
+                  subtitle={b.username}
+                  badge={`Seen ${b.timesSeen.toLocaleString()}×`}
+                  onOpen={openVault}
+                >
+                  <p className="mt-1.5 text-[11px] text-rose-300/90">
+                    Change this password everywhere you use it.
+                  </p>
+                </Row>
+              ))}
+            </Section>
+          )}
 
           <Section
             title="Weak passwords"

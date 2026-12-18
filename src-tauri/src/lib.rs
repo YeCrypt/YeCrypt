@@ -13,6 +13,7 @@ pub mod license;
 pub mod lock;
 pub mod notes;
 pub mod password_health;
+pub mod pwned;
 pub mod passwords;
 pub mod portable;
 pub mod cloud_s3;

@@ -507,12 +507,14 @@ export const api = {
   analyzePasswordHealth: (
     keyPassphrases: Record<string, string>,
     entryPassphrase: string,
-    maxAgeDays: number
+    maxAgeDays: number,
+    checkBreaches = false
   ) =>
     invoke<PasswordHealthReport>("analyze_password_health", {
       keyPassphrases,
       entryPassphrase,
       maxAgeDays,
+      checkBreaches,
     }),
   onHealthProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
     listen<{ done: number; total: number }>("health://progress", (event) => cb(event.payload)),

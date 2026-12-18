@@ -817,6 +817,17 @@ export interface TotpBackupStatus {
   lastBackupAt: string | null;
 }
 
+export interface BreachedEntry extends HealthEntryRef {
+  timesSeen: number;
+}
+
+export interface BreachCheck {
+  performed: boolean;
+  checked: number;
+  failed: number;
+  error: string | null;
+}
+
 export interface PasswordHealthReport {
   totalEntries: number;
   analyzed: number;
@@ -828,6 +839,8 @@ export interface PasswordHealthReport {
   reused: ReuseGroup[];
   old: OldEntry[];
   totp: TotpBackupStatus;
+  breached: BreachedEntry[];
+  breachCheck: BreachCheck;
 }
 
 export type PasswordExportFormat = "bitwarden" | "onepassword" | "keepass" | "generic";

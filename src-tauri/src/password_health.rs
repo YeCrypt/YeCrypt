@@ -17,6 +17,7 @@ use crate::crypto::password_check::check_password_offline;
 use crate::crypto::pqc::StoredKeyRecord;
 use crate::error::{Result, YeCryptError};
 use crate::passwords::{DecryptedPasswordEntry, PasswordVault};
+use crate::pwned::{self, BreachOutcome};
 use crate::vault::KeyVault;
 use crate::ActiveVaultPaths;
 
@@ -39,6 +40,26 @@ pub struct WeakEntry {
     pub score: u8,
     pub verdict: String,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreachedEntry {
+    #[serde(flatten)]
+    pub entry: EntryRef,
+    /// How many times this password appears in known breaches.
+    pub times_seen: u64,
+}
+
+/// What the optional breach lookup did. `performed: false` means it was not requested.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreachCheck {
+    pub performed: bool,
+    pub checked: usize,
+    /// Passwords that could not be looked up; they are not claimed to be safe.
+    pub failed: usize,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -88,6 +109,8 @@ pub struct PasswordHealthReport {
     pub reused: Vec<ReuseGroup>,
     pub old: Vec<OldEntry>,
     pub totp: TotpBackupStatus,
+    pub breached: Vec<BreachedEntry>,
+    pub breach_check: BreachCheck,
 }
 
 fn entry_ref(e: &DecryptedPasswordEntry) -> EntryRef {
@@ -132,6 +155,19 @@ pub fn analyze(
     last_backup: Option<&str>,
     now: DateTime<Utc>,
     max_age_days: u32,
+) -> PasswordHealthReport {
+    analyze_with_breaches(entries, total_entries, otps, last_backup, now, max_age_days, None)
+}
+
+/// Same as [`analyze`], folding in the result of an optional breach lookup.
+pub fn analyze_with_breaches(
+    entries: &[DecryptedPasswordEntry],
+    total_entries: usize,
+    otps: &[OtpCodeView],
+    last_backup: Option<&str>,
+    now: DateTime<Utc>,
+    max_age_days: u32,
+    breach: Option<&BreachOutcome>,
 ) -> PasswordHealthReport {
     let mut weak = Vec::new();
     let mut old = Vec::new();
@@ -180,6 +216,28 @@ pub fn analyze(
 
     let totp = totp_status(otps, last_backup);
 
+    let breached: Vec<BreachedEntry> = breach
+        .map(|b| {
+            b.breached
+                .iter()
+                .filter_map(|(id, n)| {
+                    entries.iter().find(|e| &e.id == id).map(|e| BreachedEntry {
+                        entry: entry_ref(e),
+                        times_seen: *n,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let breach_check = breach
+        .map(|b| BreachCheck {
+            performed: true,
+            checked: b.checked,
+            failed: b.failed,
+            error: b.error.clone(),
+        })
+        .unwrap_or_default();
+
     let analyzed = entries.len();
     let reused_entries: usize = reused.iter().map(|g| g.entries.len()).sum();
     let score: u8 = if analyzed == 0 && totp.unbacked.is_empty() {
@@ -190,6 +248,7 @@ pub fn analyze(
         s -= 40.0 * weak.len() as f64 / n;
         s -= 30.0 * reused_entries as f64 / n;
         s -= 15.0 * old.len() as f64 / n;
+        s -= 35.0 * breached.len() as f64 / n;
         if !totp.unbacked.is_empty() {
             s -= 15.0;
         }
@@ -215,6 +274,8 @@ pub fn analyze(
         reused,
         old,
         totp,
+        breached,
+        breach_check,
     }
 }
 
@@ -235,6 +296,7 @@ pub async fn analyze_password_health(
     key_passphrases: HashMap<String, String>,
     entry_passphrase: String,
     max_age_days: u32,
+    check_breaches: Option<bool>,
 ) -> Result<PasswordHealthReport> {
     let metadata = passwords.list_metadata()?;
 
@@ -262,13 +324,24 @@ pub async fn analyze_password_health(
                 HealthProgress { done: i + 1, total },
             );
         }
-        Ok(analyze(
+        // Opt-in: this is the only part of the report that touches the network.
+        let breach = if check_breaches.unwrap_or(false) {
+            let items: Vec<(String, String)> = decrypted
+                .iter()
+                .map(|e| (e.id.clone(), e.password.clone()))
+                .collect();
+            Some(pwned::check_passwords(&items, pwned::fetch_range))
+        } else {
+            None
+        };
+        Ok(analyze_with_breaches(
             &decrypted,
             total,
             &otps,
             last_backup.as_deref(),
             Utc::now(),
             max_age_days.max(1),
+            breach.as_ref(),
         ))
     })
     .await
@@ -340,6 +413,35 @@ mod tests {
 
         let json = serde_json::to_string(&r).unwrap();
         assert!(!json.contains(strong) && !json.contains("123456"), "report must not contain passwords");
+    }
+
+    #[test]
+    fn breach_results_lower_the_score_and_never_leak_passwords() {
+        let now = Utc::now();
+        let pw = "Alpha-Passphrase-91!x#Kd";
+        let entries = vec![
+            entry("1", "A", pw, now),
+            entry("2", "B", "Bravo-Passphrase-42@y$Le", now),
+        ];
+        let clean = analyze_with_breaches(&entries, 2, &[], None, now, 180, None);
+        assert!(!clean.breach_check.performed && clean.breached.is_empty());
+
+        let outcome = BreachOutcome {
+            breached: vec![("1".into(), 1234)],
+            checked: 2,
+            failed: 0,
+            error: None,
+        };
+        let r = analyze_with_breaches(&entries, 2, &[], None, now, 180, Some(&outcome));
+        assert!(r.breach_check.performed && r.breach_check.checked == 2);
+        assert_eq!(r.breached.len(), 1);
+        assert_eq!((r.breached[0].entry.service.as_str(), r.breached[0].times_seen), ("A", 1234));
+        assert!(r.score < clean.score);
+        assert!(!serde_json::to_string(&r).unwrap().contains(pw));
+
+        let failed = BreachOutcome { breached: vec![], checked: 0, failed: 2, error: Some("offline".into()) };
+        let r = analyze_with_breaches(&entries, 2, &[], None, now, 180, Some(&failed));
+        assert_eq!((r.breach_check.failed, r.score), (2, clean.score), "a failed lookup changes nothing");
     }
 
     #[test]
