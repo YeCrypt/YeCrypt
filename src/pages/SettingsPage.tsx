@@ -17,6 +17,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  ShieldHalf,
   Sparkles,
   Trash2,
   Unlock,
@@ -51,16 +52,18 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
-  const initialTab = new URLSearchParams(window.location.search).get("tab");
+  // The app uses a hash router, so the query string lives after the "#".
+  const initialTab = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
   const [activeTab, setActiveTab] = useState<
-    "security" | "vault" | "desktop" | "audit" | "license"
+    "access" | "protection" | "vault" | "desktop" | "audit" | "license"
   >(
     initialTab === "vault" ||
       initialTab === "desktop" ||
       initialTab === "audit" ||
-      initialTab === "license"
+      initialTab === "license" ||
+      initialTab === "protection"
       ? initialTab
-      : "security"
+      : "access"
   );
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
@@ -408,18 +411,19 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       <header className="space-y-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">
-            Security &amp; Desktop Settings
+            Settings
           </h2>
           <p className="mt-1 text-sm text-zinc-400">
-            Configure Master Lock, hardware keys, vault backups, Explorer integration, and YeDawa licensing.
+            How the app locks and unlocks, how your data is protected, backups, the desktop and your license.
           </p>
         </div>
 
         <nav className="flex flex-wrap gap-2 border-b border-zinc-800/80 pb-3">
           {(
             [
-              { id: "security", label: "Security & Lock", icon: Lock },
-              { id: "vault", label: "Vault & Backup", icon: Archive },
+              { id: "access", label: "Lock & Unlock", icon: Lock },
+              { id: "protection", label: "Protection", icon: ShieldHalf },
+              { id: "vault", label: "Backup & Data", icon: Archive },
               { id: "desktop", label: "Desktop & Storage", icon: Monitor },
               { id: "audit", label: "Password Audit", icon: ShieldCheck },
               { id: "license", label: "License", icon: Sparkles },
@@ -473,9 +477,11 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </div>
       )}
 
-      {activeTab === "security" && (
+      {activeTab === "access" && (
         <>
-          <ClipboardSettingsCard />
+      <p className="-mt-2 text-xs text-zinc-500">
+        <span className="font-semibold text-zinc-300">Lock & Unlock</span> Set the passphrase that guards the app and choose the ways to open it: Windows Hello, a security key or a recovery key.
+      </p>
           {/* Master Lock Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center justify-between">
@@ -643,107 +649,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         )}
       </section>
 
-      <AtRestCard lockCfg={lockCfg} onChange={setLockCfg} />
-
-      <ContextLockCard lockCfg={lockCfg} />
-
-      <GuestModeCard lockEnabled={lockCfg.enabled} />
-
       <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
 
-      <RecoveryKeyCard lockCfg={lockCfg} onChange={setLockCfg} />
-
-      {/* Dedicated Self-Destroy Section */}
-      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-400">
-              <Flame className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-white">
-                Self-Destroy Protection
-              </h3>
-              <p className="text-xs text-zinc-400">
-                Automatically shreds the local PQC Key Vault and Master Lock after consecutive failed unlock attempts.
-              </p>
-            </div>
-          </div>
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${
-              selfDestroyEnabled
-                ? "bg-rose-500/15 text-rose-300"
-                : "bg-zinc-900 text-zinc-400"
-            }`}
-          >
-            {selfDestroyEnabled ? `Armed (${maxAttempts} attempts)` : "Disabled"}
-          </span>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label
-            className={`flex cursor-pointer items-center justify-between rounded-xl border p-4 transition ${
-              selfDestroyEnabled
-                ? "border-rose-500/50 bg-rose-500/5"
-                : "border-zinc-800/80 bg-black/60"
-            }`}
-          >
-            <div>
-              <p className="text-xs font-semibold text-white">
-                Enable Self-Destroy
-              </p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                3-pass wipe on threshold breach
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={selfDestroyEnabled}
-              onChange={(e) =>
-                void handleUpdatePolicy(
-                  timeoutMin,
-                  e.target.checked,
-                  maxAttempts
-                )
-              }
-              className="h-4 w-4 accent-rose-500"
-            />
-          </label>
-
-          <div className="rounded-xl border border-zinc-800/80 bg-black/60 p-4">
-            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Max Failed Attempts Before Wipe
-            </label>
-            <Select
-              value={maxAttempts}
-              onChange={(e) =>
-                void handleUpdatePolicy(
-                  timeoutMin,
-                  selfDestroyEnabled,
-                  Number(e.target.value)
-                )
-              }
-              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-rose-500 focus:outline-none"
-            >
-              <option value={3}>3 consecutive failures</option>
-              <option value={5}>5 consecutive failures</option>
-              <option value={10}>10 consecutive failures</option>
-            </Select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-xs text-zinc-400">
-          <span>
-            Current failed counter:{" "}
-            <strong className="font-mono text-zinc-200">
-              {lockCfg.failedAttempts} / {maxAttempts}
-            </strong>
-          </span>
-          <span>
-            Requires Master Lock to be enabled. Target: <code className="text-rose-300">vault_keys.json</code>
-          </span>
-        </div>
-      </section>
 
       {/* Hardware Security Keys (YubiKey / FIDO2) */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
@@ -902,6 +809,116 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+
+      <RecoveryKeyCard lockCfg={lockCfg} onChange={setLockCfg} />
+        </>
+      )}
+
+      {activeTab === "protection" && (
+        <>
+      <p className="-mt-2 text-xs text-zinc-500">
+        <span className="font-semibold text-zinc-300">Protection</span> What happens to your data at rest, when the screen locks, after wrong attempts, and while someone else is looking.
+      </p>
+      <AtRestCard lockCfg={lockCfg} onChange={setLockCfg} />
+
+      <ContextLockCard lockCfg={lockCfg} />
+
+      {/* Dedicated Self-Destroy Section */}
+      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-400">
+              <Flame className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Self-Destroy Protection
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Automatically shreds the local PQC Key Vault and Master Lock after consecutive failed unlock attempts.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              selfDestroyEnabled
+                ? "bg-rose-500/15 text-rose-300"
+                : "bg-zinc-900 text-zinc-400"
+            }`}
+          >
+            {selfDestroyEnabled ? `Armed (${maxAttempts} attempts)` : "Disabled"}
+          </span>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label
+            className={`flex cursor-pointer items-center justify-between rounded-xl border p-4 transition ${
+              selfDestroyEnabled
+                ? "border-rose-500/50 bg-rose-500/5"
+                : "border-zinc-800/80 bg-black/60"
+            }`}
+          >
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Enable Self-Destroy
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                3-pass wipe on threshold breach
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selfDestroyEnabled}
+              onChange={(e) =>
+                void handleUpdatePolicy(
+                  timeoutMin,
+                  e.target.checked,
+                  maxAttempts
+                )
+              }
+              className="h-4 w-4 accent-rose-500"
+            />
+          </label>
+
+          <div className="rounded-xl border border-zinc-800/80 bg-black/60 p-4">
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Max Failed Attempts Before Wipe
+            </label>
+            <Select
+              value={maxAttempts}
+              onChange={(e) =>
+                void handleUpdatePolicy(
+                  timeoutMin,
+                  selfDestroyEnabled,
+                  Number(e.target.value)
+                )
+              }
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-rose-500 focus:outline-none"
+            >
+              <option value={3}>3 consecutive failures</option>
+              <option value={5}>5 consecutive failures</option>
+              <option value={10}>10 consecutive failures</option>
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-xs text-zinc-400">
+          <span>
+            Current failed counter:{" "}
+            <strong className="font-mono text-zinc-200">
+              {lockCfg.failedAttempts} / {maxAttempts}
+            </strong>
+          </span>
+          <span>
+            Requires Master Lock to be enabled. Target: <code className="text-rose-300">vault_keys.json</code>
+          </span>
+        </div>
+      </section>
+
+
+      <GuestModeCard lockEnabled={lockCfg.enabled} />
+
+          <ClipboardSettingsCard />
         </>
       )}
 
