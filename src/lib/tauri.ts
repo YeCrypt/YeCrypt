@@ -59,6 +59,14 @@ import type {
   JobInfo,
   JobSpec,
   KeyPairSummary,
+  Contact,
+  LanFetchResult,
+  LanHostStatus,
+  HeirPlan,
+  HeirPlanCreated,
+  HeirStatus,
+  SharedItem,
+  ShareKind,
   LaunchAction,
   LicenseStatus,
   LockConfigPublic,
@@ -164,6 +172,46 @@ export const api = {
   setWindowsIntegration: (enable: boolean) =>
     invoke<WindowsIntegrationStatus>("set_windows_integration", { enable }),
   listKeys: () => invoke<KeyPairSummary[]>("list_keys"),
+  startLanHost: () => invoke<LanHostStatus>("start_lan_host"),
+  getLanHostStatus: () => invoke<LanHostStatus>("get_lan_host_status"),
+  stopLanHost: () => invoke<LanHostStatus>("stop_lan_host"),
+  fetchLanVault: (pairing: string) => invoke<LanFetchResult>("fetch_lan_vault", { pairing }),
+  clearLanIncoming: () => invoke<void>("clear_lan_incoming"),
+  getHeirPlan: () => invoke<HeirPlan | null>("get_heir_plan"),
+  createHeirPlan: (params: {
+    contactId: string;
+    passphrase: string;
+    days: number;
+    packagePath: string;
+    heartbeatPath: string;
+  }) => invoke<HeirPlanCreated>("create_heir_plan", params),
+  updateHeirDays: (days: number) => invoke<HeirPlan>("update_heir_days", { days }),
+  syncHeirHeartbeat: () => invoke<HeirPlan>("sync_heir_heartbeat"),
+  deleteHeirPlan: () => invoke<void>("delete_heir_plan"),
+  inspectHeirPackage: (packagePath: string) =>
+    invoke<KeyPairSummary | null>("inspect_heir_package", { packagePath }),
+  decryptHeirPackage: (packagePath: string, heartbeatPath: string, keyPassphrase: string | null) =>
+    invoke<HeirStatus>("decrypt_heir_package", { packagePath, heartbeatPath, keyPassphrase }),
+  listContacts: () => invoke<Contact[]>("list_contacts"),
+  getContactCard: (keyId: string, name: string) =>
+    invoke<string>("get_contact_card", { keyId, name }),
+  addContact: (card: string, name: string | null) =>
+    invoke<Contact>("add_contact", { card, name }),
+  setContactVerified: (id: string, verified: boolean) =>
+    invoke<Contact>("set_contact_verified", { id, verified }),
+  deleteContact: (id: string) => invoke<void>("delete_contact", { id }),
+  exportSharedItem: (params: {
+    contactId: string;
+    fromName: string;
+    kind: ShareKind;
+    label: string;
+    data: Record<string, string>;
+    destPath: string;
+  }) => invoke<void>("export_shared_item", params),
+  inspectShareFile: (srcPath: string) =>
+    invoke<KeyPairSummary | null>("inspect_share_file", { srcPath }),
+  decryptSharedItem: (srcPath: string, keyPassphrase: string | null) =>
+    invoke<SharedItem>("decrypt_shared_item", { srcPath, keyPassphrase }),
   generateKey: (label: string, passphrase: string | null) =>
     tracked<KeyPairSummary>("Generating a PQC key", "/keys", "generate_key", { label, passphrase }),
   deleteKey: (keyId: string) => invoke<void>("delete_key", { keyId }),

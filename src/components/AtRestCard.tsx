@@ -147,9 +147,10 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
       )}
 
       {lockCfg.hasDecoy && !on && (
-        <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+        <p className="flex items-start gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          A decoy passphrase is set. Remove it before turning this on.
+          A decoy passphrase is set. After turning this on, save the decoy passphrase again in the
+          Master Lock settings so the decoy vault is encrypted too (it needs at least 8 characters).
         </p>
       )}
 
@@ -178,7 +179,7 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
         ) : (
           <button
             type="button"
-            disabled={busy || lockCfg.hasDecoy || pass.length < 8}
+            disabled={busy || pass.length < 8}
             onClick={() => void enable()}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-40"
           >

@@ -48,6 +48,12 @@
         "mimeType": "application/x-yecrypt-backup"
       },
       {
+        "ext": ["yec-share"],
+        "name": "YeCrypt Shared Item",
+        "description": "YeCrypt Item Encrypted for a Contact",
+        "mimeType": "application/x-yecrypt-share"
+      },
+      {
         "ext": ["yec-manifest"],
         "name": "YeCrypt Folder Manifest",
         "description": "YeCrypt Signed Folder Integrity Manifest",

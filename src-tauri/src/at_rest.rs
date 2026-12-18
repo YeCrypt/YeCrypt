@@ -76,6 +76,8 @@ pub const PROTECTED_FILES: &[&str] = &[
     "protected_items.json",
     "decoy_items.json",
     "file_vault.json",
+    "contacts.json",
+    "heir_plan.json",
 ];
 
 // ───────────────────────────── in-memory key ring ─────────────────────────────
@@ -728,11 +730,6 @@ pub async fn enable_at_rest(
     let cfg = lock.status()?;
     if !cfg.enabled {
         return Err(YeCryptError::InvalidKey("Turn on the Master Lock first.".into()));
-    }
-    if cfg.has_decoy {
-        return Err(YeCryptError::InvalidKey(
-            "Encryption at rest can't be combined with a decoy passphrase. Remove the decoy first.".into(),
-        ));
     }
     if !state.is_ready() || is_enabled(&state.dir) {
         return Err(YeCryptError::InvalidKey("Encryption at rest is already on.".into()));

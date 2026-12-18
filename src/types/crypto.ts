@@ -160,7 +160,7 @@ export interface GeneratedSecret {
 }
 
 export interface LaunchAction {
-  action: "encrypt" | "decrypt" | "backup" | "manifest" | "keyvault" | "signatures";
+  action: "encrypt" | "decrypt" | "backup" | "share" | "manifest" | "keyvault" | "signatures";
   path: string;
 }
 
@@ -386,6 +386,7 @@ export interface VerifyLockResult {
   maxAttempts: number;
   selfDestroyed: boolean;
   isDecoy: boolean;
+  restart: boolean;
 }
 
 export interface WindowsIntegrationStatus {
@@ -1209,4 +1210,64 @@ export interface ExpiringFile {
   expiresAt: string;
   /** Negative when it has already expired. */
   daysLeft: number;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  fingerprintHex: string;
+  publicKeyB64: string;
+  addedAt: string;
+  verified: boolean;
+  verifiedAt: string | null;
+}
+
+export type ShareKind = "password" | "note" | "env";
+
+export interface SharedItem {
+  kind: ShareKind;
+  label: string;
+  data: Record<string, string>;
+  fromName: string;
+  sharedAt: string;
+  openedWithKey: string;
+}
+
+export interface HeirPlan {
+  contactId: string;
+  contactName: string;
+  packageId: string;
+  days: number;
+  createdAt: string;
+  lastCheckin: string;
+  heartbeatPath: string | null;
+  packagePath: string | null;
+}
+
+export interface HeirPlanCreated {
+  plan: HeirPlan;
+  key: string;
+}
+
+export interface HeirStatus {
+  state: "waiting" | "released";
+  lastCheckin: string;
+  opensAt: string;
+  days: number;
+  daysLeft: number;
+  key: string | null;
+}
+
+export interface LanHostStatus {
+  phase: "idle" | "waiting" | "done" | "expired" | "stopped" | "locked";
+  failedAttempts: number;
+  secondsLeft: number;
+  pairing: string | null;
+  address: string | null;
+}
+
+export interface LanFetchResult {
+  path: string;
+  passphrase: string;
+  bytes: number;
 }

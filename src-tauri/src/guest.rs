@@ -52,6 +52,25 @@ const BLOCKED_PREFIXES: &[&str] = &[
     "register_",
 ];
 
+/// Commands that would change or reveal the primary vault's lock and storage. In a decoy session
+/// they are refused, so the decoy can't be used to reach, weaken or even discover the real vault.
+pub fn decoy_blocked(command: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "set_master_lock",
+        "update_lock_policy",
+        "disable_master_lock",
+        "set_decoy_lock",
+        "set_portable_vault_dir",
+        "switch_vault_profile",
+        "set_hardware_key_unlock",
+        "enable_hardware_key_vault_unlock",
+        "disable_hardware_key_vault_unlock",
+        "set_memory_lock_minutes_cmd",
+    ];
+    EXACT.contains(&command)
+        || ["recovery", "at_rest", "biometric", "hello", "fido"].iter().any(|k| command.contains(k))
+}
+
 /// Whether `command` must be refused while read-only mode is on.
 pub fn is_blocked(command: &str) -> bool {
     if ALLOWED.contains(&command) {

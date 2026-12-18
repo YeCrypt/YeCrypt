@@ -25,6 +25,7 @@ import { takeEnvDraft } from "../lib/envDraft";
 import { useProtectedItems } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
 import { DecoyToggle } from "../components/DecoyToggle";
+import { ShareItemButton } from "../components/ShareItemButton";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedEnvEntry,
@@ -790,6 +791,18 @@ export function EnvVaultPage() {
                       <KeyRound className="h-3.5 w-3.5" />
                       Unlock Env
                     </button>
+                  )}
+                  {dec && (
+                    <ShareItemButton
+                      kind="env"
+                      label={dec.projectName}
+                      data={{
+                        projectName: dec.projectName,
+                        environment: dec.environment,
+                        sourcePath: dec.sourcePath,
+                        content: dec.content,
+                      }}
+                    />
                   )}
                   <DecoyToggle
                     controls={decoys.controls}

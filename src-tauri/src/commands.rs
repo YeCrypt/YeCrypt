@@ -903,8 +903,16 @@ pub fn take_launch_action(pending: State<'_, PendingLaunch>) -> Option<LaunchAct
 }
 
 #[tauri::command]
-pub fn get_lock_status(lock: State<'_, MasterLockState>) -> Result<LockConfigPublic> {
-    lock.status()
+pub fn get_lock_status(
+    paths: State<'_, ActiveVaultPaths>,
+    lock: State<'_, MasterLockState>,
+) -> Result<LockConfigPublic> {
+    let mut status = lock.status()?;
+    // A decoy session must not be able to tell that it is one.
+    if paths.mode == "profile:decoy" {
+        status.has_decoy = false;
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -971,6 +979,8 @@ fn finish_vault_unlock(
             state.mark_ready();
         }
     }
+    // The owner is here: push the heir's "last seen" date forward.
+    crate::heir::checkin(app);
     Ok(())
 }
 
@@ -980,11 +990,16 @@ fn finish_vault_unlock(
 #[tauri::command]
 pub fn confirm_master_passphrase(
     app: AppHandle,
+    paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<()> {
     if lock.status().map(|s| s.enabled).unwrap_or(false) {
         if let Err(e) = lock.check_passphrase(&passphrase) {
+            // Inside the decoy vault the passphrase that got the person in is the one to accept.
+            if paths.mode == "profile:decoy" && lock.check_decoy(&passphrase) {
+                return Ok(());
+            }
             crate::access_log::record_failed_unlock(&app, "Confirmation prompt");
             return Err(e);
         }
@@ -999,7 +1014,7 @@ pub fn verify_master_lock(
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<VerifyLockResult> {
-    let res = match lock.verify_with_policy(&passphrase) {
+    let mut res = match lock.verify_with_policy(&passphrase) {
         Ok(r) => r,
         Err(e) => {
             crate::access_log::record_failed_unlock(&app, "Passphrase");
@@ -1021,11 +1036,17 @@ pub fn verify_master_lock(
     } else if res.unlocked {
         // Encrypted at rest: the passphrase also (re)opens the vault key, on a cold start or after
         // the key was wiped from memory by the auto-lock.
-        finish_vault_unlock(&app, &paths.active_dir, "passphrase", passphrase.as_bytes())?;
-        if res.is_decoy {
-            let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "decoy");
-        } else if paths.mode == "profile:decoy" {
-            let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "default");
+        let in_decoy = paths.mode == "profile:decoy";
+        if res.is_decoy && !in_decoy {
+            // The real vault is never opened with the decoy passphrase (it could not be, when it is
+            // encrypted at rest); the app restarts into the decoy vault instead.
+            create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, crate::decoy_seed::PROFILE)?;
+            res.restart = true;
+        } else if !res.is_decoy && in_decoy {
+            create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "default")?;
+            res.restart = true;
+        } else {
+            finish_vault_unlock(&app, &paths.active_dir, "passphrase", passphrase.as_bytes())?;
         }
     }
     Ok(res)
@@ -1675,6 +1696,16 @@ pub fn check_password_strength(password: String) -> PasswordCheckReport {
 
 #[tauri::command]
 pub fn list_vault_profiles(paths: State<'_, ActiveVaultPaths>) -> Vec<VaultProfileInfo> {
+    if paths.mode == "profile:decoy" {
+        // The decoy session only sees itself, under the primary vault's name.
+        return vec![VaultProfileInfo {
+            id: "default".into(),
+            name: "Primary Vault (Default)".into(),
+            path: paths.app_data_dir.display().to_string(),
+            is_active: true,
+            is_decoy: false,
+        }];
+    }
     list_vault_profiles_impl(&paths.app_data_dir, &paths.active_dir)
 }
 
@@ -1692,14 +1723,33 @@ pub fn set_decoy_lock(
     lock: State<'_, MasterLockState>,
     decoy_passphrase: Option<String>,
 ) -> Result<LockConfigPublic> {
-    if decoy_passphrase.as_deref().is_some_and(|p| !p.is_empty())
-        && crate::at_rest::is_enabled(&paths.active_dir)
-    {
+    if !lock.status()?.enabled {
         return Err(YeCryptError::InvalidKey(
-            "A decoy passphrase can't be combined with encryption at rest. Turn that off first.".into(),
+            "Enable Master Lock first before setting a Decoy Passphrase.".into(),
         ));
     }
-    lock.set_decoy_passphrase(decoy_passphrase.as_deref())
+    match decoy_passphrase.as_deref().filter(|p| !p.is_empty()) {
+        Some(pw) => {
+            if pw.chars().count() < 4 {
+                return Err(YeCryptError::InvalidKey("Decoy passphrase must be at least 4 characters.".into()));
+            }
+            if lock.check_passphrase(pw).is_ok() {
+                return Err(YeCryptError::InvalidKey(
+                    "The decoy passphrase must be different from the Master Lock passphrase.".into(),
+                ));
+            }
+            // With encryption at rest the decoy vault is encrypted too, so neither looks different.
+            let encrypt = crate::at_rest::is_enabled(&paths.active_dir);
+            // Build the decoy first: a failure must not leave a passphrase that opens nothing.
+            crate::decoy_seed::rebuild(&paths.app_data_dir, pw, encrypt)?;
+            lock.set_decoy_passphrase(Some(pw))
+        }
+        None => {
+            let cfg = lock.set_decoy_passphrase(None)?;
+            crate::decoy_seed::remove(&paths.app_data_dir);
+            Ok(cfg)
+        }
+    }
 }
 
 #[tauri::command]

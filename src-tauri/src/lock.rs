@@ -36,6 +36,9 @@ pub struct VerifyLockResult {
     pub max_attempts: u32,
     pub self_destroyed: bool,
     pub is_decoy: bool,
+    /// The profile changed (decoy <-> primary): the app has to restart to load the other vault.
+    #[serde(default)]
+    pub restart: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,6 +268,7 @@ impl MasterLockState {
                 max_attempts: 5,
                 self_destroyed: false,
                 is_decoy: false,
+                restart: false,
             });
         };
         if cfg.failed_attempts > 0 {
@@ -279,6 +283,7 @@ impl MasterLockState {
             max_attempts: cfg.max_attempts,
             self_destroyed: false,
             is_decoy: false,
+                restart: false,
         })
     }
 
@@ -305,6 +310,24 @@ impl MasterLockState {
         let actual = derive_argon2id(passphrase, &salt, 65_536, 3, 4)?;
         let diff = actual.iter().zip(expected.iter()).fold(0u8, |d, (a, b)| d | (a ^ b));
         if diff == 0 { Ok(()) } else { Err(wrong()) }
+    }
+
+    /// True when `passphrase` is the decoy passphrase. Only used inside a decoy session, so that the
+    /// confirmation dialogs there accept the passphrase the person actually typed to get in.
+    pub fn check_decoy(&self, passphrase: &str) -> bool {
+        let Ok(guard) = self.config.lock() else { return false };
+        let Some(cfg) = guard.as_ref() else { return false };
+        let (Some(s), Some(h)) = (&cfg.decoy_salt_b64, &cfg.decoy_hash_b64) else { return false };
+        let (Ok(s), Ok(h)) = (B64.decode(s), B64.decode(h)) else { return false };
+        if s.len() != 32 || h.len() != 32 {
+            return false;
+        }
+        let mut salt = [0u8; 32];
+        salt.copy_from_slice(&s);
+        match derive_argon2id(passphrase, &salt, 65_536, 3, 4) {
+            Ok(a) => a.iter().zip(h.iter()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0,
+            Err(_) => false,
+        }
     }
 
     pub fn disable(&self, passphrase: &str) -> Result<LockConfigPublic> {
@@ -464,6 +487,7 @@ impl MasterLockState {
                 max_attempts: 5,
                 self_destroyed: false,
                 is_decoy: false,
+                restart: false,
             });
         };
 
@@ -480,6 +504,7 @@ impl MasterLockState {
                 max_attempts: cfg.max_attempts,
                 self_destroyed: false,
                 is_decoy: false,
+                restart: false,
             });
         }
         let mut salt = [0u8; 32];
@@ -502,6 +527,7 @@ impl MasterLockState {
                 max_attempts: cfg.max_attempts,
                 self_destroyed: false,
                 is_decoy: false,
+                restart: false,
             });
         }
 
@@ -527,6 +553,7 @@ impl MasterLockState {
                             max_attempts: cfg.max_attempts,
                             self_destroyed: false,
                             is_decoy: true,
+                            restart: false,
                         });
                     }
                 }
@@ -551,6 +578,7 @@ impl MasterLockState {
                 max_attempts: max,
                 self_destroyed: true,
                 is_decoy: false,
+                restart: false,
             });
         }
 
@@ -564,6 +592,7 @@ impl MasterLockState {
             max_attempts: max,
             self_destroyed: false,
             is_decoy: false,
+                restart: false,
         })
     }
 }

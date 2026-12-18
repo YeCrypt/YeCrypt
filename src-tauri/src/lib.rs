@@ -28,7 +28,11 @@ pub mod guest;
 pub mod integrity;
 pub mod integrity_repair;
 pub mod notify;
+pub mod decoy_seed;
+pub mod contacts;
 pub mod decoys;
+pub mod heir;
+pub mod lan_sync;
 pub mod file_vault;
 pub mod protected_items;
 pub mod trash;
@@ -98,6 +102,7 @@ fn parse_launch_action() -> Option<LaunchAction> {
             let action = match ext.as_str() {
                 "yec" | "part001" => "decrypt",
                 "yec-backup" => "backup",
+                "yec-share" => "share",
                 "yec-manifest" => "manifest",
                 "yecrypt-key" => "keyvault",
                 "yecsig" | "yesig" => "signatures",
@@ -138,6 +143,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let protected = protected_items::ProtectedItems::load(dir.clone()).map_err(err)?;
     let decoys = decoys::DecoyStore::load(dir.clone()).map_err(err)?;
     let file_vault = file_vault::FileVault::load(dir.clone()).map_err(err)?;
+    let contacts = contacts::ContactStore::load(dir.clone()).map_err(err)?;
+    let heir = heir::HeirStore::load(dir.clone()).map_err(err)?;
     access_log.attach_decoys(decoys.clone(), app.clone());
     let backup_scheduler = scheduled_backup::BackupScheduler::load(dir.clone()).map_err(err)?;
     let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
@@ -158,6 +165,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(protected);
     app.manage(decoys);
     app.manage(file_vault);
+    app.manage(contacts);
+    app.manage(heir);
     app.manage(backup_scheduler);
     scheduled_backup::spawn_runner(app.clone());
     app.manage(watch_state);
@@ -171,6 +180,12 @@ fn guarded<R: tauri::Runtime>(
     inner: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     move |invoke| {
+        if let Some(paths) = invoke.message.webview_ref().try_state::<ActiveVaultPaths>() {
+            if paths.mode == "profile:decoy" && guest::decoy_blocked(invoke.message.command()) {
+                invoke.resolver.reject("This action is not available right now.");
+                return true;
+            }
+        }
         if guest::is_blocked(invoke.message.command()) {
             let on = invoke
                 .message
@@ -201,7 +216,10 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let (active_dir, mode, _) = resolve_active_vault_dir(&app_data_dir);
 
-            let master_lock = MasterLockState::load(active_dir.clone())
+            // The lock lives with the primary vault. A decoy session reads it from there too, so the
+            // lock screen still appears and either passphrase picks the vault to open.
+            let lock_dir = if mode == "profile:decoy" { app_data_dir.clone() } else { active_dir.clone() };
+            let master_lock = MasterLockState::load(lock_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let attempt_tracker = BinaryAttemptTracker::load(active_dir.clone())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -488,6 +506,26 @@ pub fn run() {
             trash::list_trash,
             protected_items::get_protected_items,
             protected_items::set_item_protected,
+            lan_sync::start_lan_host,
+            lan_sync::get_lan_host_status,
+            lan_sync::stop_lan_host,
+            lan_sync::fetch_lan_vault,
+            lan_sync::clear_lan_incoming,
+            heir::get_heir_plan,
+            heir::create_heir_plan,
+            heir::update_heir_days,
+            heir::sync_heir_heartbeat,
+            heir::delete_heir_plan,
+            heir::inspect_heir_package,
+            heir::decrypt_heir_package,
+            contacts::list_contacts,
+            contacts::get_contact_card,
+            contacts::add_contact,
+            contacts::set_contact_verified,
+            contacts::delete_contact,
+            contacts::export_shared_item,
+            contacts::decrypt_shared_item,
+            contacts::inspect_share_file,
             decoys::get_decoy_items,
             decoys::set_item_decoy,
             file_vault::list_file_entries,

@@ -44,6 +44,8 @@ import {
   Code2,
   ShieldQuestion,
   Split,
+  Users,
+  Wifi,
   StickyNote,
   Unlock,
 } from "lucide-react";
@@ -73,6 +75,14 @@ const navSections: NavSection[] = [
     items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard, end: true }],
   },
   {
+    title: "System",
+    items: [
+      { to: "/settings", label: "Settings", icon: Settings },
+      { to: "/trash", label: "Trash", icon: Trash2 },
+      { to: "/about", label: "About", icon: Info },
+    ],
+  },
+  {
     title: "Core Crypto",
     items: [
       { to: "/encrypt", label: "Encrypt", icon: Lock },
@@ -92,10 +102,16 @@ const navSections: NavSection[] = [
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/files", label: "Encrypted Files", icon: FileKey },
-      { to: "/trash", label: "Trash", icon: Trash2 },
-      { to: "/shamir", label: "Secret Sharing", icon: Split },
-      { to: "/cloud", label: "Cloud Sync", icon: Cloud },
       { to: "/transfer", label: "Import & Export", icon: ArrowLeftRight },
+    ],
+  },
+  {
+    title: "Sync & Sharing",
+    items: [
+      { to: "/shamir", label: "Secret Sharing", icon: Split },
+      { to: "/contacts", label: "Contacts & Sharing", icon: Users },
+      { to: "/cloud", label: "Cloud Sync", icon: Cloud },
+      { to: "/lan-sync", label: "Direct Sync", icon: Wifi },
     ],
   },
   {
@@ -749,8 +765,6 @@ const searchEntries: SearchEntry[] = [
       icon: item.icon,
     }))
   ),
-  { to: "/settings", label: "Settings", section: "System", icon: Settings },
-  { to: "/about", label: "About YeCrypt", section: "System", icon: Info },
 ];
 
 interface PaletteAction {

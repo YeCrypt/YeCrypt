@@ -23,6 +23,7 @@ import { useMasterConfirm } from "../components/MasterConfirm";
 import { useProtectedItems } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
 import { DecoyToggle } from "../components/DecoyToggle";
+import { ShareItemButton } from "../components/ShareItemButton";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { trackTask } from "../lib/bgTasks";
@@ -770,6 +771,20 @@ export function PasswordVaultPage() {
                       <KeyRound className="h-3.5 w-3.5" />
                       Unlock Entry
                     </button>
+                  )}
+                  {dec && (
+                    <ShareItemButton
+                      kind="password"
+                      label={dec.service}
+                      data={{
+                        service: dec.service,
+                        username: dec.username,
+                        password: dec.password,
+                        url: dec.url,
+                        category: dec.category,
+                        notes: dec.notes,
+                      }}
+                    />
                   )}
                   <DecoyToggle
                     controls={decoys.controls}

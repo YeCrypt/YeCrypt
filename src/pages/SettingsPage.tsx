@@ -594,7 +594,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                   Decoy Passphrase (Plausible Deniability)
                 </p>
                 <p className="text-[11px] text-zinc-400">
-                  Entering this secondary passphrase on the Lock Screen unlocks a clean Decoy Vault without triggering Self-Destroy.
+                  Entering this secondary passphrase on the Lock Screen opens a Decoy Vault filled with believable made-up logins, notes and 2FA accounts, and your real vault stays closed. Saving it builds a fresh decoy. With encryption at rest on, the decoy is encrypted too (8+ characters).
                 </p>
               </div>
               <span

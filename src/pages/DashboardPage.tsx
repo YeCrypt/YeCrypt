@@ -33,6 +33,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Split,
+  Users,
+  Wifi,
   StickyNote,
   Trash2,
   ShieldQuestion,
@@ -53,6 +55,32 @@ import type {
 } from "../types/crypto";
 
 const quickActionGroups = [
+  {
+    title: "System",
+    items: [
+      {
+        to: "/settings",
+        title: "Settings",
+        desc: "Lock, backups & Windows",
+        icon: Settings,
+        accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/trash",
+        title: "Trash",
+        desc: "Restore for 30 days",
+        icon: Trash2,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/about",
+        title: "About",
+        desc: "Version & crypto",
+        icon: Info,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+    ],
+  },
   {
     title: "Core Crypto",
     items: [
@@ -146,18 +174,30 @@ const quickActionGroups = [
         accent: "text-sky-400 bg-sky-500/10",
       },
       {
-        to: "/trash",
-        title: "Trash",
-        desc: "Restore for 30 days",
-        icon: Trash2,
-        accent: "text-rose-400 bg-rose-500/10",
+        to: "/transfer",
+        title: "Import & Export",
+        desc: "Bitwarden, KeePass & more",
+        icon: ArrowLeftRight,
+        accent: "text-indigo-400 bg-indigo-500/10",
       },
+    ],
+  },
+  {
+    title: "Sync & Sharing",
+    items: [
       {
         to: "/shamir",
         title: "Secret Sharing",
         desc: "K-of-N secret split",
         icon: Split,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/contacts",
+        title: "Contacts & Sharing",
+        desc: "Share items securely",
+        icon: Users,
+        accent: "text-sky-400 bg-sky-500/10",
       },
       {
         to: "/cloud",
@@ -167,11 +207,11 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/transfer",
-        title: "Import & Export",
-        desc: "Bitwarden, KeePass & more",
-        icon: ArrowLeftRight,
-        accent: "text-indigo-400 bg-indigo-500/10",
+        to: "/lan-sync",
+        title: "Direct Sync",
+        desc: "PC to PC, no cloud",
+        icon: Wifi,
+        accent: "text-emerald-400 bg-emerald-500/10",
       },
     ],
   },
@@ -242,7 +282,7 @@ const quickActionGroups = [
     ],
   },
   {
-    title: "Utilities & System",
+    title: "Utilities",
     items: [
       {
         to: "/hashes",
@@ -263,20 +303,6 @@ const quickActionGroups = [
         title: "Binary Inspector",
         desc: "Header & hex dump",
         icon: Binary,
-        accent: "text-cyan-400 bg-cyan-500/10",
-      },
-      {
-        to: "/settings",
-        title: "Settings",
-        desc: "Lock, backups & Windows",
-        icon: Settings,
-        accent: "text-indigo-400 bg-indigo-500/10",
-      },
-      {
-        to: "/about",
-        title: "About YeCrypt",
-        desc: "Version & crypto",
-        icon: Info,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],

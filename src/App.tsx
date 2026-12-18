@@ -38,6 +38,8 @@ const IntegrityPage = lazy(() => import("./pages/IntegrityPage").then((m) => ({ 
 const RotationPage = lazy(() => import("./pages/RotationPage").then((m) => ({ default: m.RotationPage })));
 const PasswordVaultPage = lazy(() => import("./pages/PasswordVaultPage").then((m) => ({ default: m.PasswordVaultPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
+const LanSyncPage = lazy(() => import("./pages/LanSyncPage").then((m) => ({ default: m.LanSyncPage })));
 const ShamirPage = lazy(() => import("./pages/ShamirPage").then((m) => ({ default: m.ShamirPage })));
 const ShredderPage = lazy(() => import("./pages/ShredderPage").then((m) => ({ default: m.ShredderPage })));
 const SignaturesPage = lazy(() => import("./pages/SignaturesPage").then((m) => ({ default: m.SignaturesPage })));
@@ -113,6 +115,8 @@ function AppShell() {
           navigate(`/decrypt?file=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "backup") {
           navigate("/settings?tab=vault");
+        } else if (launch.action === "share") {
+          navigate(`/contacts?share=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "manifest") {
           navigate("/manifest");
         } else if (launch.action === "keyvault") {
@@ -225,6 +229,8 @@ function AppShell() {
           <Route path="notes" element={<NotesPage />} />
           <Route path="env" element={<EnvVaultPage />} />
           <Route path="shamir" element={<ShamirPage />} />
+          <Route path="lan-sync" element={<LanSyncPage />} />
+          <Route path="contacts" element={<ContactsPage />} />
           <Route path="cloud" element={<CloudSyncPage />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="signatures" element={<SignaturesPage />} />

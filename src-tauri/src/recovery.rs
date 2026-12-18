@@ -34,7 +34,7 @@ fn checksum(payload: &[u8]) -> [u8; CHECK_BYTES] {
 }
 
 /// 256 random bits + a 40-bit checksum, as 60 base32 characters (no separators).
-fn generate_canonical_key() -> String {
+pub(crate) fn generate_canonical_key() -> String {
     let mut payload = [0u8; KEY_BYTES];
     UnwrapErr(SysRng).fill_bytes(&mut payload);
     let mut full = payload.to_vec();

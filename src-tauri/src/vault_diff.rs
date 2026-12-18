@@ -29,13 +29,14 @@ use crate::ActiveVaultPaths;
 
 const BASE_FILE: &str = "sync_base.json";
 
-pub const CATEGORIES: [(&str, &str); 6] = [
+pub const CATEGORIES: [(&str, &str); 7] = [
     ("pqcKeys", "PQC keys"),
     ("signingKeys", "Signing keys"),
     ("notes", "Secure notes"),
     ("otp", "2FA accounts"),
     ("passwords", "Passwords"),
     ("env", "Env variables"),
+    ("files", "Encrypted files & SSH keys"),
 ];
 
 /// Fields whose values are safe to show. Everything else is reported only as "changed".
@@ -104,6 +105,7 @@ impl Snapshot {
         cats.insert("otp".to_string(), index(&p.otp_entries)?);
         cats.insert("passwords".to_string(), index(&p.password_entries)?);
         cats.insert("env".to_string(), index(&p.env_entries)?);
+        cats.insert("files".to_string(), index(&p.file_entries)?);
         Ok(Self {
             cats,
             exported_at: p.exported_at.clone(),
@@ -751,6 +753,7 @@ pub async fn apply_sync_resolution(
     auth.restore(typed(c.get("otp"))?, false)?;
     passwords.restore(typed(c.get("passwords"))?, false)?;
     envs.restore(typed(c.get("env"))?, false)?;
+    files.restore(typed(c.get("files"))?, false)?;
     save_base(&paths.active_dir, &merged)?;
 
     let took_remote = preview

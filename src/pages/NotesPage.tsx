@@ -19,6 +19,7 @@ import { useMasterConfirm } from "../components/MasterConfirm";
 import { useProtectedItems } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
 import { DecoyToggle } from "../components/DecoyToggle";
+import { ShareItemButton } from "../components/ShareItemButton";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
@@ -394,6 +395,13 @@ export function NotesPage() {
                       <Unlock className="h-3.5 w-3.5" />
                       Decrypt Note
                     </button>
+                  )}
+                  {dec && (
+                    <ShareItemButton
+                      kind="note"
+                      label={dec.title}
+                      data={{ title: dec.title, category: dec.category, content: dec.content }}
+                    />
                   )}
                   <DecoyToggle
                     controls={decoys.controls}
