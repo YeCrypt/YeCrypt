@@ -17,10 +17,10 @@ import {
   UserPlus,
   Users,
   UsersRound,
-  X,
 } from "lucide-react";
 import Select from "../components/Select";
 import { useMasterConfirm } from "../components/MasterConfirm";
+import { Modal } from "../components/Modal";
 import { HeirCard } from "../components/HeirCard";
 import { SignatureBadge } from "../components/SignatureBadge";
 import { api } from "../lib/tauri";
@@ -44,24 +44,6 @@ function groupFingerprint(hex: string) {
 
 const inputCls =
   "w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none";
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <button type="button" onClick={onClose} aria-label="Close" className="float-right text-zinc-500 hover:text-white">
-          <X className="h-4 w-4" />
-        </button>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 const cardCls = "space-y-4 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-5";
 
 export function ContactsPage() {

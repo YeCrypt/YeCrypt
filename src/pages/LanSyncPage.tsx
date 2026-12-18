@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, GitMerge, ImageUp, Loader2, MonitorSmartphone, Radio, ShieldAlert, Trash2, Wifi, X } from "lucide-react";
+import { Modal } from "../components/Modal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
 import { decodeQrFromImageFile } from "../lib/qrImage";
@@ -36,6 +37,8 @@ export function LanSyncPage() {
   const [qr, setQr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hostTrustHidden, setHostTrustHidden] = useState(false);
+  const [showSend, setShowSend] = useState(false);
+  const [showReceive, setShowReceive] = useState(false);
 
   useEffect(() => {
     api.getLanHostStatus().then(setHost).catch(() => undefined);
@@ -112,6 +115,7 @@ export function LanSyncPage() {
     try {
       const got = await api.fetchLanVault(pairing.trim());
       await review(got);
+      setShowReceive(false);
       setPairSecret(got.passphrase);
       setCode("");
     } catch (e) {
@@ -220,8 +224,18 @@ export function LanSyncPage() {
       {error && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
       {notice && <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{notice}</p>}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className={cardCls}>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setShowSend(true)} className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25">
+          <Radio className="h-3.5 w-3.5" /> This computer sends
+        </button>
+        <button type="button" onClick={() => setShowReceive(true)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25">
+          <GitMerge className="h-3.5 w-3.5" /> This computer receives
+        </button>
+      </div>
+
+      {showSend && (
+        <Modal title="This computer sends" onClose={() => setShowSend(false)}>
+        <section className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Radio className="h-4 w-4 text-emerald-300" /> This computer sends
           </div>
@@ -273,8 +287,12 @@ export function LanSyncPage() {
             </div>
           )}
         </section>
+        </Modal>
+      )}
 
-        <section className={cardCls}>
+      {showReceive && (
+        <Modal title="This computer receives" onClose={() => setShowReceive(false)}>
+        <section className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <GitMerge className="h-4 w-4 text-indigo-300" /> This computer receives
           </div>
@@ -316,7 +334,8 @@ export function LanSyncPage() {
           </div>
           <p className="text-[11px] text-zinc-600">Nothing changes here until you review the differences and apply them.</p>
         </section>
-      </div>
+        </Modal>
+      )}
 
       {(pairSecret || (host?.phase === "done" && !hostTrustHidden)) && (
         <section className={cardCls}>
