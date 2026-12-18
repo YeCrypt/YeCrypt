@@ -111,6 +111,7 @@ mod tests {
             "disable_master_lock", "enable_at_rest", "upload_file_to_cloud", "enqueue_job",
             "apply_sync_resolution", "revoke_recovery_key", "ephemeral_open_yec", "shred_target",
             "restore_backup_from_cloud", "run_backup_now", "start_watch_folder",
+            "apply_integrity_repair", "restore_integrity_rollback", "clear_integrity_rollback",
         ] {
             assert!(is_blocked(c), "{c} must be blocked");
         }

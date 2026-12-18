@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { GuidedRepairCard } from "../components/GuidedRepairCard";
 import { api, formatBytes } from "../lib/tauri";
 import type { BackupComparison, IntegrityFile, IntegrityReport } from "../types/crypto";
 
@@ -106,7 +107,7 @@ export function IntegrityPage() {
             <h1 className="text-xl font-semibold text-white">Vault Integrity</h1>
             <p className="text-xs text-zinc-400">
               Reads every vault file, checks that encrypted ones still authenticate, and compares the
-              vault with a backup. Nothing here changes your data.
+              vault with a backup. Checking changes nothing; repairs are previewed first and can be undone.
             </p>
           </div>
         </div>
@@ -213,6 +214,8 @@ export function IntegrityPage() {
           )}
         </>
       )}
+
+      <GuidedRepairCard report={report} onChanged={() => void run()} />
 
       <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
         <div>

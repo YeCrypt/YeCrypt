@@ -26,6 +26,7 @@ pub mod access_log;
 pub mod at_rest;
 pub mod guest;
 pub mod integrity;
+pub mod integrity_repair;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod hello;
@@ -428,6 +429,11 @@ pub fn run() {
             scheduled_backup::clear_backup_schedule,
             integrity::verify_vault_integrity,
             integrity::compare_backup_with_vault,
+            integrity_repair::preview_integrity_repair,
+            integrity_repair::apply_integrity_repair,
+            integrity_repair::get_integrity_rollback,
+            integrity_repair::restore_integrity_rollback,
+            integrity_repair::clear_integrity_rollback,
             access_log::log_secret_copy,
             access_log::log_bulk_reveal,
             access_log::export_access_log,

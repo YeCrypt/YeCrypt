@@ -260,6 +260,34 @@ export interface IntegrityReport {
   locked: number;
 }
 
+export interface RepairItem {
+  file: string;
+  category: string;
+  damage: string;
+  inBackup: number;
+  inVault: number;
+  willAdd: number;
+  names: string[];
+  more: number;
+}
+
+export interface RepairPreview {
+  backupExportedAt: string;
+  items: RepairItem[];
+  nothingToRepair: boolean;
+}
+
+export interface RepairOutcome {
+  repaired: { file: string; category: string; added: number }[];
+  report: IntegrityReport;
+}
+
+export interface RollbackInfo {
+  createdAt: string;
+  backupExportedAt: string;
+  categories: string[];
+}
+
 export interface BackupCategoryDiff {
   category: string;
   inBackup: number;

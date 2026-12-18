@@ -73,6 +73,9 @@ import type {
   RecoveryBundle,
   RotationStatus,
   PasswordHealthReport,
+  RepairOutcome,
+  RepairPreview,
+  RollbackInfo,
   PathInfo,
   PortableStatus,
   SecurityAuditReport,
@@ -445,6 +448,13 @@ export const api = {
     invoke<number>("export_access_log", { dest, days }),
   resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),
   clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
+  previewIntegrityRepair: (srcPath: string, passphrase: string) =>
+    invoke<RepairPreview>("preview_integrity_repair", { srcPath, passphrase }),
+  applyIntegrityRepair: (srcPath: string, passphrase: string) =>
+    invoke<RepairOutcome>("apply_integrity_repair", { srcPath, passphrase }),
+  getIntegrityRollback: () => invoke<RollbackInfo | null>("get_integrity_rollback"),
+  restoreIntegrityRollback: () => invoke<string[]>("restore_integrity_rollback"),
+  clearIntegrityRollback: () => invoke<void>("clear_integrity_rollback"),
   verifyVaultIntegrity: () => invoke<IntegrityReport>("verify_vault_integrity"),
   compareBackupWithVault: (srcPath: string, passphrase: string) =>
     invoke<BackupComparison>("compare_backup_with_vault", { srcPath, passphrase }),
