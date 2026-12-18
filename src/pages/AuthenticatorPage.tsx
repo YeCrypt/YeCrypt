@@ -4,7 +4,6 @@ import { decodeQrFromImageFile } from "../lib/qrImage";
 import {
   Check,
   Copy,
-  FileUp,
   ImageUp,
   KeyRound,
   Link2,
@@ -61,7 +60,6 @@ export function AuthenticatorPage() {
   const [qrTarget, setQrTarget] = useState<OtpCodeView | null>(null);
   const [dragOverQr, setDragOverQr] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear("totp");
   const { privacyBlur } = useVaultSession();
@@ -167,26 +165,6 @@ export function AuthenticatorPage() {
     }
   };
 
-  const handleImportExportFile = async (file: File) => {
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const content = await file.text();
-      const res = await api.importOtpFile(content, category);
-      await refreshCodes();
-      setNotice(
-        `Imported ${res.importedCount} 2FA account(s)${
-          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""
-        }.`
-      );
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleAddSubmit = async () => {
     setError(null);
     setNotice(null);
@@ -282,27 +260,6 @@ export function AuthenticatorPage() {
               {clipRemaining > 0 ? `Clipboard clears in ${clipRemaining}s` : "Copied (not auto-cleared)"}
             </span>
           )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => importFileInputRef.current?.click()}
-            className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-40"
-            title="Import Proton Authenticator (.json), Aegis (.json), or otpauth:// (.txt)"
-          >
-            <FileUp className="h-4 w-4" />
-            Import Proton / JSON
-          </button>
-          <input
-            ref={importFileInputRef}
-            type="file"
-            accept=".json,.txt,application/json,text/plain"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleImportExportFile(file);
-              e.target.value = "";
-            }}
-          />
           <button
             type="button"
             onClick={() => {
