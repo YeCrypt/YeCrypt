@@ -115,6 +115,8 @@ export const api = {
   generateSecret: (req: GenerateSecretRequest) =>
     invoke<GeneratedSecret>("generate_secret", { req }),
   takeLaunchAction: () => invoke<LaunchAction | null>("take_launch_action"),
+  confirmMasterPassphrase: (passphrase: string) =>
+    invoke<void>("confirm_master_passphrase", { passphrase }),
   getLockStatus: () => invoke<LockConfigPublic>("get_lock_status"),
   setMasterLock: (
     passphrase: string,

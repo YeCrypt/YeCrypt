@@ -24,6 +24,7 @@ import { useTauriDrop } from "../hooks/useTauriDrop";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
+import { MasterPassField, useMasterGate } from "../components/MasterConfirm";
 import type { KeyPairSummary } from "../types/crypto";
 
 export function KeyVaultPage() {
@@ -35,6 +36,7 @@ export function KeyVaultPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const { copiedId, remaining, copy } = useClipboardAutoClear("other");
   const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
+  const deleteGate = useMasterGate(keyToDelete !== null);
   const [deleting, setDeleting] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
   const [qrKey, setQrKey] = useState<KeyPairSummary | null>(null);
@@ -134,8 +136,9 @@ export function KeyVaultPage() {
 
   const handleConfirmDelete = async () => {
     if (!keyToDelete) return;
-    setDeleting(true);
     setError(null);
+    if (!(await deleteGate.verify())) return;
+    setDeleting(true);
     try {
       await api.deleteKey(keyToDelete.id);
       setKeyToDelete(null);
@@ -421,6 +424,8 @@ export function KeyVaultPage() {
               backup of this keypair.
             </p>
 
+            <MasterPassField gate={deleteGate} disabled={deleting} />
+
             <div className="mt-5 flex justify-end gap-2.5 border-t border-zinc-800/60 pt-4">
               <button
                 type="button"
@@ -432,7 +437,7 @@ export function KeyVaultPage() {
               </button>
               <button
                 type="button"
-                disabled={deleting}
+                disabled={deleting || !deleteGate.ready || deleteGate.checking || (Boolean(deleteGate.lockOn) && !deleteGate.pass)}
                 onClick={handleConfirmDelete}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
               >

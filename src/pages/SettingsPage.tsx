@@ -28,6 +28,7 @@ import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { GuestModeCard } from "../components/GuestModeCard";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { BackupScheduleCard } from "../components/BackupScheduleCard";
 import { AtRestCard } from "../components/AtRestCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
@@ -52,6 +53,7 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
+  const confirmMaster = useMasterConfirm();
   // The app uses a hash router, so the query string lives after the "#".
   const initialTab = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
   const [activeTab, setActiveTab] = useState<
@@ -794,6 +796,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                   <button
                     type="button"
                     onClick={async () => {
+                      if (!(await confirmMaster({ title: "Remove hardware key?", description: "This security key will be removed from the app, including its use for unlocking the vault.", confirmLabel: "Remove" }))) return;
                       await api.deleteHardwareKey(hk.id);
                       setHwKeys((prev) => prev.filter((x) => x.id !== hk.id));
                       api.getAtRestStatus().then(setAtRest).catch(() => {});
@@ -1429,6 +1432,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               <button
                 type="button"
                 onClick={async () => {
+                  if (!(await confirmMaster({ title: "Remove license?", description: "The YeDawa license will be removed from this device.", confirmLabel: "Remove" }))) return;
                   await api.clearLicense();
                   setLicenseStatus(await api.getLicenseStatus());
                   setMessage("License removed.");

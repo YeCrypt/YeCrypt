@@ -313,6 +313,7 @@ pub fn run() {
             commands::update_lock_policy,
             commands::disable_master_lock,
             commands::verify_master_lock,
+            commands::confirm_master_passphrase,
             commands::get_windows_integration_status,
             commands::set_windows_integration,
             commands::list_keys,

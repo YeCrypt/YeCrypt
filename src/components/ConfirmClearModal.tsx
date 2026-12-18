@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ShieldAlert, Trash2, X } from "lucide-react";
+import { MasterPassField, useMasterGate } from "./MasterConfirm";
 
 interface ConfirmClearModalProps {
   open: boolean;
@@ -23,6 +24,7 @@ export function ConfirmClearModal({
   onConfirm,
 }: ConfirmClearModalProps) {
   const [typed, setTyped] = useState("");
+  const gate = useMasterGate(open);
 
   useEffect(() => {
     if (open) {
@@ -45,10 +47,10 @@ export function ConfirmClearModal({
 
   const isMatch = typed.trim().toLowerCase() === CONFIRM_PHRASE;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isMatch || busy) return;
-    onConfirm();
+    if (!isMatch || busy || !gate.ready || gate.checking) return;
+    if (await gate.verify()) onConfirm();
   };
 
   return (
@@ -102,7 +104,7 @@ export function ConfirmClearModal({
           </label>
           <input
             type="text"
-            autoFocus
+            autoFocus={!gate.lockOn}
             disabled={busy}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -112,6 +114,8 @@ export function ConfirmClearModal({
             className="w-full rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-zinc-600 focus:border-rose-500/70 focus:outline-none focus:ring-2 focus:ring-rose-500/20 disabled:opacity-50"
           />
         </div>
+
+        <MasterPassField gate={gate} disabled={busy} />
 
         <div className="mt-5 flex items-center justify-end gap-2.5">
           <button
@@ -124,7 +128,7 @@ export function ConfirmClearModal({
           </button>
           <button
             type="submit"
-            disabled={!isMatch || busy}
+            disabled={!isMatch || busy || !gate.ready || gate.checking || (Boolean(gate.lockOn) && !gate.pass)}
             className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />

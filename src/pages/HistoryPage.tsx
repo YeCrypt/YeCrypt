@@ -15,9 +15,11 @@ import { useClipboardAutoClear } from "../lib/clipboard";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { AuditExportPanel } from "../components/AuditExportPanel";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import type { HistorySnapshot, HistoryVerifyResult } from "../types/crypto";
 
 export function HistoryPage() {
+  const confirmMaster = useMasterConfirm();
   const [snapshot, setSnapshot] = useState<HistorySnapshot>({
     enabled: true,
     entries: [],
@@ -89,6 +91,7 @@ export function HistoryPage() {
 
   const handleClearHistory = async () => {
     setError(null);
+    if (!(await confirmMaster({ title: "Clear the operation history?", description: "The local audit history will be erased. This cannot be undone.", confirmLabel: "Clear" }))) return;
     setBusy(true);
     try {
       const next = await api.clearHistory();

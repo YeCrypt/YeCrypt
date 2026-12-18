@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { QrCodeModal } from "../components/QrCodeModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
+import { MasterPassField, useMasterGate } from "../components/MasterConfirm";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -56,6 +57,7 @@ export function AuthenticatorPage() {
   const [confirmClear, setConfirmClear] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<OtpCodeView | null>(null);
+  const deleteGate = useMasterGate(deleteTarget !== null);
   const [qrTarget, setQrTarget] = useState<OtpCodeView | null>(null);
   const [dragOverQr, setDragOverQr] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -236,6 +238,7 @@ export function AuthenticatorPage() {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setError(null);
+    if (!(await deleteGate.verify())) return;
     try {
       await api.deleteOtpEntry(deleteTarget.id);
       setDeleteTarget(null);
@@ -786,6 +789,8 @@ export function AuthenticatorPage() {
               )}
             </div>
 
+            <MasterPassField gate={deleteGate} />
+
             <div className="flex justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
               <button
                 type="button"
@@ -796,8 +801,9 @@ export function AuthenticatorPage() {
               </button>
               <button
                 type="button"
+                disabled={!deleteGate.ready || deleteGate.checking || (Boolean(deleteGate.lockOn) && !deleteGate.pass)}
                 onClick={() => void handleConfirmDelete()}
-                className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+                className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Delete Permanently
               </button>

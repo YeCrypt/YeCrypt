@@ -3,6 +3,7 @@ import { Check, Copy, Eye, EyeOff, History, Loader2, RotateCcw, Trash2, X } from
 import { api } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
+import { useMasterConfirm } from "./MasterConfirm";
 import type { PasswordVersionView } from "../types/crypto";
 
 interface Props {
@@ -38,7 +39,7 @@ export function PasswordHistoryModal({
   const [shown, setShown] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmForget, setConfirmForget] = useState(false);
+  const confirmMaster = useMasterConfirm();
   const { copiedId, copy } = useClipboardAutoClear("password");
   const { privacyBlur } = useVaultSession();
 
@@ -80,11 +81,11 @@ export function PasswordHistoryModal({
   };
 
   const forget = async () => {
+    if (!(await confirmMaster({ title: "Forget old versions?", description: "The earlier passwords of this login will be permanently deleted. The current one is kept.", confirmLabel: "Forget" }))) return;
     setBusy(true);
     setError(null);
     try {
       await api.clearPasswordHistory(entryId);
-      setConfirmForget(false);
       onChanged();
       await load();
     } catch (err) {
@@ -218,33 +219,14 @@ export function PasswordHistoryModal({
             <p className="text-[11px] text-zinc-500">
               Old passwords stay encrypted with the entry. Forget them if they shouldn't be kept.
             </p>
-            {confirmForget ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void forget()}
-                  className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
-                >
-                  Forget {versions.length - 1} old version{versions.length === 2 ? "" : "s"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmForget(false)}
-                  className="text-xs text-zinc-400 hover:text-zinc-200"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmForget(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-rose-500/40 hover:text-rose-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Forget old versions
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void forget()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Forget old versions
+            </button>
           </div>
         )}
       </div>

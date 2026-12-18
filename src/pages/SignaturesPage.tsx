@@ -17,6 +17,7 @@ import {
 import { api, formatBytes } from "../lib/tauri";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { useVaultSession } from "../lib/session";
 import { useTauriDrop } from "../hooks/useTauriDrop";
 import type {
@@ -26,6 +27,7 @@ import type {
 } from "../types/crypto";
 
 export function SignaturesPage() {
+  const confirmMaster = useMasterConfirm();
   const [keys, setKeys] = useState<SigningKeySummary[]>([]);
   const [label, setLabel] = useState("");
   const [keyPass, setKeyPass] = useState("");
@@ -427,9 +429,10 @@ export function SignaturesPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void api.deleteSigningKey(k.id).then(loadKeys).catch((e) => setError(String(e)))
-                  }
+                  onClick={async () => {
+                    if (!(await confirmMaster({ title: "Delete signing key?", description: "This signing key will be permanently deleted. Signatures already made stay valid, but you cannot sign with it again.", confirmLabel: "Delete" }))) return;
+                    void api.deleteSigningKey(k.id).then(loadKeys).catch((e) => setError(String(e)));
+                  }}
                   className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
                   title="Delete signing key"
                 >

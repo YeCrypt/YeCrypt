@@ -16,6 +16,7 @@ import { api, formatBytes } from "../lib/tauri";
 import { useJobs } from "../lib/jobs";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { MasterPassField, useMasterGate } from "../components/MasterConfirm";
 import type { PathInfo } from "../types/crypto";
 
 interface ShredOutcome {
@@ -30,6 +31,7 @@ export function ShredderPage() {
   const [outcomes, setOutcomes] = useState<Record<string, ShredOutcome>>({});
   const [passes, setPasses] = useState<number>(3);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const gate = useMasterGate(confirmOpen);
   const [busy, setBusy] = useState(false);
   const [currentLabel, setCurrentLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +104,7 @@ export function ShredderPage() {
   };
 
   const handleConfirmShred = async () => {
+    if (!(await gate.verify())) return;
     setConfirmOpen(false);
     setError(null);
     setBusy(true);
@@ -387,6 +390,8 @@ export function ShredderPage() {
               </div>
             </div>
 
+            <MasterPassField gate={gate} />
+
             <div className="mt-5 flex justify-end gap-2.5 border-t border-zinc-800/60 pt-4">
               <button
                 type="button"
@@ -397,8 +402,9 @@ export function ShredderPage() {
               </button>
               <button
                 type="button"
+                disabled={!gate.ready || gate.checking || (Boolean(gate.lockOn) && !gate.pass)}
                 onClick={handleConfirmShred}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Flame className="h-3.5 w-3.5" />
                 Shred Permanently

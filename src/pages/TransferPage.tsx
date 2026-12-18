@@ -18,6 +18,7 @@ import {
 import Select from "../components/Select";
 import { decodeQrFromImageFile } from "../lib/qrImage";
 import { useVaultSession } from "../lib/session";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
@@ -92,6 +93,7 @@ function Confirm({
 }
 
 export function TransferPage() {
+  const confirmMaster = useMasterConfirm();
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
@@ -220,6 +222,7 @@ export function TransferPage() {
         filters: [{ name: "CSV", extensions: ["csv"] }],
       });
       if (!dest) return;
+      if (!(await confirmMaster({ title: "Export passwords unencrypted?", description: "The CSV will contain every password in plain text. Anyone who gets the file can read them.", confirmLabel: "Export" }))) return;
       const passphrases = keyPassphrases();
       const res = await api.exportPasswords(passphrases, entryPassphrase, exportFormat, dest);
       if (selectedKey?.hasPassphrase && passphrases[selectedKey.id]) {
@@ -280,6 +283,7 @@ export function TransferPage() {
         filters: [{ name: "Text", extensions: ["txt"] }],
       });
       if (!dest) return;
+      if (!(await confirmMaster({ title: "Export 2FA accounts unencrypted?", description: "The file will contain every 2FA secret in plain text. Delete or shred it after importing.", confirmLabel: "Export" }))) return;
       const count = await api.exportOtpUris(dest);
       setConfirmOtpExport(false);
       setNotice(
@@ -289,6 +293,7 @@ export function TransferPage() {
 
   const handleGenerateQr = () =>
     run("export-qr", async () => {
+      if (!(await confirmMaster({ title: "Show 2FA migration QR codes?", description: "The QR codes contain your 2FA secrets. Anyone who scans them can generate your codes.", confirmLabel: "Show" }))) return;
       const result = await api.exportOtpMigration(perQr);
       const images = await Promise.all(
         result.batches.map((b) =>

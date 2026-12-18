@@ -966,6 +966,20 @@ fn finish_vault_unlock(
     Ok(())
 }
 
+/// Used by every confirmation dialog: proves the person at the keyboard knows the Master Lock
+/// passphrase before a destructive action. With no Master Lock there is nothing to check. A typo
+/// does not count as an unlock attempt (see `check_passphrase`).
+#[tauri::command]
+pub fn confirm_master_passphrase(
+    lock: State<'_, MasterLockState>,
+    passphrase: String,
+) -> Result<()> {
+    if lock.status().map(|s| s.enabled).unwrap_or(false) {
+        lock.check_passphrase(&passphrase)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn verify_master_lock(
     app: AppHandle,

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
@@ -36,6 +37,7 @@ export function NotesPage() {
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const confirmMaster = useMasterConfirm();
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
@@ -140,6 +142,7 @@ export function NotesPage() {
   };
 
   const handleDeleteNote = async (noteId: string) => {
+    if (!(await confirmMaster({ title: "Delete this note?", description: "The secure note will be permanently deleted from the vault.", confirmLabel: "Delete" }))) return;
     try {
       await api.deleteSecureNote(noteId);
       setUnlockedNotes((prev) => {

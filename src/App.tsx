@@ -4,6 +4,7 @@ import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
+import { MasterConfirmProvider } from "./components/MasterConfirm";
 import { JobsProvider } from "./lib/jobs";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
@@ -278,7 +279,9 @@ export function App() {
     <SessionProvider>
       <JobsProvider>
         <HashRouter>
-          <AppShell />
+          <MasterConfirmProvider>
+            <AppShell />
+          </MasterConfirmProvider>
         </HashRouter>
       </JobsProvider>
     </SessionProvider>

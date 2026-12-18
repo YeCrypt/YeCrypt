@@ -21,6 +21,7 @@ import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { api, formatBytes } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedEnvEntry,
@@ -70,6 +71,7 @@ export function EnvVaultPage() {
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const confirmMaster = useMasterConfirm();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -343,6 +345,7 @@ export function EnvVaultPage() {
 
   const handleDelete = async (id: string) => {
     setError(null);
+    if (!(await confirmMaster({ title: "Delete this .env entry?", description: "The encrypted .env entry will be permanently deleted from the vault.", confirmLabel: "Delete" }))) return;
     try {
       await api.deleteEnvEntry(id);
       setUnlocked((prev) => {

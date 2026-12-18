@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { api } from "../lib/tauri";
@@ -60,6 +61,7 @@ export function PasswordVaultPage() {
   >(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const confirmMaster = useMasterConfirm();
   const [historyFor, setHistoryFor] = useState<DecryptedPasswordEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -243,6 +245,7 @@ export function PasswordVaultPage() {
 
   const handleDelete = async (id: string) => {
     setError(null);
+    if (!(await confirmMaster({ title: "Delete this login?", description: "The saved login will be permanently deleted from the vault.", confirmLabel: "Delete" }))) return;
     try {
       await api.deletePasswordEntry(id);
       setUnlocked((prev) => {

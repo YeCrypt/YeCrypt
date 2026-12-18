@@ -1,4 +1,5 @@
 import Select from "../components/Select";
+import { useMasterConfirm } from "../components/MasterConfirm";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -178,6 +179,7 @@ function ProviderIcon({
 }
 
 export function CloudSyncPage() {
+  const confirmMaster = useMasterConfirm();
   const jobs = useJobs();
   const [statuses, setStatuses] = useState<CloudProviderStatus[]>([]);
   const [activeProvider, setActiveProvider] =
@@ -370,6 +372,7 @@ export function CloudSyncPage() {
 
   const handleDisconnect = async () => {
     setError(null);
+    if (!(await confirmMaster({ title: "Disconnect this provider?", description: "The saved tokens for this provider will be wiped from this device. Cloud files are not touched.", confirmLabel: "Disconnect" }))) return;
     setBusy(true);
     setBusyLabel(`Disconnecting ${PROVIDER_META[activeProvider].name}...`);
     try {
@@ -531,6 +534,7 @@ export function CloudSyncPage() {
 
   const handleDeleteFile = async (item: CloudFileItem) => {
     setError(null);
+    if (!(await confirmMaster({ title: "Delete cloud file?", description: "This file will be permanently deleted from your cloud storage.", confirmLabel: "Delete" }))) return;
     setBusy(true);
     setBusyLabel(`Deleting ${item.name}...`);
     try {
