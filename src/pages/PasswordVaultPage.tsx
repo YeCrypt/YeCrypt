@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   KeyRound,
   Loader2,
   Lock,
@@ -21,6 +22,7 @@ import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { api } from "../lib/tauri";
+import { PasswordHistoryModal } from "../components/PasswordHistoryModal";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedPasswordEntry,
@@ -58,6 +60,7 @@ export function PasswordVaultPage() {
   >(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [historyFor, setHistoryFor] = useState<DecryptedPasswordEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -687,7 +690,10 @@ export function PasswordVaultPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void copy(`pw-${dec.id}`, dec.password)}
+                          onClick={() => {
+                            void copy(`pw-${dec.id}`, dec.password);
+                            void api.logSecretCopy("password", dec.id, dec.service);
+                          }}
                           className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
                         >
                           {copiedId === `pw-${dec.id}` ? (
@@ -724,13 +730,22 @@ export function PasswordVaultPage() {
 
                 <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
                   {dec ? (
-                    <button
-                      type="button"
-                      onClick={() => startEdit(dec)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
-                    >
-                      Edit
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryFor(dec)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                      >
+                        <History className="h-3.5 w-3.5" /> History
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(dec)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                      >
+                        Edit
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -772,6 +787,31 @@ export function PasswordVaultPage() {
         onCancel={() => setConfirmClear(false)}
         onConfirm={() => void handleClearVault()}
       />
+      {historyFor && (() => {
+        const key = keys.find((k) => k.id === historyFor.keyId) ?? selectedKey;
+        const keyPass = key?.hasPassphrase
+          ? (key ? getKeyPassphrase(key.id) : null) ?? (keyPassphrase || null)
+          : null;
+        return (
+          <PasswordHistoryModal
+            entryId={historyFor.id}
+            service={historyFor.service}
+            keyId={historyFor.keyId}
+            keyPassphrase={keyPass}
+            entryPassphrase={entryPassphrase}
+            onClose={() => setHistoryFor(null)}
+            onChanged={() => {
+              // The stored entry changed: drop the decrypted copy so it is read again.
+              setUnlocked((prev) => {
+                const next = { ...prev };
+                delete next[historyFor.id];
+                return next;
+              });
+              void loadAll();
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

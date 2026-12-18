@@ -605,6 +605,11 @@ impl AutoSyncManager {
             if now_ms.saturating_sub(last_ms) < 4000 {
                 continue;
             }
+            // The vault key was wiped from memory (auto-lock): wait for the next unlock. The dirty
+            // flag stays set, so the pending change is uploaded afterwards.
+            if !crate::at_rest::vault_available(&active_dir) {
+                continue;
+            }
 
             let Ok(cfg) = bg.store.get_auto_sync_config() else {
                 continue;

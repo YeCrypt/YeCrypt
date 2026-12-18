@@ -684,7 +684,10 @@ export function AuthenticatorPage() {
 
                 <button
                   type="button"
-                  onClick={() => void copy(item.id, item.code)}
+                  onClick={() => {
+                    void copy(item.id, item.code);
+                    void api.logSecretCopy("otp", item.id, item.issuer || item.account);
+                  }}
                   title="Click to copy code (auto-clears in 30s)"
                   className="my-4 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3 text-left transition hover:border-cyan-500/40"
                 >

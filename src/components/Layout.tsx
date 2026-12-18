@@ -5,6 +5,8 @@ import {
   Activity,
   ArrowLeftRight,
   CalendarClock,
+  FileSearch,
+  ScanEye,
   Binary,
   BrushCleaning,
   Dices,
@@ -83,6 +85,8 @@ const navSections: NavSection[] = [
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
+      { to: "/access", label: "Access Report", icon: ScanEye },
+      { to: "/integrity", label: "Vault Integrity", icon: FileSearch },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/env", label: "Env Variables", icon: FileCode2 },
@@ -128,6 +132,13 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
+  const [readOnly, setReadOnly] = useState(false);
+  useEffect(() => {
+    api.getReadOnly().then((s) => setReadOnly(s.enabled)).catch(() => {});
+    const sync = (e: Event) => setReadOnly(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener("yecrypt://read-only", sync);
+    return () => window.removeEventListener("yecrypt://read-only", sync);
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rotation, setRotation] = useState<{ attention: number; overdue: number }>({
     attention: 0,
@@ -329,6 +340,21 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
               keywords: "privacy blur ativar desativar privacidade borrar",
               icon: manualPrivacy ? Eye : EyeOff,
               run: toggleManualPrivacy,
+            },
+            {
+              id: "guest",
+              label: readOnly ? "Read-only mode is on (open settings)" : "Enter read-only (guest) mode",
+              keywords: "somente leitura convidado guest read only visitante",
+              icon: Eye,
+              run: () => {
+                if (readOnly) {
+                  navigate("/settings");
+                  return;
+                }
+                void api.setReadOnly(true).then(() => {
+                  window.dispatchEvent(new CustomEvent("yecrypt://read-only", { detail: true }));
+                });
+              },
             },
             {
               id: "note",
@@ -665,6 +691,21 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
           </div>
         </header>
 
+        {readOnly && (
+          <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2 text-xs text-amber-100">
+            <span className="flex items-center gap-2">
+              <Eye className="h-3.5 w-3.5 text-amber-300" />
+              Read-only mode: you can look, but changes, exports and backups are disabled.
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate("/settings")}
+              className="rounded-md border border-amber-500/40 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/15"
+            >
+              Turn off…
+            </button>
+          </div>
+        )}
         <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,var(--tw-gradient-stops))] from-indigo-950/15 via-black to-black p-6 lg:p-8">
           <div className="mx-auto max-w-5xl">
             <Suspense fallback={null}>

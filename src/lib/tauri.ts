@@ -35,7 +35,14 @@ import type {
   GeneratedSecret,
   HardcodedSecretFinding,
   HardwareKeySummary,
+  AccessReport,
   AtRestStatus,
+  BackupComparison,
+  BackupScheduleStatus,
+  BackupVerification,
+  IntegrityReport,
+  PasswordVersionView,
+  ReadOnlyStatus,
   ContextLockStatus,
   EnableAtRestResult,
   HelloAvailability,
@@ -406,6 +413,42 @@ export const api = {
     invoke<AtRestStatus>("enable_hardware_key_vault_unlock", { keyId, passphrase }),
   disableHardwareKeyVaultUnlock: (keyId: string) =>
     invoke<AtRestStatus>("disable_hardware_key_vault_unlock", { keyId }),
+  setScreenLocked: (locked: boolean) => invoke<void>("set_screen_locked", { locked }),
+  setMemoryLockMinutes: (minutes: number) =>
+    invoke<AtRestStatus>("set_memory_lock_minutes_cmd", { minutes }),
+  getReadOnly: () => invoke<ReadOnlyStatus>("get_read_only"),
+  setReadOnly: (enabled: boolean, passphrase?: string) =>
+    invoke<ReadOnlyStatus>("set_read_only", { enabled, passphrase }),
+  getPasswordHistory: (entryId: string, keyPassphrase: string | null, entryPassphrase: string) =>
+    invoke<PasswordVersionView[]>("get_password_history", { entryId, keyPassphrase, entryPassphrase }),
+  restorePasswordVersion: (p: {
+    entryId: string;
+    versionIndex: number;
+    keyId: string;
+    keyPassphrase: string | null;
+    entryPassphrase: string;
+  }) => invoke<PasswordEntryMetadata>("restore_password_version", p),
+  clearPasswordHistory: (entryId: string) =>
+    invoke<number>("clear_password_history", { entryId }),
+  getAccessReport: (days?: number) => invoke<AccessReport>("get_access_report", { days }),
+  logSecretCopy: (kind: string, itemId: string, label: string) =>
+    invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
+  clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
+  verifyVaultIntegrity: () => invoke<IntegrityReport>("verify_vault_integrity"),
+  compareBackupWithVault: (srcPath: string, passphrase: string) =>
+    invoke<BackupComparison>("compare_backup_with_vault", { srcPath, passphrase }),
+  getBackupSchedule: () => invoke<BackupScheduleStatus>("get_backup_schedule"),
+  setBackupSchedule: (p: {
+    enabled: boolean;
+    intervalHours: number;
+    keep: number;
+    folder: string | null;
+    cloudProvider: string | null;
+    passphrase?: string;
+  }) => invoke<BackupScheduleStatus>("set_backup_schedule", p),
+  runBackupNow: () => invoke<string>("run_backup_now"),
+  verifyBackupFile: (path: string) => invoke<BackupVerification>("verify_backup_file", { path }),
+  clearBackupSchedule: () => invoke<BackupScheduleStatus>("clear_backup_schedule"),
   getAtRestStatus: () => invoke<AtRestStatus>("get_at_rest_status"),
   enableAtRest: (passphrase: string) =>
     invoke<EnableAtRestResult>("enable_at_rest", { passphrase }),

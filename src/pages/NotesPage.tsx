@@ -357,7 +357,10 @@ export function NotesPage() {
                   {dec ? (
                     <button
                       type="button"
-                      onClick={() => void copy(dec.id, dec.content)}
+                      onClick={() => {
+                        void copy(dec.id, dec.content);
+                        void api.logSecretCopy("note", dec.id, dec.title);
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
                     >
                       {copiedId === dec.id ? (

@@ -182,7 +182,131 @@ export interface AtRestStatus {
   hasHello: boolean;
   hasRecovery: boolean;
   fidoKeyIds: string[];
+  keyLoaded: boolean;
+  memoryLockMinutes: number;
   fileCount: number;
+}
+
+export interface ReadOnlyStatus {
+  enabled: boolean;
+}
+
+export interface PasswordVersionView {
+  index: number;
+  isCurrent: boolean;
+  savedAt: string;
+  replacedAt: string | null;
+  service: string;
+  username: string;
+  password: string;
+  url: string;
+  category: string;
+  notes: string;
+  changedFields: string[];
+}
+
+export interface AccessEvent {
+  at: string;
+  kind: "password" | "note" | "env" | "otp";
+  itemId: string;
+  label: string;
+  action: "reveal" | "copy";
+}
+
+export interface ItemAccessStat {
+  kind: string;
+  itemId: string;
+  label: string;
+  reveals: number;
+  copies: number;
+  lastAt: string;
+  lastAction: string;
+}
+
+export interface AccessAlert {
+  severity: "warn" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface AccessReport {
+  windowDays: number;
+  totalEvents: number;
+  reveals: number;
+  copies: number;
+  items: ItemAccessStat[];
+  alerts: AccessAlert[];
+  recent: AccessEvent[];
+  loggedSince: string | null;
+}
+
+export interface IntegrityFile {
+  name: string;
+  size: number;
+  encrypted: boolean;
+  status: "ok" | "corrupt" | "locked" | "plaintext" | "warning";
+  detail: string;
+  restorableFromBackup: string | null;
+}
+
+export interface IntegrityReport {
+  checkedAt: string;
+  atRestEnabled: boolean;
+  keyLoaded: boolean;
+  files: IntegrityFile[];
+  leftovers: string[];
+  ok: number;
+  problems: number;
+  locked: number;
+}
+
+export interface BackupCategoryDiff {
+  category: string;
+  inBackup: number;
+  inVault: number;
+  missingInVault: number;
+  onlyInVault: number;
+  changed: number;
+}
+
+export interface BackupComparison {
+  exportedAt: string;
+  categories: BackupCategoryDiff[];
+  restorable: number;
+  identical: boolean;
+}
+
+export interface BackupScheduleConfig {
+  enabled: boolean;
+  intervalHours: number;
+  keep: number;
+  folder: string | null;
+  cloudProvider: CloudProvider | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  lastOk: boolean | null;
+  lastMessage: string | null;
+  lastFile: string | null;
+}
+
+export interface BackupFileInfo {
+  name: string;
+  path: string;
+  size: number;
+  modifiedAt: string;
+}
+
+export interface BackupScheduleStatus {
+  config: BackupScheduleConfig;
+  hasPassphrase: boolean;
+  nextRunAt: string | null;
+  running: boolean;
+  backups: BackupFileInfo[];
+}
+
+export interface BackupVerification {
+  exportedAt: string;
+  items: number;
 }
 
 export interface EnableAtRestResult {

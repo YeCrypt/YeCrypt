@@ -828,7 +828,10 @@ export function EnvVaultPage() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => void copy(`var-${dec.id}-${idx}`, v.value)}
+                            onClick={() => {
+                              void copy(`var-${dec.id}-${idx}`, v.value);
+                              void api.logSecretCopy("env", dec.id, dec.projectName);
+                            }}
                             className="shrink-0 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 hover:border-cyan-500/40"
                             title="Copy variable value"
                           >
@@ -857,7 +860,10 @@ export function EnvVaultPage() {
                     <>
                       <button
                         type="button"
-                        onClick={() => void copy(`full-${dec.id}`, dec.content)}
+                        onClick={() => {
+                          void copy(`full-${dec.id}`, dec.content);
+                          void api.logSecretCopy("env", dec.id, dec.projectName);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
                       >
                         {copiedId === `full-${dec.id}` ? (

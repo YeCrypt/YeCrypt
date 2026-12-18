@@ -41,6 +41,46 @@ pub struct EncryptedPasswordRecord {
     pub salt_b64: String,
     pub nonce_b64: String,
     pub ciphertext_b64: String,
+    /// Earlier saved versions of this entry, oldest first. Each one is still encrypted with the
+    /// key it was saved under; nothing about old passwords is ever stored in the clear.
+    #[serde(default)]
+    pub history: Vec<PasswordVersion>,
+}
+
+/// How many earlier versions of an entry are kept.
+pub const MAX_HISTORY: usize = 25;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordVersion {
+    /// When this version stopped being the current one.
+    pub replaced_at: String,
+    /// When this version was saved.
+    pub saved_at: String,
+    pub key_id: String,
+    pub ml_kem_ct_b64: String,
+    pub ephemeral_x25519_pk_b64: String,
+    pub salt_b64: String,
+    pub nonce_b64: String,
+    pub ciphertext_b64: String,
+}
+
+/// One version of an entry as shown in the history screen.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordVersionView {
+    /// 0 is the current version, 1 the one before it, and so on.
+    pub index: usize,
+    pub is_current: bool,
+    pub saved_at: String,
+    pub replaced_at: Option<String>,
+    pub service: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub category: String,
+    pub notes: String,
+    /// Which fields differ from the version before this one (empty for the oldest).
+    pub changed_fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,6 +131,76 @@ fn derive_password_entry_key(
     hk.expand(entry_id.as_bytes(), &mut *key)
         .map_err(|e| YeCryptError::KdfError(e.to_string()))?;
     Ok(key)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decrypt_payload(
+    entry_id: &str,
+    ml_kem_ct_b64: &str,
+    ephemeral_x25519_pk_b64: &str,
+    salt_b64: &str,
+    nonce_b64: &str,
+    ciphertext_b64: &str,
+    key_record: &StoredKeyRecord,
+    key_passphrase: Option<&str>,
+    entry_passphrase: &str,
+) -> Result<PlainPasswordPayload> {
+        let ml_kem_ct = B64
+            .decode(&ml_kem_ct_b64)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let eph_pk_vec = B64
+            .decode(&ephemeral_x25519_pk_b64)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let salt_vec = B64
+            .decode(&salt_b64)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let nonce_vec = B64
+            .decode(&nonce_b64)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let ct = B64
+            .decode(&ciphertext_b64)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+
+        if eph_pk_vec.len() != 32 || salt_vec.len() != 32 || nonce_vec.len() != 24 {
+            return Err(YeCryptError::InvalidFormat(
+                "Corrupted password entry header".into(),
+            ));
+        }
+
+        let mut eph_pk = [0u8; 32];
+        eph_pk.copy_from_slice(&eph_pk_vec);
+        let mut salt = [0u8; 32];
+        salt.copy_from_slice(&salt_vec);
+
+        let (ml_ss, x_ss) = hybrid_decapsulate(key_record, key_passphrase, &ml_kem_ct, &eph_pk)?;
+        let pw_key = if entry_passphrase.is_empty() {
+            None
+        } else {
+            Some(derive_argon2id(entry_passphrase, &salt, 65_536, 3, 4)?)
+        };
+
+        let aead_key =
+            derive_password_entry_key(&ml_ss, &x_ss, pw_key.as_deref(), entry_id)?;
+        let cipher = XChaCha20Poly1305::new((&*aead_key).into());
+        let nonce = XNonce::try_from(nonce_vec.as_slice())
+            .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
+
+        let plain = Zeroizing::new(
+            cipher
+                .decrypt(
+                    &nonce,
+                    Payload {
+                        msg: ct.as_slice(),
+                        aad: entry_id.as_bytes(),
+                    },
+                )
+                .map_err(|_| YeCryptError::AuthenticationFailed)?,
+        );
+
+        let payload: PlainPasswordPayload = serde_json::from_slice(&plain)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+
+    Ok(payload)
 }
 
 impl PasswordVault {
@@ -224,9 +334,26 @@ impl PasswordVault {
             salt_b64: B64.encode(salt),
             nonce_b64: B64.encode(nonce_bytes),
             ciphertext_b64: B64.encode(ct),
+            history: Vec::new(),
         };
 
         if let Some(pos) = guard.iter().position(|r| r.id == entry_id) {
+            let mut record = record;
+            // Keep what is being replaced, so a mistaken change can be undone.
+            let old = &guard[pos];
+            record.history = old.history.clone();
+            record.history.push(PasswordVersion {
+                replaced_at: now.clone(),
+                saved_at: old.updated_at.clone(),
+                key_id: old.key_id.clone(),
+                ml_kem_ct_b64: old.ml_kem_ct_b64.clone(),
+                ephemeral_x25519_pk_b64: old.ephemeral_x25519_pk_b64.clone(),
+                salt_b64: old.salt_b64.clone(),
+                nonce_b64: old.nonce_b64.clone(),
+                ciphertext_b64: old.ciphertext_b64.clone(),
+            });
+            let excess = record.history.len().saturating_sub(MAX_HISTORY);
+            record.history.drain(..excess);
             guard[pos] = record;
         } else {
             guard.insert(0, record);
@@ -260,60 +387,17 @@ impl PasswordVault {
                 .ok_or_else(|| YeCryptError::InvalidPath("Password entry not found".into()))?
         };
 
-        let ml_kem_ct = B64
-            .decode(&rec.ml_kem_ct_b64)
-            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-        let eph_pk_vec = B64
-            .decode(&rec.ephemeral_x25519_pk_b64)
-            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-        let salt_vec = B64
-            .decode(&rec.salt_b64)
-            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-        let nonce_vec = B64
-            .decode(&rec.nonce_b64)
-            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-        let ct = B64
-            .decode(&rec.ciphertext_b64)
-            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-
-        if eph_pk_vec.len() != 32 || salt_vec.len() != 32 || nonce_vec.len() != 24 {
-            return Err(YeCryptError::InvalidFormat(
-                "Corrupted password entry header".into(),
-            ));
-        }
-
-        let mut eph_pk = [0u8; 32];
-        eph_pk.copy_from_slice(&eph_pk_vec);
-        let mut salt = [0u8; 32];
-        salt.copy_from_slice(&salt_vec);
-
-        let (ml_ss, x_ss) = hybrid_decapsulate(key_record, key_passphrase, &ml_kem_ct, &eph_pk)?;
-        let pw_key = if entry_passphrase.is_empty() {
-            None
-        } else {
-            Some(derive_argon2id(entry_passphrase, &salt, 65_536, 3, 4)?)
-        };
-
-        let aead_key =
-            derive_password_entry_key(&ml_ss, &x_ss, pw_key.as_deref(), &rec.id)?;
-        let cipher = XChaCha20Poly1305::new((&*aead_key).into());
-        let nonce = XNonce::try_from(nonce_vec.as_slice())
-            .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
-
-        let plain = Zeroizing::new(
-            cipher
-                .decrypt(
-                    &nonce,
-                    Payload {
-                        msg: ct.as_slice(),
-                        aad: rec.id.as_bytes(),
-                    },
-                )
-                .map_err(|_| YeCryptError::AuthenticationFailed)?,
-        );
-
-        let payload: PlainPasswordPayload = serde_json::from_slice(&plain)
-            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        let payload = decrypt_payload(
+            &rec.id,
+            &rec.ml_kem_ct_b64,
+            &rec.ephemeral_x25519_pk_b64,
+            &rec.salt_b64,
+            &rec.nonce_b64,
+            &rec.ciphertext_b64,
+            key_record,
+            key_passphrase,
+            entry_passphrase,
+        )?;
 
         Ok(DecryptedPasswordEntry {
             id: rec.id,
@@ -327,6 +411,96 @@ impl PasswordVault {
             created_at: rec.created_at,
             updated_at: rec.updated_at,
         })
+    }
+
+    /// Every version of an entry, newest first, decrypted. `key_for` resolves the PQC key a given
+    /// version was saved under.
+    pub fn history_views(
+        &self,
+        entry_id: &str,
+        key_for: &dyn Fn(&str) -> Result<StoredKeyRecord>,
+        key_passphrase: Option<&str>,
+        entry_passphrase: &str,
+    ) -> Result<Vec<PasswordVersionView>> {
+        let rec = {
+            let guard = self
+                .records
+                .lock()
+                .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
+            guard
+                .iter()
+                .find(|r| r.id == entry_id)
+                .cloned()
+                .ok_or_else(|| YeCryptError::InvalidPath("Password entry not found".into()))?
+        };
+
+        // Oldest first while decrypting, so each version can be compared with the one before it.
+        let mut chain: Vec<(String, Option<String>, PlainPasswordPayload)> = Vec::new();
+        for v in &rec.history {
+            let key = key_for(&v.key_id)?;
+            let payload = decrypt_payload(
+                &rec.id, &v.ml_kem_ct_b64, &v.ephemeral_x25519_pk_b64, &v.salt_b64,
+                &v.nonce_b64, &v.ciphertext_b64, &key, key_passphrase, entry_passphrase,
+            )?;
+            chain.push((v.saved_at.clone(), Some(v.replaced_at.clone()), payload));
+        }
+        let key = key_for(&rec.key_id)?;
+        let current = decrypt_payload(
+            &rec.id, &rec.ml_kem_ct_b64, &rec.ephemeral_x25519_pk_b64, &rec.salt_b64,
+            &rec.nonce_b64, &rec.ciphertext_b64, &key, key_passphrase, entry_passphrase,
+        )?;
+        chain.push((rec.updated_at.clone(), None, current));
+
+        let mut views = Vec::with_capacity(chain.len());
+        for (i, (saved_at, replaced_at, p)) in chain.iter().enumerate() {
+            let mut changed = Vec::new();
+            if i > 0 {
+                let prev = &chain[i - 1].2;
+                for (name, a, b) in [
+                    ("service", &prev.service, &p.service),
+                    ("username", &prev.username, &p.username),
+                    ("password", &prev.password, &p.password),
+                    ("url", &prev.url, &p.url),
+                    ("category", &prev.category, &p.category),
+                    ("notes", &prev.notes, &p.notes),
+                ] {
+                    if a != b {
+                        changed.push(name.to_string());
+                    }
+                }
+            }
+            views.push(PasswordVersionView {
+                index: chain.len() - 1 - i,
+                is_current: replaced_at.is_none(),
+                saved_at: saved_at.clone(),
+                replaced_at: replaced_at.clone(),
+                service: p.service.clone(),
+                username: p.username.clone(),
+                password: p.password.clone(),
+                url: p.url.clone(),
+                category: p.category.clone(),
+                notes: p.notes.clone(),
+                changed_fields: changed,
+            });
+        }
+        views.reverse();
+        Ok(views)
+    }
+
+    /// Forgets the old versions of an entry (the current one is untouched).
+    pub fn clear_history(&self, entry_id: &str) -> Result<usize> {
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
+        let rec = guard
+            .iter_mut()
+            .find(|r| r.id == entry_id)
+            .ok_or_else(|| YeCryptError::InvalidPath("Password entry not found".into()))?;
+        let n = rec.history.len();
+        rec.history.clear();
+        self.persist(&guard)?;
+        Ok(n)
     }
 
     pub fn delete_entry(&self, entry_id: &str) -> Result<()> {
@@ -856,6 +1030,52 @@ mod tests {
     use super::PasswordVault;
     use crate::crypto::pqc::generate_hybrid_keypair;
     use std::fs;
+
+    #[test]
+    fn keeps_earlier_versions_and_can_restore_one() {
+        let dir = std::env::temp_dir().join(format!("yecrypt_pwhist_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let kp = generate_hybrid_keypair("Vault Key", Some("kp-pass")).unwrap();
+        let key_for = |_: &str| Ok(kp.clone());
+        let vault = PasswordVault::load(dir.clone()).unwrap();
+
+        let id = vault
+            .save_entry(&kp, "", None, "GitHub", "alice", "first-Pass-1", "", "Dev", "")
+            .unwrap()
+            .id;
+        vault.save_entry(&kp, "", Some(id.clone()), "GitHub", "alice", "second-Pass-2", "", "Dev", "").unwrap();
+        vault.save_entry(&kp, "", Some(id.clone()), "GitHub", "alice.w", "second-Pass-2", "", "Dev", "").unwrap();
+
+        let views = vault.history_views(&id, &key_for, Some("kp-pass"), "").unwrap();
+        assert_eq!(views.len(), 3);
+        assert!(views[0].is_current && views[0].index == 0);
+        assert_eq!(views[0].username, "alice.w");
+        assert_eq!(views[0].changed_fields, vec!["username"]);
+        assert_eq!(views[1].password, "second-Pass-2");
+        assert_eq!(views[1].changed_fields, vec!["password"]);
+        assert_eq!(views[2].password, "first-Pass-1");
+        assert!(views[2].changed_fields.is_empty(), "the oldest has nothing to compare with");
+
+        // Old passwords are stored encrypted like everything else.
+        let raw = fs::read_to_string(dir.join("passwords_vault.json")).unwrap();
+        assert!(!raw.contains("first-Pass-1") && !raw.contains("second-Pass-2"));
+
+        // Restoring version 2 (the first password) makes it current and keeps what it replaced.
+        let v = views.iter().find(|v| v.index == 2).unwrap();
+        vault.save_entry(&kp, "", Some(id.clone()), &v.service, &v.username, &v.password, &v.url, &v.category, &v.notes).unwrap();
+        let after = vault.history_views(&id, &key_for, Some("kp-pass"), "").unwrap();
+        assert_eq!(after.len(), 4);
+        assert_eq!(after[0].password, "first-Pass-1");
+
+        // The history is capped and can be forgotten.
+        for i in 0..(super::MAX_HISTORY + 5) {
+            vault.save_entry(&kp, "", Some(id.clone()), "GitHub", "alice", &format!("pw-{i}-Aa1"), "", "Dev", "").unwrap();
+        }
+        assert_eq!(vault.snapshot().unwrap()[0].history.len(), super::MAX_HISTORY);
+        assert_eq!(vault.clear_history(&id).unwrap(), super::MAX_HISTORY);
+        assert_eq!(vault.history_views(&id, &key_for, Some("kp-pass"), "").unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn roundtrip_encrypted_password_vault() {

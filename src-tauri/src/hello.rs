@@ -53,8 +53,8 @@ mod imp {
         }
     }
 
-    fn target() -> Vec<u16> {
-        CREDENTIAL_TARGET.encode_utf16().chain(Some(0)).collect()
+    fn target_for(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(Some(0)).collect()
     }
 
     pub fn availability() -> HelloAvailability {
@@ -124,7 +124,12 @@ mod imp {
     }
 
     pub fn store_token(token: &[u8]) -> Result<()> {
-        let mut name = target();
+        store_named(CREDENTIAL_TARGET, token)
+    }
+
+    /// Stores a secret in Credential Manager under its own target name.
+    pub fn store_named(target_name: &str, token: &[u8]) -> Result<()> {
+        let mut name = target_for(target_name);
         let mut blob = token.to_vec();
         let cred = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
@@ -141,7 +146,11 @@ mod imp {
     }
 
     pub fn read_token() -> Result<Vec<u8>> {
-        let name = target();
+        read_named(CREDENTIAL_TARGET)
+    }
+
+    pub fn read_named(target_name: &str) -> Result<Vec<u8>> {
+        let name = target_for(target_name);
         let mut out: *mut CREDENTIALW = core::ptr::null_mut();
         unsafe {
             CredReadW(
@@ -166,7 +175,11 @@ mod imp {
     }
 
     pub fn delete_token() {
-        let name = target();
+        delete_named(CREDENTIAL_TARGET);
+    }
+
+    pub fn delete_named(target_name: &str) {
+        let name = target_for(target_name);
         unsafe {
             let _ = CredDeleteW(windows::core::PCWSTR(name.as_ptr()), CRED_TYPE_GENERIC, None);
         }
@@ -198,9 +211,19 @@ mod imp {
         Err(unsupported())
     }
     pub fn delete_token() {}
+    pub fn store_named(_target: &str, _token: &[u8]) -> Result<()> {
+        Err(unsupported())
+    }
+    pub fn read_named(_target: &str) -> Result<Vec<u8>> {
+        Err(unsupported())
+    }
+    pub fn delete_named(_target: &str) {}
 }
 
-pub use imp::{availability, delete_token, read_token, store_token, verify};
+pub use imp::{
+    availability, delete_named, delete_token, read_named, read_token, store_named, store_token,
+    verify,
+};
 
 /// SHA-256 of the unlock token, base64: what `master_lock.json` keeps instead of the token.
 pub fn token_hash_b64(token: &[u8]) -> String {

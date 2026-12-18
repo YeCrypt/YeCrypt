@@ -1,0 +1,380 @@
+//! Who looked at what, and when: a log of secrets that were revealed or copied, plus a report that
+//! points out unusual use (bursts, many reads in an hour, access in the small hours).
+//!
+//! The log holds item names and times, never a secret. It sits in `access_log.json`, which is
+//! encrypted with the rest of the vault when encryption at rest is on.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, Duration, Local, Timelike, Utc};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::error::Result;
+use crate::lock::MasterLockState;
+
+const FILE: &str = "access_log.json";
+const MAX_EVENTS: usize = 5000;
+
+/// Reads of one item in this window count as a burst.
+const BURST_WINDOW_MIN: i64 = 10;
+const BURST_COUNT: usize = 8;
+/// Reads of anything in an hour that count as unusual volume.
+const VOLUME_PER_HOUR: usize = 40;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessEvent {
+    pub at: String,
+    /// "password", "note", "env" or "otp".
+    pub kind: String,
+    pub item_id: String,
+    pub label: String,
+    /// "reveal" or "copy".
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemAccessStat {
+    pub kind: String,
+    pub item_id: String,
+    pub label: String,
+    pub reveals: usize,
+    pub copies: usize,
+    pub last_at: String,
+    pub last_action: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessAlert {
+    /// "warn" or "info".
+    pub severity: String,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessReport {
+    pub window_days: u32,
+    pub total_events: usize,
+    pub reveals: usize,
+    pub copies: usize,
+    pub items: Vec<ItemAccessStat>,
+    pub alerts: Vec<AccessAlert>,
+    pub recent: Vec<AccessEvent>,
+    pub logged_since: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct AccessLog {
+    path: PathBuf,
+    events: Arc<Mutex<Vec<AccessEvent>>>,
+}
+
+impl AccessLog {
+    pub fn load(dir: PathBuf) -> Result<Self> {
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(FILE);
+        let events = if path.exists() {
+            let raw = crate::at_rest::read_to_string(&path)?;
+            serde_json::from_str(&raw).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Ok(Self { path, events: Arc::new(Mutex::new(events)) })
+    }
+
+    fn persist(&self, events: &[AccessEvent]) {
+        if let Ok(json) = serde_json::to_string(events) {
+            let _ = crate::at_rest::write(&self.path, json);
+        }
+    }
+
+    /// Records one access. Never fails the caller: a log problem must not block opening a secret.
+    pub fn record(&self, kind: &str, item_id: &str, label: &str, action: &str) {
+        let Ok(mut g) = self.events.lock() else { return };
+        g.push(AccessEvent {
+            at: Utc::now().to_rfc3339(),
+            kind: kind.to_string(),
+            item_id: item_id.to_string(),
+            label: label.chars().take(120).collect(),
+            action: action.to_string(),
+        });
+        let excess = g.len().saturating_sub(MAX_EVENTS);
+        g.drain(..excess);
+        self.persist(&g);
+    }
+
+    pub fn clear(&self) -> usize {
+        let Ok(mut g) = self.events.lock() else { return 0 };
+        let n = g.len();
+        g.clear();
+        self.persist(&g);
+        n
+    }
+
+    pub fn report(&self, window_days: u32) -> AccessReport {
+        let events = self.events.lock().map(|g| g.clone()).unwrap_or_default();
+        build_report(&events, window_days, Utc::now(), &|t| t.with_timezone(&Local).hour())
+    }
+}
+
+fn parse(at: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(at).ok().map(|d| d.with_timezone(&Utc))
+}
+
+/// Pure so it can be tested with fixed times. `local_hour` maps a time to the wall-clock hour.
+pub fn build_report(
+    events: &[AccessEvent],
+    window_days: u32,
+    now: DateTime<Utc>,
+    local_hour: &dyn Fn(&DateTime<Utc>) -> u32,
+) -> AccessReport {
+    let since = now - Duration::days(i64::from(window_days.clamp(1, 365)));
+    let within: Vec<(&AccessEvent, DateTime<Utc>)> = events
+        .iter()
+        .filter_map(|e| parse(&e.at).map(|t| (e, t)))
+        .filter(|(_, t)| *t >= since)
+        .collect();
+
+    let mut stats: HashMap<(String, String), ItemAccessStat> = HashMap::new();
+    for (e, _) in &within {
+        let s = stats
+            .entry((e.kind.clone(), e.item_id.clone()))
+            .or_insert_with(|| ItemAccessStat {
+                kind: e.kind.clone(),
+                item_id: e.item_id.clone(),
+                label: e.label.clone(),
+                reveals: 0,
+                copies: 0,
+                last_at: e.at.clone(),
+                last_action: e.action.clone(),
+            });
+        if e.action == "copy" {
+            s.copies += 1;
+        } else {
+            s.reveals += 1;
+        }
+        // Events are in order, so the last one wins; keep the newest label too.
+        s.last_at = e.at.clone();
+        s.last_action = e.action.clone();
+        s.label = e.label.clone();
+    }
+    let mut items: Vec<ItemAccessStat> = stats.into_values().collect();
+    items.sort_by(|a, b| {
+        (b.reveals + b.copies)
+            .cmp(&(a.reveals + a.copies))
+            .then_with(|| b.last_at.cmp(&a.last_at))
+    });
+
+    let mut alerts = Vec::new();
+
+    // Burst: many reads of one item in a short window.
+    let mut by_item: HashMap<(&str, &str), Vec<DateTime<Utc>>> = HashMap::new();
+    for (e, t) in &within {
+        by_item.entry((e.kind.as_str(), e.item_id.as_str())).or_default().push(*t);
+    }
+    let mut flagged: Vec<(String, usize)> = Vec::new();
+    for ((kind, id), times) in &mut by_item {
+        times.sort();
+        let mut best = 0usize;
+        let mut lo = 0usize;
+        for hi in 0..times.len() {
+            while times[hi] - times[lo] > Duration::minutes(BURST_WINDOW_MIN) {
+                lo += 1;
+            }
+            best = best.max(hi - lo + 1);
+        }
+        if best >= BURST_COUNT {
+            let label = items
+                .iter()
+                .find(|i| i.kind == *kind && i.item_id == *id)
+                .map(|i| i.label.clone())
+                .unwrap_or_else(|| (*id).to_string());
+            flagged.push((label, best));
+        }
+    }
+    flagged.sort_by(|a, b| b.1.cmp(&a.1));
+    for (label, n) in flagged {
+        alerts.push(AccessAlert {
+            severity: "warn".into(),
+            title: format!("\"{label}\" was opened {n} times within {BURST_WINDOW_MIN} minutes"),
+            detail: "Repeated reads of one secret in a short time can mean something is scraping it, or a script is looping.".into(),
+        });
+    }
+
+    // Volume: lots of different reads in one hour.
+    let mut times: Vec<DateTime<Utc>> = within.iter().map(|(_, t)| *t).collect();
+    times.sort();
+    let mut worst = 0usize;
+    let mut lo = 0usize;
+    for hi in 0..times.len() {
+        while times[hi] - times[lo] > Duration::hours(1) {
+            lo += 1;
+        }
+        worst = worst.max(hi - lo + 1);
+    }
+    if worst >= VOLUME_PER_HOUR {
+        alerts.push(AccessAlert {
+            severity: "warn".into(),
+            title: format!("{worst} secrets were revealed or copied within one hour"),
+            detail: "That is far above normal use. If it wasn't you, change the Master Lock passphrase and rotate what was exposed.".into(),
+        });
+    }
+
+    // Small hours.
+    let night: Vec<&(&AccessEvent, DateTime<Utc>)> =
+        within.iter().filter(|(_, t)| local_hour(t) < 5).collect();
+    if !night.is_empty() {
+        let mut names: Vec<&str> = night.iter().map(|(e, _)| e.label.as_str()).collect();
+        names.sort();
+        names.dedup();
+        let shown: Vec<&str> = names.iter().take(4).copied().collect();
+        alerts.push(AccessAlert {
+            severity: "info".into(),
+            title: format!("{} access(es) between 00:00 and 05:00", night.len()),
+            detail: format!(
+                "Items: {}{}. Ignore this if you were working late.",
+                shown.join(", "),
+                if names.len() > shown.len() { ", …" } else { "" }
+            ),
+        });
+    }
+
+    let reveals = within.iter().filter(|(e, _)| e.action != "copy").count();
+    let copies = within.len() - reveals;
+    let mut recent: Vec<AccessEvent> =
+        within.iter().rev().take(60).map(|(e, _)| (*e).clone()).collect();
+    recent.shrink_to_fit();
+
+    AccessReport {
+        window_days,
+        total_events: within.len(),
+        reveals,
+        copies,
+        items,
+        alerts,
+        recent,
+        logged_since: events.first().map(|e| e.at.clone()),
+    }
+}
+
+#[tauri::command]
+pub fn get_access_report(log: State<'_, AccessLog>, days: Option<u32>) -> AccessReport {
+    log.report(days.unwrap_or(30))
+}
+
+/// The frontend reports copies (the clipboard is its business). Reveals are logged by the
+/// decrypt commands themselves.
+#[tauri::command]
+pub fn log_secret_copy(log: State<'_, AccessLog>, kind: String, item_id: String, label: String) {
+    if matches!(kind.as_str(), "password" | "note" | "env" | "otp") {
+        log.record(&kind, &item_id, &label, "copy");
+    }
+}
+
+/// Wiping the log would hide evidence, so it needs the Master Lock passphrase.
+#[tauri::command]
+pub fn clear_access_log(
+    log: State<'_, AccessLog>,
+    lock: State<'_, MasterLockState>,
+    passphrase: Option<String>,
+) -> Result<usize> {
+    if lock.status().map(|s| s.enabled).unwrap_or(false) {
+        lock.check_passphrase(&passphrase.unwrap_or_default())?;
+    }
+    Ok(log.clear())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(at: DateTime<Utc>, kind: &str, id: &str, label: &str, action: &str) -> AccessEvent {
+        AccessEvent {
+            at: at.to_rfc3339(),
+            kind: kind.into(),
+            item_id: id.into(),
+            label: label.into(),
+            action: action.into(),
+        }
+    }
+
+    fn noon() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2026-12-18T12:00:00Z").unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn counts_per_item_and_ignores_events_outside_the_window() {
+        let now = noon();
+        let events = vec![
+            ev(now - Duration::days(90), "password", "a", "Old", "reveal"),
+            ev(now - Duration::hours(3), "password", "a", "GitHub", "reveal"),
+            ev(now - Duration::hours(2), "password", "a", "GitHub", "copy"),
+            ev(now - Duration::hours(1), "note", "n", "Wifi", "reveal"),
+        ];
+        let r = build_report(&events, 30, now, &|_| 12);
+        assert_eq!(r.total_events, 3);
+        assert_eq!((r.reveals, r.copies), (2, 1));
+        assert_eq!(r.items[0].label, "GitHub");
+        assert_eq!((r.items[0].reveals, r.items[0].copies), (1, 1));
+        assert!(r.alerts.is_empty());
+        assert_eq!(r.recent[0].label, "Wifi", "newest first");
+    }
+
+    #[test]
+    fn flags_a_burst_on_one_item() {
+        let now = noon();
+        let events: Vec<_> = (0..9)
+            .map(|i| ev(now - Duration::minutes(30 - i), "password", "a", "Bank", "reveal"))
+            .collect();
+        let r = build_report(&events, 7, now, &|_| 12);
+        assert!(r.alerts.iter().any(|a| a.severity == "warn" && a.title.contains("Bank")));
+
+        // The same reads spread over hours are fine.
+        let spread: Vec<_> = (0..9)
+            .map(|i| ev(now - Duration::hours(i * 2), "password", "a", "Bank", "reveal"))
+            .collect();
+        assert!(build_report(&spread, 7, now, &|_| 12).alerts.is_empty());
+    }
+
+    #[test]
+    fn flags_unusual_volume_and_night_access() {
+        let now = noon();
+        let events: Vec<_> = (0..45)
+            .map(|i| ev(now - Duration::minutes(i), "password", &format!("id{i}"), &format!("Svc{i}"), "reveal"))
+            .collect();
+        let r = build_report(&events, 7, now, &|_| 12);
+        assert!(r.alerts.iter().any(|a| a.title.contains("within one hour")));
+
+        let night = vec![ev(now, "env", "e", "prod.env", "reveal")];
+        let r = build_report(&night, 7, now, &|_| 3);
+        let a = r.alerts.iter().find(|a| a.severity == "info").unwrap();
+        assert!(a.title.contains("00:00") && a.detail.contains("prod.env"));
+    }
+
+    #[test]
+    fn log_persists_caps_and_clears() {
+        let dir = std::env::temp_dir().join(format!("yec-access-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = AccessLog::load(dir.clone()).unwrap();
+        log.record("password", "a", "GitHub", "reveal");
+        log.record("note", "n", "Wifi", "copy");
+
+        let again = AccessLog::load(dir.clone()).unwrap();
+        let r = again.report(30);
+        assert_eq!(r.total_events, 2);
+        // The log keeps names and times only, never a secret.
+        let raw = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(raw.contains("GitHub") && !raw.contains("password\":\""));
+
+        assert_eq!(again.clear(), 2);
+        assert_eq!(AccessLog::load(dir.clone()).unwrap().report(30).total_events, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

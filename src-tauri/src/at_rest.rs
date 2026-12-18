@@ -69,6 +69,8 @@ pub const PROTECTED_FILES: &[&str] = &[
     "operation_history.json",
     "rotation_policy.json",
     "sync_base.json",
+    "access_log.json",
+    "backup_schedule.json",
 ];
 
 // ───────────────────────────── in-memory key ring ─────────────────────────────
@@ -98,6 +100,22 @@ fn key_for(dir: &Path) -> Option<Key> {
 
 pub fn is_unlocked(dir: &Path) -> bool {
     key_for(dir).is_some()
+}
+
+/// True when the vault files can be read and written right now: either nothing is encrypted, or
+/// the vault key is in memory.
+pub fn vault_available(dir: &Path) -> bool {
+    !is_enabled(dir) || is_unlocked(dir)
+}
+
+pub fn memory_lock_minutes(dir: &Path) -> u32 {
+    load_envelope(dir).map(|e| e.memory_lock_minutes).unwrap_or(0)
+}
+
+pub fn set_memory_lock_minutes(dir: &Path, minutes: u32) -> Result<()> {
+    let mut env = load_envelope(dir)?;
+    env.memory_lock_minutes = minutes.min(24 * 60);
+    save_envelope(dir, &env)
 }
 
 // ───────────────────────────── file encryption ─────────────────────────────
@@ -140,6 +158,25 @@ fn encrypt_file_bytes(key: &Key, name: &str, plain: &[u8]) -> Result<Vec<u8>> {
 
 fn is_encrypted(raw: &[u8]) -> bool {
     raw.len() > MAGIC.len() + 1 && raw.starts_with(MAGIC)
+}
+
+pub fn looks_encrypted(raw: &[u8]) -> bool {
+    is_encrypted(raw)
+}
+
+/// Checks that the envelope parses and can still open the vault with a passphrase; returns the
+/// kinds of unlock it holds. No secrets involved.
+pub fn envelope_kinds(dir: &Path) -> Result<Vec<String>> {
+    let env = load_envelope(dir)?;
+    if !env.wraps.iter().any(|w| w.kind == "passphrase") {
+        return Err(YeCryptError::InvalidFormat("The envelope has no passphrase unlock".into()));
+    }
+    for w in &env.wraps {
+        if B64.decode(&w.ct_b64).is_err() || B64.decode(&w.nonce_b64).is_err() {
+            return Err(YeCryptError::InvalidFormat(format!("The '{}' unlock is damaged", w.kind)));
+        }
+    }
+    Ok(env.wraps.iter().map(|w| w.kind.split(':').next().unwrap_or("").to_string()).collect())
 }
 
 fn decrypt_file_bytes(key: &Key, name: &str, raw: &[u8]) -> Result<Vec<u8>> {
@@ -191,6 +228,10 @@ pub fn read_to_string(path: &Path) -> io::Result<String> {
 /// Drop-in for `fs::write`: encrypts when this directory's vault key is loaded.
 pub fn write(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     match key_for(&parent_of(path)) {
+        // Never fall back to plaintext in a vault that is encrypted: the key was wiped.
+        None if is_enabled(&parent_of(path)) && PROTECTED_FILES.contains(&name_of(path).as_str()) => {
+            Err(locked_error())
+        }
         None => fs::write(path, contents),
         Some(key) => {
             let enc = encrypt_file_bytes(&key, &name_of(path), contents.as_ref()).map_err(to_io)?;
@@ -249,6 +290,9 @@ struct Envelope {
     version: u32,
     created_at: String,
     wraps: Vec<Wrap>,
+    /// Wipe the vault key from memory after the screen has been locked this long (0 = never).
+    #[serde(default)]
+    memory_lock_minutes: u32,
 }
 
 fn envelope_path(dir: &Path) -> PathBuf {
@@ -412,6 +456,7 @@ pub fn enroll(dir: &Path, passphrase: &str) -> Result<()> {
         version: 1,
         created_at: chrono::Utc::now().to_rfc3339(),
         wraps: vec![make_wrap("passphrase", passphrase.as_bytes(), &vek)?],
+        memory_lock_minutes: 0,
     };
     // The envelope goes first: from here on an interrupted run just needs the passphrase.
     save_envelope(dir, &envelope)?;
@@ -517,14 +562,44 @@ pub fn disable(dir: &Path) -> Result<()> {
 pub struct AtRestState {
     pub dir: PathBuf,
     ready: AtomicBool,
+    /// When the screen was locked, while it is locked. Drives the memory auto-lock.
+    locked_since: Mutex<Option<std::time::Instant>>,
 }
 
 impl AtRestState {
     pub fn new(dir: PathBuf, ready: bool) -> Self {
-        Self { dir, ready: AtomicBool::new(ready) }
+        Self { dir, ready: AtomicBool::new(ready), locked_since: Mutex::new(None) }
+    }
+    pub fn set_screen_locked(&self, locked: bool) {
+        if let Ok(mut g) = self.locked_since.lock() {
+            match (locked, g.is_some()) {
+                (true, false) => *g = Some(std::time::Instant::now()),
+                (false, _) => *g = None,
+                _ => {}
+            }
+        }
+    }
+    pub fn locked_for(&self) -> Option<std::time::Duration> {
+        self.locked_since.lock().ok().and_then(|g| g.map(|t| t.elapsed()))
     }
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::SeqCst)
+    }
+
+    /// Wipes the vault key if the screen has been locked longer than the configured time.
+    /// Returns true when it wiped.
+    pub fn wipe_if_due(&self) -> bool {
+        let minutes = memory_lock_minutes(&self.dir);
+        if minutes == 0 || !is_enabled(&self.dir) || !is_unlocked(&self.dir) {
+            return false;
+        }
+        match self.locked_for() {
+            Some(d) if d.as_secs() >= u64::from(minutes) * 60 => {
+                lock_memory(&self.dir);
+                true
+            }
+            _ => false,
+        }
     }
     pub fn mark_ready(&self) {
         self.ready.store(true, Ordering::SeqCst);
@@ -541,6 +616,9 @@ pub struct AtRestStatus {
     pub has_recovery: bool,
     /// Ids of the hardware keys that can open the vault.
     pub fido_key_ids: Vec<String>,
+    /// The vault key is in memory (false after the memory auto-lock wiped it).
+    pub key_loaded: bool,
+    pub memory_lock_minutes: u32,
     pub file_count: usize,
 }
 
@@ -569,7 +647,10 @@ pub fn status_for(dir: &Path, ready: bool) -> AtRestStatus {
     let enabled = is_enabled(dir);
     AtRestStatus {
         enabled,
-        ready,
+        // Usable right now: loaded, and the key has not been wiped from memory.
+        ready: ready && (!enabled || is_unlocked(dir)),
+        key_loaded: !enabled || is_unlocked(dir),
+        memory_lock_minutes: if enabled { memory_lock_minutes(dir) } else { 0 },
         has_hello: enabled && has_wrap(dir, "hello"),
         has_recovery: enabled && has_wrap(dir, "recovery"),
         fido_key_ids: if enabled {
@@ -579,6 +660,38 @@ pub fn status_for(dir: &Path, ready: bool) -> AtRestStatus {
         },
         file_count: PROTECTED_FILES.iter().filter(|f| dir.join(f).is_file()).count(),
     }
+}
+
+/// Background thread: wipes the vault key once the screen has been locked long enough.
+pub fn start_memory_lock_watcher(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let Some(state) = app.try_state::<AtRestState>() else {
+            continue;
+        };
+        if state.wipe_if_due() {
+            let _ = app.emit("vault-key-wiped", ());
+        }
+    });
+}
+
+/// The frontend reports when the lock screen is shown or dismissed.
+#[tauri::command]
+pub fn set_screen_locked(state: tauri::State<'_, AtRestState>, locked: bool) {
+    state.set_screen_locked(locked);
+}
+
+#[tauri::command]
+pub fn set_memory_lock_minutes_cmd(
+    state: tauri::State<'_, AtRestState>,
+    minutes: u32,
+) -> Result<AtRestStatus> {
+    if !is_enabled(&state.dir) {
+        return Err(YeCryptError::InvalidKey("Turn on encryption at rest first.".into()));
+    }
+    set_memory_lock_minutes(&state.dir, minutes)?;
+    Ok(status(&state))
 }
 
 #[tauri::command]
@@ -680,6 +793,57 @@ mod tests {
         assert_eq!(read_to_string(&f).unwrap(), "[4]");
         // The envelope holds no plaintext key and master_lock.json is never touched.
         assert!(!dir.join("master_lock.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wiped_key_never_falls_back_to_plaintext_writes() {
+        let dir = temp_dir("wipe");
+        let f = dir.join("passwords_vault.json");
+        write(&f, b"[]").unwrap();
+        enroll(&dir, "correct horse battery").unwrap();
+        assert!(vault_available(&dir));
+
+        lock_memory(&dir);
+        assert!(!vault_available(&dir));
+        let err = write(&f, b"{\"leak\":true}").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(fs::read(&f).unwrap().starts_with(MAGIC), "file untouched and still encrypted");
+        // Unprotected files (e.g. Master Lock config) are not affected.
+        write(&dir.join("master_lock.json"), b"{}").unwrap();
+
+        unlock(&dir, "passphrase", b"correct horse battery").unwrap();
+        write(&f, b"[1]").unwrap();
+        assert_eq!(read_to_string(&f).unwrap(), "[1]");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn memory_lock_wipes_only_after_the_configured_time() {
+        let dir = temp_dir("memlock");
+        write(&dir.join("vault_keys.json"), b"[]").unwrap();
+        enroll(&dir, "correct horse battery").unwrap();
+        let state = AtRestState::new(dir.clone(), true);
+
+        // Off by default: never wipes.
+        state.set_screen_locked(true);
+        assert!(!state.wipe_if_due() && is_unlocked(&dir));
+
+        set_memory_lock_minutes(&dir, 10).unwrap();
+        assert_eq!(memory_lock_minutes(&dir), 10);
+        assert!(!state.wipe_if_due(), "only just locked");
+        // Pretend the screen has been locked for 11 minutes.
+        *state.locked_since.lock().unwrap() =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(11 * 60));
+        assert!(state.wipe_if_due());
+        assert!(!is_unlocked(&dir));
+        assert!(!status_for(&dir, true).ready, "status reports the vault as not usable");
+
+        // Unlocking the screen resets the timer.
+        unlock(&dir, "passphrase", b"correct horse battery").unwrap();
+        state.set_screen_locked(false);
+        assert!(state.locked_for().is_none());
+        assert!(!state.wipe_if_due());
         let _ = fs::remove_dir_all(&dir);
     }
 

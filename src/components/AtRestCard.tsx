@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { HardDriveDownload, Loader2, LockKeyhole, ShieldAlert } from "lucide-react";
 import { api } from "../lib/tauri";
+import Select from "./Select";
 import type { AtRestStatus, LockConfigPublic } from "../types/crypto";
 
 interface Props {
@@ -110,6 +111,39 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
           {status?.hasHello ? "can" : "cannot"} open it · recovery key{" "}
           {status?.hasRecovery ? "covers it" : "not set up (generate one below)"}.
         </p>
+      )}
+
+      {on && (
+        <div className="rounded-xl border border-zinc-800/80 bg-black/40 p-3.5">
+          <label className="block text-xs font-medium text-zinc-300">
+            Forget the vault key when the screen stays locked
+          </label>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+            While locked, the key normally stays in memory so auto-sync can keep working. With a
+            time set, it is erased after that long locked and the vault files become unreadable
+            until the next unlock. Auto-sync and scheduled backups pause meanwhile.
+          </p>
+          <div className="mt-2 max-w-xs">
+          <Select
+            value={status?.memoryLockMinutes ?? 0}
+            onChange={async (e) => {
+              setError(null);
+              try {
+                setStatus(await api.setMemoryLockMinutes(Number(e.target.value)));
+              } catch (err) {
+                setError(String(err));
+              }
+            }}
+          >
+            <option value={0}>Never (keep in memory)</option>
+            <option value={1}>After 1 minute</option>
+            <option value={5}>After 5 minutes</option>
+            <option value={15}>After 15 minutes</option>
+            <option value={30}>After 30 minutes</option>
+            <option value={60}>After 1 hour</option>
+          </Select>
+          </div>
+        </div>
       )}
 
       {lockCfg.hasDecoy && !on && (

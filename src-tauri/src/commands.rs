@@ -512,6 +512,7 @@ pub async fn save_secure_note(
 pub async fn decrypt_secure_note(
     vault: State<'_, KeyVault>,
     notes: State<'_, NotesVault>,
+    access: State<'_, crate::access_log::AccessLog>,
     note_id: String,
     key_id: String,
     key_passphrase: Option<String>,
@@ -519,7 +520,7 @@ pub async fn decrypt_secure_note(
 ) -> Result<DecryptedNote> {
     let key_record = vault.get(&key_id)?;
     let notes_vault = (*notes).clone();
-    tokio::task::spawn_blocking(move || {
+    let note = tokio::task::spawn_blocking(move || {
         notes_vault.decrypt_note(
             &note_id,
             &key_record,
@@ -528,7 +529,9 @@ pub async fn decrypt_secure_note(
         )
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    access.record("note", &note.id, &note.title, "reveal");
+    Ok(note)
 }
 
 #[tauri::command]
@@ -599,6 +602,7 @@ pub async fn save_password_entry(
 pub async fn decrypt_password_entry(
     vault: State<'_, KeyVault>,
     passwords: State<'_, PasswordVault>,
+    access: State<'_, crate::access_log::AccessLog>,
     entry_id: String,
     key_id: String,
     key_passphrase: Option<String>,
@@ -606,7 +610,7 @@ pub async fn decrypt_password_entry(
 ) -> Result<DecryptedPasswordEntry> {
     let key_record = vault.get(&key_id)?;
     let pw_vault = (*passwords).clone();
-    tokio::task::spawn_blocking(move || {
+    let entry = tokio::task::spawn_blocking(move || {
         pw_vault.decrypt_entry(
             &entry_id,
             &key_record,
@@ -615,7 +619,101 @@ pub async fn decrypt_password_entry(
         )
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    access.record("password", &entry.id, &entry.service, "reveal");
+    Ok(entry)
+}
+
+/// Every saved version of a password entry, decrypted, newest first.
+#[tauri::command]
+pub async fn get_password_history(
+    vault: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    access: State<'_, crate::access_log::AccessLog>,
+    entry_id: String,
+    key_passphrase: Option<String>,
+    entry_passphrase: String,
+) -> Result<Vec<crate::passwords::PasswordVersionView>> {
+    let pw_vault = (*passwords).clone();
+    let keys: Vec<_> = vault.snapshot()?;
+    let id = entry_id.clone();
+    let views = tokio::task::spawn_blocking(move || {
+        let key_for = |kid: &str| {
+            keys.iter()
+                .find(|k| k.id == kid)
+                .cloned()
+                .ok_or_else(|| YeCryptError::InvalidKey(format!("PQC key not found: {kid}")))
+        };
+        pw_vault.history_views(&id, &key_for, key_passphrase.as_deref(), &entry_passphrase)
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    // Looking at old passwords is looking at secrets: it goes in the access log too.
+    if let Some(cur) = views.iter().find(|v| v.is_current) {
+        access.record("password", &entry_id, &format!("{} (history)", cur.service), "reveal");
+    }
+    Ok(views)
+}
+
+/// Makes an earlier version the current one again. The version it replaces goes into the history.
+#[tauri::command]
+pub async fn restore_password_version(
+    vault: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    entry_id: String,
+    version_index: usize,
+    key_id: String,
+    key_passphrase: Option<String>,
+    entry_passphrase: String,
+) -> Result<PasswordEntryMetadata> {
+    let pw_vault = (*passwords).clone();
+    let keys: Vec<_> = vault.snapshot()?;
+    let key_record = vault.get(&key_id)?;
+    let meta = tokio::task::spawn_blocking(move || {
+        let key_for = |kid: &str| {
+            keys.iter()
+                .find(|k| k.id == kid)
+                .cloned()
+                .ok_or_else(|| YeCryptError::InvalidKey(format!("PQC key not found: {kid}")))
+        };
+        let views =
+            pw_vault.history_views(&entry_id, &key_for, key_passphrase.as_deref(), &entry_passphrase)?;
+        let v = views
+            .iter()
+            .find(|v| v.index == version_index)
+            .ok_or_else(|| YeCryptError::InvalidPath("That version no longer exists".into()))?;
+        if v.is_current {
+            return Err(YeCryptError::InvalidPath("That is already the current version".into()));
+        }
+        pw_vault.save_entry(
+            &key_record,
+            &entry_passphrase,
+            Some(entry_id.clone()),
+            &v.service,
+            &v.username,
+            &v.password,
+            &v.url,
+            &v.category,
+            &v.notes,
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    auto_sync.notify_vault_changed();
+    Ok(meta)
+}
+
+/// Forgets the earlier versions of an entry; the current one stays.
+#[tauri::command]
+pub fn clear_password_history(
+    passwords: State<'_, PasswordVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    entry_id: String,
+) -> Result<usize> {
+    let n = passwords.clear_history(&entry_id)?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -844,6 +942,26 @@ pub fn disable_master_lock(
     lock.disable(&passphrase)
 }
 
+/// After a successful unlock: loads the vault key when it is not in memory (cold start, or wiped by
+/// the auto-lock) and builds the vault stores on a cold start.
+fn finish_vault_unlock(
+    app: &AppHandle,
+    dir: &std::path::Path,
+    kind: &str,
+    secret: &[u8],
+) -> Result<()> {
+    if crate::at_rest::is_enabled(dir) && !crate::at_rest::is_unlocked(dir) {
+        crate::at_rest::unlock(dir, kind, secret)?;
+    }
+    if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
+        if !state.is_ready() {
+            crate::build_vault_state(app, dir).map_err(YeCryptError::InvalidKey)?;
+            state.mark_ready();
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn verify_master_lock(
     app: AppHandle,
@@ -862,14 +980,9 @@ pub fn verify_master_lock(
             }
         }
     } else if res.unlocked {
-        // Encrypted at rest and not opened yet: the passphrase also opens the vault key.
-        if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
-            if !state.is_ready() {
-                crate::at_rest::unlock(&paths.active_dir, "passphrase", passphrase.as_bytes())?;
-                crate::build_vault_state(&app, &paths.active_dir).map_err(YeCryptError::InvalidKey)?;
-                state.mark_ready();
-            }
-        }
+        // Encrypted at rest: the passphrase also (re)opens the vault key, on a cold start or after
+        // the key was wiped from memory by the auto-lock.
+        finish_vault_unlock(&app, &paths.active_dir, "passphrase", passphrase.as_bytes())?;
         if res.is_decoy {
             let _ = create_or_switch_profile_impl(&paths.app_data_dir, &paths.active_dir, "decoy");
         } else if paths.mode == "profile:decoy" {
@@ -1769,6 +1882,7 @@ pub async fn import_env_file_cmd(
 pub async fn decrypt_env_entry(
     vault: State<'_, KeyVault>,
     envs: State<'_, EnvVault>,
+    access: State<'_, crate::access_log::AccessLog>,
     entry_id: String,
     key_id: String,
     key_passphrase: Option<String>,
@@ -1776,7 +1890,7 @@ pub async fn decrypt_env_entry(
 ) -> Result<DecryptedEnvEntry> {
     let key_record = vault.get(&key_id)?;
     let env_vault = (*envs).clone();
-    tokio::task::spawn_blocking(move || {
+    let entry = tokio::task::spawn_blocking(move || {
         env_vault.decrypt_entry(
             &entry_id,
             &key_record,
@@ -1785,7 +1899,14 @@ pub async fn decrypt_env_entry(
         )
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    let label = if entry.environment.is_empty() {
+        entry.project_name.clone()
+    } else {
+        format!("{} ({})", entry.project_name, entry.environment)
+    };
+    access.record("env", &entry.id, &label, "reveal");
+    Ok(entry)
 }
 
 #[tauri::command]
@@ -1927,9 +2048,10 @@ pub async fn unlock_with_hardware_key(
     lock: State<'_, MasterLockState>,
 ) -> Result<VerifyLockResult> {
     let dir = app.state::<ActiveVaultPaths>().active_dir.clone();
-    // Encrypted at rest and not opened yet: the key's hmac-secret opens the vault key.
-    if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
-        if !state.is_ready() {
+    // Encrypted at rest and the key is not in memory (cold start, or wiped by the auto-lock): the
+    // security key's hmac-secret opens the vault key.
+    if crate::at_rest::is_enabled(&dir) && !crate::at_rest::is_unlocked(&dir) {
+        if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
             let candidates = crate::at_rest::fido_candidates(&dir);
             if candidates.is_empty() {
                 return Err(YeCryptError::InvalidKey(
@@ -1945,9 +2067,9 @@ pub async fn unlock_with_hardware_key(
                     "The key did not return an hmac-secret. Use your passphrase instead.".into(),
                 )
             })?;
-            crate::at_rest::unlock(&dir, &format!("{}{matched}", crate::at_rest::FIDO_PREFIX), &*secret)?;
-            crate::build_vault_state(&app, &dir).map_err(YeCryptError::InvalidKey)?;
-            state.mark_ready();
+            let kind = format!("{}{matched}", crate::at_rest::FIDO_PREFIX);
+            finish_vault_unlock(&app, &dir, &kind, &*secret)?;
+            let _ = &state;
             return lock.reset_failed_attempts();
         }
     }
@@ -2069,14 +2191,7 @@ pub async fn unlock_with_biometric(
             "The saved Windows Hello credential no longer matches. Unlock with your passphrase and enable it again.".into(),
         ));
     }
-    if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
-        if !state.is_ready() {
-            let dir = paths.active_dir.clone();
-            crate::at_rest::unlock(&dir, "hello", &token)?;
-            crate::build_vault_state(&app, &dir).map_err(YeCryptError::InvalidKey)?;
-            state.mark_ready();
-        }
-    }
+    finish_vault_unlock(&app, &paths.active_dir, "hello", &token)?;
     lock.reset_failed_attempts()
 }
 

@@ -22,7 +22,11 @@ pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
+pub mod access_log;
 pub mod at_rest;
+pub mod guest;
+pub mod integrity;
+pub mod scheduled_backup;
 pub mod context_lock;
 pub mod hello;
 pub mod vault_diff;
@@ -123,6 +127,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
         AuthenticatorVault::load_or_init(dir.join("authenticator_vault.json")).map_err(err)?;
     let op_history =
         OperationHistory::load_or_init(dir.join("operation_history.json")).map_err(err)?;
+    let access_log = access_log::AccessLog::load(dir.clone()).map_err(err)?;
+    let backup_scheduler = scheduled_backup::BackupScheduler::load(dir.clone()).map_err(err)?;
     let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
     let auto_sync = AutoSyncManager::new_and_spawn(cloud_store.clone(), dir, op_history.clone());
 
@@ -136,9 +142,36 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(cloud_store);
     app.manage(auth_vault);
     app.manage(op_history);
+    app.manage(access_log);
+    app.manage(backup_scheduler);
+    scheduled_backup::spawn_runner(app.clone());
     app.manage(watch_state);
     app.manage(auto_sync);
     Ok(())
+}
+
+/// Wraps the command handler so that, in read-only mode, anything that changes or exports data is
+/// refused before it runs.
+fn guarded<R: tauri::Runtime>(
+    inner: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if guest::is_blocked(invoke.message.command()) {
+            let on = invoke
+                .message
+                .webview_ref()
+                .try_state::<guest::ReadOnlyState>()
+                .map(|s| s.is_on())
+                .unwrap_or(false);
+            if on {
+                invoke
+                    .resolver
+                    .reject("Read-only mode is on: this action is disabled. Turn it off in Settings.");
+                return true;
+            }
+        }
+        inner(invoke)
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -164,7 +197,9 @@ pub fn run() {
                 build_vault_state(app.handle(), &active_dir)
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             }
+            app.manage(guest::ReadOnlyState::default());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
+            at_rest::start_memory_lock_watcher(app.handle().clone());
 
             // Machine-level setting, so it lives next to the app data and not in a vault profile.
             let context_lock = context_lock::ContextLockState::load(app_data_dir.clone());
@@ -260,7 +295,7 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guarded(tauri::generate_handler![
             commands::get_path_info,
             commands::encrypt_target,
             commands::decrypt_target,
@@ -384,6 +419,23 @@ pub fn run() {
             commands::set_cloud_client_config,
             commands::biometric_availability,
             at_rest::get_at_rest_status,
+            access_log::get_access_report,
+            scheduled_backup::get_backup_schedule,
+            scheduled_backup::set_backup_schedule,
+            scheduled_backup::run_backup_now,
+            scheduled_backup::verify_backup_file,
+            scheduled_backup::clear_backup_schedule,
+            integrity::verify_vault_integrity,
+            integrity::compare_backup_with_vault,
+            access_log::log_secret_copy,
+            access_log::clear_access_log,
+            commands::get_password_history,
+            commands::restore_password_version,
+            commands::clear_password_history,
+            guest::get_read_only,
+            guest::set_read_only,
+            at_rest::set_screen_locked,
+            at_rest::set_memory_lock_minutes_cmd,
             at_rest::enable_at_rest,
             at_rest::disable_at_rest,
             commands::get_context_lock,
@@ -421,7 +473,7 @@ pub fn run() {
             jobs::cancel_job,
             jobs::cancel_all_jobs,
             jobs::clear_finished_jobs,
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");
 }

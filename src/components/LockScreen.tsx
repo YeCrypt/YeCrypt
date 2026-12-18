@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Unlock,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { decodeQrFromImageFile } from "../lib/qrImage";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -70,6 +71,25 @@ export function LockScreen({
       .listHardwareKeys()
       .then((list) => setHasHwUnlock(list.some((k) => k.unlockMasterLock)))
       .catch(() => {});
+  }, []);
+
+  // The vault key can be wiped from memory while this screen is up (Settings > Encryption at rest).
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen("vault-key-wiped", () => {
+      api
+        .getAtRestStatus()
+        .then((st) => {
+          setVaultReady(st.ready);
+          setVaultFido(st.fidoKeyIds.length);
+        })
+        .catch(() => {});
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => unlisten?.();
   }, []);
 
   const handleHelloUnlock = async () => {

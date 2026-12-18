@@ -26,6 +26,8 @@ import {
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
+import { GuestModeCard } from "../components/GuestModeCard";
+import { BackupScheduleCard } from "../components/BackupScheduleCard";
 import { AtRestCard } from "../components/AtRestCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
@@ -645,6 +647,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       <ContextLockCard lockCfg={lockCfg} />
 
+      <GuestModeCard lockEnabled={lockCfg.enabled} />
+
       <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       <RecoveryKeyCard lockCfg={lockCfg} onChange={setLockCfg} />
@@ -1061,6 +1065,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       {activeTab === "vault" && (
         <>
+          <BackupScheduleCard />
           {/* Full Vault Backup (.yec-backup) */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">

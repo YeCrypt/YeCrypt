@@ -27,6 +27,8 @@ const MetadataPage = lazy(() => import("./pages/MetadataPage").then((m) => ({ de
 const NotesPage = lazy(() => import("./pages/NotesPage").then((m) => ({ default: m.NotesPage })));
 const PasswordHealthPage = lazy(() => import("./pages/PasswordHealthPage").then((m) => ({ default: m.PasswordHealthPage })));
 const TransferPage = lazy(() => import("./pages/TransferPage").then((m) => ({ default: m.TransferPage })));
+const AccessReportPage = lazy(() => import("./pages/AccessReportPage").then((m) => ({ default: m.AccessReportPage })));
+const IntegrityPage = lazy(() => import("./pages/IntegrityPage").then((m) => ({ default: m.IntegrityPage })));
 const RotationPage = lazy(() => import("./pages/RotationPage").then((m) => ({ default: m.RotationPage })));
 const PasswordVaultPage = lazy(() => import("./pages/PasswordVaultPage").then((m) => ({ default: m.PasswordVaultPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
@@ -56,6 +58,10 @@ function AppShell() {
   const [isLocked, setIsLocked] = useState(false);
   // False while the vault is encrypted at rest and still waiting for the passphrase.
   const [vaultReady, setVaultReady] = useState(true);
+  // The backend wipes the vault key after the screen has been locked for a configured time.
+  useEffect(() => {
+    api.setScreenLocked(isLocked).catch(() => {});
+  }, [isLocked]);
   const refreshVaultReady = useCallback(() => {
     api
       .getAtRestStatus()
@@ -201,6 +207,8 @@ function AppShell() {
           <Route path="passwords" element={<PasswordVaultPage />} />
           <Route path="transfer" element={<TransferPage />} />
           <Route path="rotation" element={<RotationPage />} />
+          <Route path="access" element={<AccessReportPage />} />
+          <Route path="integrity" element={<IntegrityPage />} />
           <Route path="health" element={<PasswordHealthPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
