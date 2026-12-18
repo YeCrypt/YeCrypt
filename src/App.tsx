@@ -106,6 +106,7 @@ function AppShell() {
     timerRef.current = window.setTimeout(() => {
       clearSession();
       void api.dismountAllHiddenDisks().catch(() => {});
+      void api.clearAutoSyncSession().catch(() => {});
       setIsLocked(true);
     }, lockCfg.timeoutMinutes * 60 * 1000);
   }, [lockCfg.enabled, lockCfg.timeoutMinutes, isLocked, clearSession]);

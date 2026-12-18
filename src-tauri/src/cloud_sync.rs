@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,7 +17,17 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::audit::record_backup_timestamp;
+use crate::authenticator::AuthenticatorVault;
+use crate::backup::export_full_backup;
+use crate::crypto::shredder::shred_path;
+use crate::crypto::signatures::SigningVault;
+use crate::env_vault::EnvVault;
 use crate::error::{Result, YeCryptError};
+use crate::history::OperationHistory;
+use crate::notes::NotesVault;
+use crate::passwords::PasswordVault;
+use crate::vault::KeyVault;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,9 +85,43 @@ struct StoredProviderRecord {
     last_sync_unix: Option<u64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoSyncConfig {
+    pub enabled: bool,
+    pub provider: CloudProvider,
+    pub max_versions: usize,
+    pub sync_watch_folder: bool,
+}
+
+impl Default for AutoSyncConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: CloudProvider::GoogleDrive,
+            max_versions: 5,
+            sync_watch_folder: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoSyncStatus {
+    pub enabled: bool,
+    pub provider: CloudProvider,
+    pub max_versions: usize,
+    pub sync_watch_folder: bool,
+    pub session_armed: bool,
+    pub last_auto_sync_unix: Option<u64>,
+    pub last_error: Option<String>,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct CloudStoreFile {
     providers: HashMap<String, StoredProviderRecord>,
+    #[serde(default)]
+    auto_sync: AutoSyncConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -337,6 +382,225 @@ impl CloudSyncStore {
             rec.last_sync_unix = Some(now_unix());
         }
         self.persist(&guard)
+    }
+
+    pub fn get_auto_sync_config(&self) -> Result<AutoSyncConfig> {
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
+        Ok(guard.auto_sync.clone())
+    }
+
+    pub fn set_auto_sync_config(&self, mut cfg: AutoSyncConfig) -> Result<AutoSyncConfig> {
+        cfg.max_versions = cfg.max_versions.clamp(1, 20);
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
+        guard.auto_sync = cfg.clone();
+        self.persist(&guard)?;
+        Ok(cfg)
+    }
+}
+
+pub fn upload_versioned_backup_to_cloud(
+    store: &CloudSyncStore,
+    provider: CloudProvider,
+    bytes: Vec<u8>,
+    max_versions: usize,
+) -> Result<CloudFileItem> {
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let filename = format!("yecrypt-vault-backup-{stamp}.yec-backup");
+    let uploaded = upload_bytes_to_cloud(store, provider, &filename, bytes)?;
+
+    let keep = max_versions.clamp(1, 20);
+    if let Ok(mut remote) = list_remote_files(store, provider) {
+        remote.retain(|f| {
+            f.name.starts_with("yecrypt-vault-backup-") && f.name.ends_with(".yec-backup")
+        });
+        // Sort newest first by filename timestamp
+        remote.sort_by(|a, b| b.name.cmp(&a.name));
+        for old in remote.into_iter().skip(keep) {
+            let _ = delete_remote_file(store, provider, &old.id);
+        }
+    }
+    Ok(uploaded)
+}
+
+#[derive(Clone)]
+pub struct AutoSyncManager {
+    store: CloudSyncStore,
+    passphrase: Arc<Mutex<Option<Zeroizing<String>>>>,
+    dirty: Arc<AtomicBool>,
+    last_dirty_ms: Arc<AtomicU64>,
+    last_auto_sync_unix: Arc<Mutex<Option<u64>>>,
+    last_error: Arc<Mutex<Option<String>>>,
+}
+
+impl AutoSyncManager {
+    pub fn new_and_spawn(
+        store: CloudSyncStore,
+        active_dir: PathBuf,
+        history: OperationHistory,
+    ) -> Self {
+        let mgr = Self {
+            store: store.clone(),
+            passphrase: Arc::new(Mutex::new(None)),
+            dirty: Arc::new(AtomicBool::new(false)),
+            last_dirty_ms: Arc::new(AtomicU64::new(0)),
+            last_auto_sync_unix: Arc::new(Mutex::new(None)),
+            last_error: Arc::new(Mutex::new(None)),
+        };
+
+        let bg = mgr.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(2));
+            if !bg.dirty.load(Ordering::Relaxed) {
+                continue;
+            }
+            let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+            let last_ms = bg.last_dirty_ms.load(Ordering::Relaxed);
+            // 4-second debounce window so batch imports only trigger one upload
+            if now_ms.saturating_sub(last_ms) < 4000 {
+                continue;
+            }
+
+            let Ok(cfg) = bg.store.get_auto_sync_config() else {
+                continue;
+            };
+            if !cfg.enabled {
+                bg.dirty.store(false, Ordering::Relaxed);
+                continue;
+            }
+            let pass_opt = bg.passphrase.lock().ok().and_then(|g| g.clone());
+            let Some(pass) = pass_opt else {
+                continue;
+            };
+
+            bg.dirty.store(false, Ordering::Relaxed);
+            let tmp = std::env::temp_dir().join(format!(
+                "yecrypt_autosync_{}.yec-backup",
+                chrono::Utc::now().timestamp_millis()
+            ));
+            let tmp_str = tmp.display().to_string();
+
+            let export_res = (|| -> Result<()> {
+                let vault = KeyVault::load(active_dir.clone())?;
+                let signing = SigningVault::load(active_dir.clone())?;
+                let notes = NotesVault::load(active_dir.clone())?;
+                let auth = AuthenticatorVault::load_or_init(
+                    active_dir.join("authenticator_vault.json"),
+                )?;
+                let passwords = PasswordVault::load(active_dir.clone())?;
+                let envs = EnvVault::load(active_dir.clone())?;
+                export_full_backup(
+                    &vault,
+                    &signing,
+                    &notes,
+                    &auth,
+                    &passwords,
+                    &envs,
+                    &tmp_str,
+                    &pass,
+                )?;
+                Ok(())
+            })();
+            let res: Result<CloudFileItem> = match export_res {
+                Ok(_) => {
+                    record_backup_timestamp(&active_dir);
+                    let bytes_res = fs::read(&tmp);
+                    let _ = shred_path(&tmp, 1);
+                    match bytes_res {
+                        Ok(bytes) => upload_versioned_backup_to_cloud(
+                            &bg.store,
+                            cfg.provider,
+                            bytes,
+                            cfg.max_versions,
+                        ),
+                        Err(e) => Err(YeCryptError::Io(e)),
+                    }
+                }
+                Err(e) => {
+                    let _ = shred_path(&tmp, 1);
+                    Err(e)
+                }
+            };
+
+            match res {
+                Ok(item) => {
+                    if let Ok(mut g) = bg.last_auto_sync_unix.lock() {
+                        *g = Some(now_unix());
+                    }
+                    if let Ok(mut g) = bg.last_error.lock() {
+                        *g = None;
+                    }
+                    history.record(
+                        "Auto-Sync Backup",
+                        &item.name,
+                        None,
+                        &format!("{} · {} bytes", cfg.provider.label(), item.size),
+                    );
+                }
+                Err(e) => {
+                    if let Ok(mut g) = bg.last_error.lock() {
+                        *g = Some(e.to_string());
+                    }
+                }
+            }
+        });
+
+        mgr
+    }
+
+    pub fn arm_passphrase(&self, pass: Option<String>) {
+        if let Ok(mut g) = self.passphrase.lock() {
+            *g = pass
+                .map(|s| s.trim().to_string())
+                .filter(|s| s.len() >= 8)
+                .map(Zeroizing::new);
+        }
+    }
+
+    pub fn clear_session(&self) {
+        if let Ok(mut g) = self.passphrase.lock() {
+            *g = None;
+        }
+        self.dirty.store(false, Ordering::Relaxed);
+    }
+
+    pub fn notify_vault_changed(&self) {
+        if let Ok(cfg) = self.store.get_auto_sync_config() {
+            if cfg.enabled {
+                let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+                self.last_dirty_ms.store(now_ms, Ordering::Relaxed);
+                self.dirty.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn status(&self) -> Result<AutoSyncStatus> {
+        let cfg = self.store.get_auto_sync_config()?;
+        let armed = self
+            .passphrase
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        let last_auto_sync_unix = self
+            .last_auto_sync_unix
+            .lock()
+            .ok()
+            .and_then(|g| *g);
+        let last_error = self.last_error.lock().ok().and_then(|g| g.clone());
+        Ok(AutoSyncStatus {
+            enabled: cfg.enabled,
+            provider: cfg.provider,
+            max_versions: cfg.max_versions,
+            sync_watch_folder: cfg.sync_watch_folder,
+            session_armed: armed,
+            last_auto_sync_unix,
+            last_error,
+        })
     }
 }
 

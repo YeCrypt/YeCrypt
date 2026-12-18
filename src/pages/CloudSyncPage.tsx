@@ -20,6 +20,7 @@ import {
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
+  AutoSyncStatus,
   CloudFileItem,
   CloudProvider,
   CloudProviderStatus,
@@ -112,6 +113,12 @@ export function CloudSyncPage() {
   const [restoreMerge, setRestoreMerge] = useState(true);
   const [files, setFiles] = useState<CloudFileItem[]>([]);
 
+  const [autoSync, setAutoSync] = useState<AutoSyncStatus | null>(null);
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoMaxVersions, setAutoMaxVersions] = useState(5);
+  const [autoWatchFolder, setAutoWatchFolder] = useState(false);
+  const [autoPass, setAutoPass] = useState("");
+
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -144,8 +151,21 @@ export function CloudSyncPage() {
     }
   };
 
+  const loadAutoSync = async () => {
+    try {
+      const st = await api.getAutoSyncStatus();
+      setAutoSync(st);
+      setAutoEnabled(st.enabled);
+      setAutoMaxVersions(st.maxVersions);
+      setAutoWatchFolder(st.syncWatchFolder);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     void loadStatuses();
+    void loadAutoSync();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -359,6 +379,39 @@ export function CloudSyncPage() {
     try {
       await api.deleteCloudFile(activeProvider, item.id);
       setFiles(await api.listCloudFiles(activeProvider));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleSaveAutoSync = async () => {
+    setError(null);
+    if (autoEnabled && !autoSync?.sessionArmed && autoPass.length < 8) {
+      setError(
+        "Enter an Auto-Sync Backup Passphrase (min. 8 chars) to arm background sync for this session."
+      );
+      return;
+    }
+    setBusy(true);
+    setBusyLabel("Updating background Auto-Sync policy...");
+    try {
+      const next = await api.configureAutoSync({
+        enabled: autoEnabled,
+        provider: activeProvider,
+        maxVersions: autoMaxVersions,
+        syncWatchFolder: autoWatchFolder,
+        passphrase: autoPass.trim() || null,
+      });
+      setAutoSync(next);
+      setAutoPass("");
+      setNotice(
+        next.enabled
+          ? `Background Auto-Sync ${next.sessionArmed ? "armed" : "enabled"} for ${PROVIDER_META[next.provider].name} (keeping last ${next.maxVersions} versions).`
+          : "Background Auto-Sync disabled."
+      );
     } catch (err) {
       setError(String(err));
     } finally {
@@ -614,6 +667,132 @@ export function CloudSyncPage() {
               >
                 <CloudUpload className="h-4 w-4" />
                 Push .yec-backup to {meta.name}
+              </button>
+            </div>
+          </section>
+
+          {/* Background Auto-Sync & Version Retention */}
+          <section className="space-y-4 rounded-2xl border border-indigo-500/25 bg-[#09090d] p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <RefreshCw className="h-5 w-5 text-indigo-400" />
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    Background Auto-Sync &amp; Version History
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Automatically pushes versioned <code className="text-cyan-400">.yec-backup</code> snapshots on vault changes and uploads Watch Folder <code className="text-cyan-400">.yec</code> files.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                  autoSync?.enabled && autoSync?.sessionArmed
+                    ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : autoSync?.enabled
+                      ? "border border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      : "border border-zinc-700 bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                {autoSync?.enabled && autoSync?.sessionArmed
+                  ? `Armed (${PROVIDER_META[autoSync.provider].name})`
+                  : autoSync?.enabled
+                    ? "Passphrase Needed"
+                    : "Disabled"}
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/60 px-3.5 py-2.5">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-200">
+                    Auto-Sync Vault Changes
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Syncs keys, passwords, .env, 2FA &amp; notes
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoEnabled}
+                  onChange={(e) => setAutoEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-indigo-500"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/60 px-3.5 py-2.5">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-200">
+                    Auto-Upload Watch Folder
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Uploads new .yec containers to {meta.name}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoWatchFolder}
+                  onChange={(e) => setAutoWatchFolder(e.target.checked)}
+                  className="h-4 w-4 accent-cyan-500"
+                />
+              </label>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Session Auto-Sync Passphrase (kept in RAM only, cleared on Lock)
+                </label>
+                <input
+                  type="password"
+                  value={autoPass}
+                  onChange={(e) => setAutoPass(e.target.value)}
+                  placeholder={
+                    autoSync?.sessionArmed
+                      ? "Armed in memory (enter new passphrase to replace)..."
+                      : "Enter backup passphrase (min. 8 chars) to arm..."
+                  }
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Keep Last N Versions
+                </label>
+                <select
+                  value={autoMaxVersions}
+                  onChange={(e) => setAutoMaxVersions(Number(e.target.value))}
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+                >
+                  <option value={3}>Last 3 versions</option>
+                  <option value={5}>Last 5 versions</option>
+                  <option value={10}>Last 10 versions</option>
+                  <option value={20}>Last 20 versions</option>
+                </select>
+              </div>
+            </div>
+
+            {autoSync?.lastError && (
+              <p className="text-xs text-rose-300">
+                Last auto-sync error: {autoSync.lastError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/60 pt-3">
+              <span className="text-[11px] text-zinc-500">
+                {autoSync?.lastAutoSyncUnix
+                  ? `Last auto-sync: ${new Date(autoSync.lastAutoSyncUnix * 1000).toLocaleString()}`
+                  : "Target provider: " + meta.name}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSaveAutoSync()}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-40"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Save &amp; Arm Auto-Sync
               </button>
             </div>
           </section>

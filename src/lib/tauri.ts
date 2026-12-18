@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddOtpRequest,
   ArchiveListingResult,
+  AutoSyncStatus,
   CipherSuite,
   CloudFileItem,
   CloudProvider,
@@ -453,6 +454,15 @@ export const api = {
     invoke<void>("download_file_from_cloud", { provider, remoteId, destPath }),
   deleteCloudFile: (provider: CloudProvider, remoteId: string) =>
     invoke<void>("delete_cloud_file", { provider, remoteId }),
+  getAutoSyncStatus: () => invoke<AutoSyncStatus>("get_auto_sync_status"),
+  configureAutoSync: (params: {
+    enabled: boolean;
+    provider: CloudProvider;
+    maxVersions: number;
+    syncWatchFolder: boolean;
+    passphrase: string | null;
+  }) => invoke<AutoSyncStatus>("configure_auto_sync", params),
+  clearAutoSyncSession: () => invoke<void>("clear_auto_sync_session"),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
 };

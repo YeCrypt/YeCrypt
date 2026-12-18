@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use authenticator::AuthenticatorVault;
-use cloud_sync::CloudSyncStore;
+use cloud_sync::{AutoSyncManager, CloudSyncStore};
 use commands::{EphemeralTracker, LaunchAction, PendingLaunch};
 use crypto::signatures::SigningVault;
 use env_vault::EnvVault;
@@ -127,7 +127,12 @@ pub fn run() {
             let op_history =
                 OperationHistory::load_or_init(active_dir.join("operation_history.json"))
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-            let watch_state = WatchFolderState::new_and_spawn(op_history.clone());
+            let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
+            let auto_sync = AutoSyncManager::new_and_spawn(
+                cloud_store.clone(),
+                active_dir.clone(),
+                op_history.clone(),
+            );
 
             app.manage(ActiveVaultPaths {
                 app_data_dir,
@@ -147,6 +152,7 @@ pub fn run() {
             app.manage(auth_vault);
             app.manage(op_history);
             app.manage(watch_state);
+            app.manage(auto_sync);
             app.manage(MountedDiskManager::new());
             app.manage(EphemeralTracker(Mutex::new(Vec::new())));
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
@@ -177,6 +183,9 @@ pub fn run() {
                     "lock" => {
                         if let Some(disks) = app.try_state::<MountedDiskManager>() {
                             let _ = disks.dismount_all();
+                        }
+                        if let Some(sync) = app.try_state::<AutoSyncManager>() {
+                            sync.clear_session();
                         }
                         let _ = app.emit("tray://lock-vault", ());
                     }
@@ -349,6 +358,9 @@ pub fn run() {
             commands::upload_file_to_cloud,
             commands::download_file_from_cloud,
             commands::delete_cloud_file,
+            commands::get_auto_sync_status,
+            commands::configure_auto_sync,
+            commands::clear_auto_sync_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

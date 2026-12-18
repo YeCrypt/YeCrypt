@@ -7,6 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::cloud_sync::{upload_bytes_to_cloud, CloudSyncStore};
 use crate::crypto::container::encrypt_to_binary;
 use crate::crypto::types::{CipherSuite, EncryptRequest, KdfPreset, KeyMode};
 use crate::error::{Result, YeCryptError};
@@ -67,12 +68,12 @@ pub struct WatchFolderState {
 }
 
 impl WatchFolderState {
-    pub fn new_and_spawn(history: OperationHistory) -> Self {
+    pub fn new_and_spawn(history: OperationHistory, cloud: CloudSyncStore) -> Self {
         let runtime = Arc::new(Mutex::new(WatchRuntime::default()));
         let rt_clone = Arc::clone(&runtime);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2));
-            let _ = process_watch_cycle(&rt_clone, Some(&history));
+            let _ = process_watch_cycle(&rt_clone, Some(&history), Some(&cloud));
         });
         Self { runtime }
     }
@@ -169,6 +170,7 @@ fn should_ignore_file(path: &Path) -> bool {
 fn process_watch_cycle(
     runtime: &Arc<Mutex<WatchRuntime>>,
     history: Option<&OperationHistory>,
+    cloud: Option<&CloudSyncStore>,
 ) -> Result<()> {
     let (cfg, pass, processed_snap, prev_sizes) = {
         let guard = runtime
@@ -278,6 +280,45 @@ fn process_watch_cycle(
                         &format!("{:?} · {} bytes", cfg.cipher, res.output_size),
                     );
                 }
+                if let Some(store) = cloud {
+                    if let Ok(auto_cfg) = store.get_auto_sync_config() {
+                        if auto_cfg.enabled && auto_cfg.sync_watch_folder {
+                            if let Ok(bytes) = fs::read(&res.output_path) {
+                                let remote_name = Path::new(&res.output_path)
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("watched.yec")
+                                    .to_string();
+                                match upload_bytes_to_cloud(
+                                    store,
+                                    auto_cfg.provider,
+                                    &remote_name,
+                                    bytes,
+                                ) {
+                                    Ok(item) => {
+                                        if let Some(hist) = history {
+                                            hist.record(
+                                                "Watch Folder Cloud Sync",
+                                                &item.name,
+                                                None,
+                                                &format!(
+                                                    "{} · {} bytes",
+                                                    auto_cfg.provider.label(),
+                                                    item.size
+                                                ),
+                                            );
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if let Ok(mut guard) = runtime.lock() {
+                                            guard.last_error = Some(format!("Cloud upload failed: {e}"));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Ok(mut guard) = runtime.lock() {
                     if !cfg.shred_original {
                         guard.processed.insert(key);
@@ -353,9 +394,9 @@ mod tests {
         fs::write(&target, b"confidential invoice data").unwrap();
 
         // Cycle 1 records size stability; Cycle 2 encrypts + shreds
-        process_watch_cycle(&runtime, None).unwrap();
+        process_watch_cycle(&runtime, None, None).unwrap();
         assert!(target.exists());
-        process_watch_cycle(&runtime, None).unwrap();
+        process_watch_cycle(&runtime, None, None).unwrap();
 
         assert!(!target.exists());
         assert!(dir.join("invoice.txt.yec").exists());

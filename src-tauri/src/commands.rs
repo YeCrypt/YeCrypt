@@ -18,7 +18,8 @@ use crate::backup::{
 };
 use crate::cloud_sync::{
     connect_provider_oauth, delete_remote_file, download_bytes_from_cloud, list_remote_files,
-    upload_bytes_to_cloud, CloudFileItem, CloudProvider, CloudProviderStatus, CloudSyncStore,
+    upload_bytes_to_cloud, AutoSyncConfig, AutoSyncManager, AutoSyncStatus, CloudFileItem,
+    CloudProvider, CloudProviderStatus, CloudSyncStore,
 };
 use crate::crypto::container::{
     decrypt_from_binary, decrypt_to_memory_preview, encrypt_to_binary, inspect_binary,
@@ -378,13 +379,24 @@ pub async fn generate_key(
 }
 
 #[tauri::command]
-pub fn delete_key(vault: State<'_, KeyVault>, key_id: String) -> Result<()> {
-    vault.delete(&key_id)
+pub fn delete_key(
+    vault: State<'_, KeyVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    key_id: String,
+) -> Result<()> {
+    vault.delete(&key_id)?;
+    auto_sync.notify_vault_changed();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_key_vault(vault: State<'_, KeyVault>) -> Result<usize> {
-    vault.clear_all()
+pub fn clear_key_vault(
+    vault: State<'_, KeyVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+) -> Result<usize> {
+    let n = vault.clear_all()?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -397,11 +409,17 @@ pub fn export_key(vault: State<'_, KeyVault>, key_id: String, dest_path: String)
 }
 
 #[tauri::command]
-pub fn import_key(vault: State<'_, KeyVault>, src_path: String) -> Result<KeyPairSummary> {
+pub fn import_key(
+    vault: State<'_, KeyVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    src_path: String,
+) -> Result<KeyPairSummary> {
     let content = fs::read_to_string(src_path)?;
     let record: StoredKeyRecord = serde_json::from_str(&content)
         .map_err(|e| YeCryptError::InvalidKey(format!("Invalid key file: {e}")))?;
-    vault.add(record)
+    let summary = vault.add(record)?;
+    auto_sync.notify_vault_changed();
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -514,13 +532,24 @@ pub async fn decrypt_secure_note(
 }
 
 #[tauri::command]
-pub fn delete_secure_note(notes: State<'_, NotesVault>, note_id: String) -> Result<()> {
-    notes.delete_note(&note_id)
+pub fn delete_secure_note(
+    notes: State<'_, NotesVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    note_id: String,
+) -> Result<()> {
+    notes.delete_note(&note_id)?;
+    auto_sync.notify_vault_changed();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_secure_notes(notes: State<'_, NotesVault>) -> Result<usize> {
-    notes.clear_all()
+pub fn clear_secure_notes(
+    notes: State<'_, NotesVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+) -> Result<usize> {
+    let n = notes.clear_all()?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -534,6 +563,7 @@ pub fn list_password_metadata(
 pub async fn save_password_entry(
     vault: State<'_, KeyVault>,
     passwords: State<'_, PasswordVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     key_id: String,
     entry_passphrase: String,
     entry_id: Option<String>,
@@ -546,7 +576,7 @@ pub async fn save_password_entry(
 ) -> Result<PasswordEntryMetadata> {
     let key_record = vault.get(&key_id)?;
     let pw_vault = (*passwords).clone();
-    tokio::task::spawn_blocking(move || {
+    let meta = tokio::task::spawn_blocking(move || {
         pw_vault.save_entry(
             &key_record,
             &entry_passphrase,
@@ -560,7 +590,9 @@ pub async fn save_password_entry(
         )
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    auto_sync.notify_vault_changed();
+    Ok(meta)
 }
 
 #[tauri::command]
@@ -589,14 +621,22 @@ pub async fn decrypt_password_entry(
 #[tauri::command]
 pub fn delete_password_entry(
     passwords: State<'_, PasswordVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     entry_id: String,
 ) -> Result<()> {
-    passwords.delete_entry(&entry_id)
+    passwords.delete_entry(&entry_id)?;
+    auto_sync.notify_vault_changed();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_password_vault(passwords: State<'_, PasswordVault>) -> Result<usize> {
-    passwords.clear_all()
+pub fn clear_password_vault(
+    passwords: State<'_, PasswordVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+) -> Result<usize> {
+    let n = passwords.clear_all()?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -1052,36 +1092,48 @@ pub fn list_otp_codes(auth: State<'_, AuthenticatorVault>) -> Result<Vec<OtpCode
 #[tauri::command]
 pub fn add_otp_entry(
     auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     req: AddOtpRequest,
 ) -> Result<OtpCodeView> {
-    auth.add_entry(req)
+    let res = auth.add_entry(req)?;
+    auto_sync.notify_vault_changed();
+    Ok(res)
 }
 
 #[tauri::command]
 pub fn add_otp_uri(
     auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     uri: String,
     category: Option<String>,
 ) -> Result<OtpCodeView> {
-    auth.add_from_uri(&uri, category)
+    let res = auth.add_from_uri(&uri, category)?;
+    auto_sync.notify_vault_changed();
+    Ok(res)
 }
 
 #[tauri::command]
 pub fn import_otp_uri(
     auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     uri: String,
     category: Option<String>,
 ) -> Result<OtpBatchImportResult> {
-    auth.import_uri_any(&uri, category)
+    let res = auth.import_uri_any(&uri, category)?;
+    auto_sync.notify_vault_changed();
+    Ok(res)
 }
 
 #[tauri::command]
 pub fn import_otp_file(
     auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     content: String,
     category: Option<String>,
 ) -> Result<OtpBatchImportResult> {
-    auth.import_file_content(&content, category)
+    let res = auth.import_file_content(&content, category)?;
+    auto_sync.notify_vault_changed();
+    Ok(res)
 }
 
 #[tauri::command]
@@ -1090,13 +1142,24 @@ pub fn increment_hotp(auth: State<'_, AuthenticatorVault>, id: String) -> Result
 }
 
 #[tauri::command]
-pub fn delete_otp_entry(auth: State<'_, AuthenticatorVault>, id: String) -> Result<()> {
-    auth.delete_entry(&id)
+pub fn delete_otp_entry(
+    auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    id: String,
+) -> Result<()> {
+    auth.delete_entry(&id)?;
+    auto_sync.notify_vault_changed();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_otp_entries(auth: State<'_, AuthenticatorVault>) -> Result<usize> {
-    auth.clear_entries()
+pub fn clear_otp_entries(
+    auth: State<'_, AuthenticatorVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+) -> Result<usize> {
+    let n = auth.clear_entries()?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -1594,6 +1657,7 @@ pub fn list_env_metadata(envs: State<'_, EnvVault>) -> Result<Vec<EnvEntryMetada
 pub async fn save_env_entry(
     vault: State<'_, KeyVault>,
     envs: State<'_, EnvVault>,
+    auto_sync: State<'_, AutoSyncManager>,
     key_id: String,
     entry_passphrase: String,
     entry_id: Option<String>,
@@ -1604,7 +1668,7 @@ pub async fn save_env_entry(
 ) -> Result<EnvEntryMetadata> {
     let key_record = vault.get(&key_id)?;
     let env_vault = (*envs).clone();
-    tokio::task::spawn_blocking(move || {
+    let meta = tokio::task::spawn_blocking(move || {
         env_vault.save_entry(
             &key_record,
             &entry_passphrase,
@@ -1616,7 +1680,9 @@ pub async fn save_env_entry(
         )
     })
     .await
-    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    auto_sync.notify_vault_changed();
+    Ok(meta)
 }
 
 #[tauri::command]
@@ -1624,6 +1690,7 @@ pub async fn import_env_file_cmd(
     vault: State<'_, KeyVault>,
     envs: State<'_, EnvVault>,
     history: State<'_, OperationHistory>,
+    auto_sync: State<'_, AutoSyncManager>,
     key_id: String,
     entry_passphrase: String,
     file_path: String,
@@ -1657,6 +1724,7 @@ pub async fn import_env_file_cmd(
             "Imported to Env Vault"
         },
     );
+    auto_sync.notify_vault_changed();
     Ok(meta)
 }
 
@@ -1684,13 +1752,24 @@ pub async fn decrypt_env_entry(
 }
 
 #[tauri::command]
-pub fn delete_env_entry(envs: State<'_, EnvVault>, entry_id: String) -> Result<()> {
-    envs.delete_entry(&entry_id)
+pub fn delete_env_entry(
+    envs: State<'_, EnvVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+    entry_id: String,
+) -> Result<()> {
+    envs.delete_entry(&entry_id)?;
+    auto_sync.notify_vault_changed();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_env_vault(envs: State<'_, EnvVault>) -> Result<usize> {
-    envs.clear_all()
+pub fn clear_env_vault(
+    envs: State<'_, EnvVault>,
+    auto_sync: State<'_, AutoSyncManager>,
+) -> Result<usize> {
+    let n = envs.clear_all()?;
+    auto_sync.notify_vault_changed();
+    Ok(n)
 }
 
 #[tauri::command]
@@ -2153,4 +2232,40 @@ pub async fn delete_cloud_file(
     tokio::task::spawn_blocking(move || delete_remote_file(&store, provider, &remote_id))
         .await
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn get_auto_sync_status(auto_sync: State<'_, AutoSyncManager>) -> Result<AutoSyncStatus> {
+    auto_sync.status()
+}
+
+#[tauri::command]
+pub fn configure_auto_sync(
+    cloud: State<'_, CloudSyncStore>,
+    auto_sync: State<'_, AutoSyncManager>,
+    enabled: bool,
+    provider: CloudProvider,
+    max_versions: usize,
+    sync_watch_folder: bool,
+    passphrase: Option<String>,
+) -> Result<AutoSyncStatus> {
+    cloud.set_auto_sync_config(AutoSyncConfig {
+        enabled,
+        provider,
+        max_versions,
+        sync_watch_folder,
+    })?;
+    if !enabled {
+        auto_sync.clear_session();
+    } else if passphrase.as_deref().map(|s| !s.is_empty()).unwrap_or(false) {
+        auto_sync.arm_passphrase(passphrase);
+        auto_sync.notify_vault_changed();
+    }
+    auto_sync.status()
+}
+
+#[tauri::command]
+pub fn clear_auto_sync_session(auto_sync: State<'_, AutoSyncManager>) -> Result<()> {
+    auto_sync.clear_session();
+    Ok(())
 }

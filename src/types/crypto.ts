@@ -734,3 +734,13 @@ export interface CloudFileItem {
   provider: CloudProvider;
   webUrl: string | null;
 }
+
+export interface AutoSyncStatus {
+  enabled: boolean;
+  provider: CloudProvider;
+  maxVersions: number;
+  syncWatchFolder: boolean;
+  sessionArmed: boolean;
+  lastAutoSyncUnix: number | null;
+  lastError: string | null;
+}
