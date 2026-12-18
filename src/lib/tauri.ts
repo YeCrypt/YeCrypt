@@ -35,6 +35,7 @@ import type {
   GeneratedSecret,
   HardcodedSecretFinding,
   HardwareKeySummary,
+  HelloAvailability,
   HistorySnapshot,
   HistoryVerifyResult,
   InMemoryPreviewResult,
@@ -398,6 +399,11 @@ export const api = {
     invoke<void>("set_hardware_key_unlock", { keyId, enabled }),
   deleteHardwareKey: (keyId: string) =>
     invoke<void>("delete_hardware_key", { keyId }),
+  biometricAvailability: () => invoke<HelloAvailability>("biometric_availability"),
+  enableBiometricUnlock: (passphrase: string) =>
+    invoke<LockConfigPublic>("enable_biometric_unlock", { passphrase }),
+  disableBiometricUnlock: () => invoke<LockConfigPublic>("disable_biometric_unlock"),
+  unlockWithBiometric: () => invoke<VerifyLockResult>("unlock_with_biometric"),
   unlockWithHardwareKey: () =>
     invoke<VerifyLockResult>("unlock_with_hardware_key"),
   getLicenseStatus: () => invoke<LicenseStatus>("get_license_status"),

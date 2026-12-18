@@ -24,6 +24,8 @@ pub struct LockConfigPublic {
     pub has_recovery: bool,
     #[serde(default)]
     pub recovery_created_at: Option<String>,
+    #[serde(default)]
+    pub has_biometric: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,6 +61,9 @@ struct LockConfigStored {
     recovery_hash_b64: Option<String>,
     #[serde(default)]
     recovery_created_at: Option<String>,
+    /// SHA-256 of the Windows Hello unlock token kept in Credential Manager.
+    #[serde(default)]
+    biometric_hash_b64: Option<String>,
 }
 
 fn default_max_attempts() -> u32 {
@@ -99,6 +104,7 @@ impl MasterLockState {
             has_decoy: cfg.decoy_hash_b64.is_some(),
             has_recovery: cfg.recovery_hash_b64.is_some(),
             recovery_created_at: cfg.recovery_created_at.clone(),
+            has_biometric: cfg.biometric_hash_b64.is_some(),
         }
     }
 
@@ -118,6 +124,7 @@ impl MasterLockState {
                 has_decoy: false,
                 has_recovery: false,
                 recovery_created_at: None,
+                has_biometric: false,
             }),
         }
     }
@@ -162,6 +169,8 @@ impl MasterLockState {
             recovery_salt_b64: prev.as_ref().and_then(|p| p.recovery_salt_b64.clone()),
             recovery_hash_b64: prev.as_ref().and_then(|p| p.recovery_hash_b64.clone()),
             recovery_created_at: prev.as_ref().and_then(|p| p.recovery_created_at.clone()),
+            // A new passphrase invalidates the biometric shortcut; it must be enabled again.
+            biometric_hash_b64: None,
         };
         let json = serde_json::to_string_pretty(&stored)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
@@ -204,6 +213,7 @@ impl MasterLockState {
             has_decoy: false,
             has_recovery: false,
             recovery_created_at: None,
+            has_biometric: false,
         })
     }
 
@@ -229,6 +239,8 @@ impl MasterLockState {
                 let derived = derive_argon2id(pw, &salt, 65_536, 3, 4)?;
                 cfg.decoy_salt_b64 = Some(B64.encode(salt));
                 cfg.decoy_hash_b64 = Some(B64.encode(*derived));
+                // Biometrics would always open the real vault, which defeats a decoy.
+                cfg.biometric_hash_b64 = None;
             }
             _ => {
                 cfg.decoy_salt_b64 = None;
@@ -292,6 +304,7 @@ impl MasterLockState {
             has_decoy: false,
             has_recovery: false,
             recovery_created_at: None,
+            has_biometric: false,
         })
     }
 
@@ -381,8 +394,40 @@ impl MasterLockState {
         cfg.recovery_salt_b64 = None;
         cfg.recovery_hash_b64 = None;
         cfg.recovery_created_at = None;
+        cfg.biometric_hash_b64 = None;
         self.persist(cfg)?;
         Ok(Self::to_public(cfg))
+    }
+
+    /// Stores (`Some`) or clears (`None`) the hash of the Windows Hello unlock token.
+    pub fn set_biometric_hash(&self, hash_b64: Option<String>) -> Result<LockConfigPublic> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to update lock state".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey("Enable Master Lock first.".into()));
+        };
+        if hash_b64.is_some() && cfg.decoy_hash_b64.is_some() {
+            return Err(YeCryptError::InvalidKey(
+                "Windows Hello always opens the real vault, so it can't be combined with a decoy passphrase. Remove the decoy first.".into(),
+            ));
+        }
+        cfg.biometric_hash_b64 = hash_b64;
+        self.persist(cfg)?;
+        Ok(Self::to_public(cfg))
+    }
+
+    /// True when `token_hash_b64` matches the enrolled Windows Hello token.
+    pub fn biometric_matches(&self, token_hash_b64: &str) -> bool {
+        let Ok(guard) = self.config.lock() else {
+            return false;
+        };
+        let Some(expected) = guard.as_ref().and_then(|c| c.biometric_hash_b64.as_deref()) else {
+            return false;
+        };
+        let (a, b) = (expected.as_bytes(), token_hash_b64.as_bytes());
+        a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
     }
 
     pub fn verify_with_policy(&self, passphrase: &str) -> Result<VerifyLockResult> {
@@ -552,6 +597,40 @@ impl BinaryAttemptTracker {
 mod tests {
     use super::MasterLockState;
     use std::fs;
+
+    #[test]
+    fn biometric_token_hash_lifecycle() {
+        let dir = std::env::temp_dir().join(format!("yecrypt_bio_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let lock = MasterLockState::load(dir.clone()).unwrap();
+        assert!(lock.set_biometric_hash(Some("h".into())).is_err(), "needs Master Lock");
+
+        lock.set_lock("Master123!", 5, false, 5).unwrap();
+        assert!(!lock.biometric_matches("h"));
+        assert!(lock.set_biometric_hash(Some("h".into())).unwrap().has_biometric);
+        assert!(lock.biometric_matches("h"));
+        assert!(!lock.biometric_matches("x"));
+
+        // Survives a reload from disk.
+        let reloaded = MasterLockState::load(dir.clone()).unwrap();
+        assert!(reloaded.biometric_matches("h"));
+
+        // Changing the passphrase turns it off.
+        lock.set_lock("Another123!", 5, false, 5).unwrap();
+        assert!(!lock.status().unwrap().has_biometric);
+        assert!(!lock.biometric_matches("h"));
+
+        // Not allowed together with a decoy; a decoy added later removes it.
+        lock.set_decoy_passphrase(Some("decoy-pass")).unwrap();
+        assert!(lock.set_biometric_hash(Some("h".into())).is_err());
+        lock.set_decoy_passphrase(None).unwrap();
+        lock.set_biometric_hash(Some("h".into())).unwrap();
+        lock.set_decoy_passphrase(Some("decoy-pass")).unwrap();
+        assert!(!lock.status().unwrap().has_biometric);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn master_lock_self_destroy_wipes_vault() {

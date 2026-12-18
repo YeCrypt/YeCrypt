@@ -5143,6 +5143,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "walkdir 3.1.1",
+ "windows",
+ "windows-future",
  "x25519-dalek",
  "xxhash-rust",
  "zeroize",

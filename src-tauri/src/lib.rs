@@ -21,6 +21,7 @@ pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
+pub mod hello;
 pub mod vault_diff;
 pub mod vault;
 pub mod watcher;
@@ -359,6 +360,10 @@ pub fn run() {
             commands::disk_import_folder,
             commands::get_cloud_status,
             commands::set_cloud_client_config,
+            commands::biometric_availability,
+            commands::enable_biometric_unlock,
+            commands::disable_biometric_unlock,
+            commands::unlock_with_biometric,
             commands::save_cloud_provider_settings,
             commands::connect_cloud_provider,
             commands::disconnect_cloud_provider,

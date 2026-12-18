@@ -1833,6 +1833,77 @@ pub async fn unlock_with_hardware_key(
 }
 
 #[tauri::command]
+pub async fn biometric_availability() -> Result<crate::hello::HelloAvailability> {
+    tokio::task::spawn_blocking(crate::hello::availability)
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))
+}
+
+/// Turns on Windows Hello unlock. Needs the real Master Lock passphrase and a Hello prompt, so
+/// nobody can enrol their own biometrics on a session that is already open.
+#[tauri::command]
+pub async fn enable_biometric_unlock(
+    window: tauri::WebviewWindow,
+    lock: State<'_, MasterLockState>,
+    passphrase: String,
+) -> Result<LockConfigPublic> {
+    let res = lock.verify_with_policy(&passphrase)?;
+    if !res.unlocked || res.is_decoy {
+        return Err(YeCryptError::AuthenticationFailed);
+    }
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    tokio::task::spawn_blocking(move || {
+        crate::hello::verify(hwnd, "Confirm to enable Windows Hello unlock for YeCrypt")
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+
+    let mut token = [0u8; 32];
+    rand_core::Rng::fill_bytes(&mut rand_core::UnwrapErr(rand::rngs::SysRng), &mut token);
+    crate::hello::store_token(&token)?;
+    let hash = crate::hello::token_hash_b64(&token);
+    match lock.set_biometric_hash(Some(hash)) {
+        Ok(cfg) => Ok(cfg),
+        Err(e) => {
+            crate::hello::delete_token();
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn disable_biometric_unlock(lock: State<'_, MasterLockState>) -> Result<LockConfigPublic> {
+    crate::hello::delete_token();
+    lock.set_biometric_hash(None)
+}
+
+/// Unlock by Windows Hello. Wrong or cancelled prompts don't count as failed passphrase attempts.
+#[tauri::command]
+pub async fn unlock_with_biometric(
+    window: tauri::WebviewWindow,
+    lock: State<'_, MasterLockState>,
+) -> Result<VerifyLockResult> {
+    if !lock.status()?.has_biometric {
+        return Err(YeCryptError::InvalidKey(
+            "Windows Hello unlock is not enabled.".into(),
+        ));
+    }
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let token = tokio::task::spawn_blocking(move || {
+        crate::hello::verify(hwnd, "Unlock YeCrypt")?;
+        crate::hello::read_token()
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    if !lock.biometric_matches(&crate::hello::token_hash_b64(&token)) {
+        return Err(YeCryptError::InvalidKey(
+            "The saved Windows Hello credential no longer matches. Unlock with your passphrase and enable it again.".into(),
+        ));
+    }
+    lock.reset_failed_attempts()
+}
+
+#[tauri::command]
 pub fn get_license_status(lic: State<'_, LicenseStore>) -> Result<LicenseStatus> {
     lic.status()
 }

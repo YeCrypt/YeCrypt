@@ -51,6 +51,7 @@ function AppShell() {
     hasDecoy: false,
     hasRecovery: false,
     recoveryCreatedAt: null,
+    hasBiometric: false,
   });
   const [isLocked, setIsLocked] = useState(false);
   const [panicToast, setPanicToast] = useState(false);
@@ -226,6 +227,7 @@ function AppShell() {
               hasDecoy: false,
               hasRecovery: false,
               recoveryCreatedAt: null,
+              hasBiometric: false,
             });
           }}
         />

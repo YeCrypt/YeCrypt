@@ -24,6 +24,7 @@ import {
   Usb,
 } from "lucide-react";
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
+import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
@@ -65,6 +66,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     hasDecoy: false,
     hasRecovery: false,
     recoveryCreatedAt: null,
+    hasBiometric: false,
   });
   const [masterPass, setMasterPass] = useState("");
   const [disablePass, setDisablePass] = useState("");
@@ -632,6 +634,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+
+      <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       <RecoveryKeyCard lockCfg={lockCfg} onChange={setLockCfg} />
 

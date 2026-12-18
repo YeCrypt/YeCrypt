@@ -173,6 +173,13 @@ export interface LockConfigPublic {
   hasDecoy: boolean;
   hasRecovery: boolean;
   recoveryCreatedAt: string | null;
+  hasBiometric: boolean;
+}
+
+export interface HelloAvailability {
+  available: boolean;
+  reason: string | null;
+  platform: string;
 }
 
 export interface VerifyLockResult {

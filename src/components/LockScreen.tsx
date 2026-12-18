@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import {
+import { Fingerprint,
   Eye,
   EyeOff,
   Flame,
@@ -35,6 +35,7 @@ export function LockScreen({
   const [failedCount, setFailedCount] = useState(0);
   const [destroyed, setDestroyed] = useState(false);
   const [hasHwUnlock, setHasHwUnlock] = useState(false);
+  const [hasHello, setHasHello] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recoverMode, setRecoverMode] = useState(false);
   const [recoveryText, setRecoveryText] = useState("");
@@ -45,10 +46,31 @@ export function LockScreen({
 
   useEffect(() => {
     api
+      .getLockStatus()
+      .then((cfg) => setHasHello(cfg.hasBiometric))
+      .catch(() => {});
+    api
       .listHardwareKeys()
       .then((list) => setHasHwUnlock(list.some((k) => k.unlockMasterLock)))
       .catch(() => {});
   }, []);
+
+  const handleHelloUnlock = async () => {
+    setError(null);
+    setChecking(true);
+    try {
+      const res = await api.unlockWithBiometric();
+      if (res.unlocked) {
+        setPassphrase("");
+        setFailedCount(0);
+        onUnlocked();
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const handleHardwareUnlock = async () => {
     setError(null);
@@ -356,6 +378,27 @@ export function LockScreen({
             >
               Forgot passphrase? Use recovery key
             </button>
+
+            {hasHello && (
+              <>
+                <div className="relative flex items-center py-1">
+                  <div className="h-px flex-1 bg-white/10" />
+                  <span className="px-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+                    or
+                  </span>
+                  <div className="h-px flex-1 bg-white/10" />
+                </div>
+                <button
+                  type="button"
+                  disabled={checking}
+                  onClick={() => void handleHelloUnlock()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400/50 hover:bg-emerald-500/20 disabled:opacity-45"
+                >
+                  <Fingerprint className="h-4 w-4 text-emerald-300" />
+                  Unlock with Windows Hello
+                </button>
+              </>
+            )}
 
             {hasHwUnlock && (
               <>
