@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod license;
 pub mod lock;
 pub mod notes;
+pub mod password_health;
 pub mod passwords;
 pub mod portable;
 pub mod trace_cleaner;
@@ -363,6 +364,7 @@ pub fn run() {
             commands::get_auto_sync_status,
             commands::configure_auto_sync,
             commands::clear_auto_sync_session,
+            password_health::analyze_password_health,
             jobs::enqueue_job,
             jobs::list_jobs,
             jobs::cancel_job,

@@ -766,3 +766,49 @@ export type JobSpec =
   | { kind: "encrypt"; req: EncryptRequest }
   | { kind: "shred"; path: string; passes: number }
   | { kind: "cloudUpload"; provider: CloudProvider; localPath: string };
+
+export interface HealthEntryRef {
+  id: string;
+  service: string;
+  username: string;
+}
+
+export interface WeakEntry extends HealthEntryRef {
+  score: number;
+  verdict: string;
+  warnings: string[];
+}
+
+export interface ReuseGroup {
+  entries: HealthEntryRef[];
+}
+
+export interface OldEntry extends HealthEntryRef {
+  ageDays: number;
+  updatedAt: string;
+}
+
+export interface TotpRef {
+  id: string;
+  issuer: string;
+  account: string;
+}
+
+export interface TotpBackupStatus {
+  total: number;
+  unbacked: TotpRef[];
+  lastBackupAt: string | null;
+}
+
+export interface PasswordHealthReport {
+  totalEntries: number;
+  analyzed: number;
+  skipped: number;
+  score: number;
+  verdict: string;
+  maxAgeDays: number;
+  weak: WeakEntry[];
+  reused: ReuseGroup[];
+  old: OldEntry[];
+  totp: TotpBackupStatus;
+}

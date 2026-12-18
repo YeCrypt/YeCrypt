@@ -18,6 +18,7 @@ import {
   FolderCog,
   HardDrive,
   Hash,
+  HeartPulse,
   History,
   Info,
   KeyRound,
@@ -73,6 +74,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
+      { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/env", label: "Env Variables", icon: FileCode2 },

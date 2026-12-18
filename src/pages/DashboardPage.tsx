@@ -14,6 +14,7 @@ import {
   FolderCog,
   HardDrive,
   Hash,
+  HeartPulse,
   History,
   Info,
   KeyRound,
@@ -40,7 +41,7 @@ const quickActionGroups = [
       {
         to: "/encrypt",
         title: "Encrypt Files & Folders",
-        desc: "ML-KEM-1024 + XChaCha20",
+        desc: "ML-KEM-1024 + XChaCha20 · queued",
         icon: Lock,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -99,6 +100,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/health",
+        title: "Password Health",
+        desc: "Weak, reused, stale & 2FA backup",
+        icon: HeartPulse,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
         to: "/authenticator",
         title: "Authenticator (2FA)",
         desc: "TOTP / HOTP, QR & backup",
@@ -129,7 +137,7 @@ const quickActionGroups = [
       {
         to: "/cloud",
         title: "Cloud Sync",
-        desc: "Google Drive & Dropbox (OAuth)",
+        desc: "Google Drive & Dropbox · batch upload",
         icon: Cloud,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -169,7 +177,7 @@ const quickActionGroups = [
       {
         to: "/shredder",
         title: "Secure Shredder",
-        desc: "1 / 3 / 7-pass file wipe",
+        desc: "1 / 3 / 7-pass wipe · cancellable",
         icon: Flame,
         accent: "text-rose-400 bg-rose-500/10",
       },
@@ -275,7 +283,11 @@ export function DashboardPage() {
           <span>YeCrypt Dashboard</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Live post-quantum vault status and quick access to security tools.
+          Live post-quantum vault status and quick access to security tools. Press{" "}
+          <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+            Ctrl K
+          </kbd>{" "}
+          to search every tool.
         </p>
       </header>
 

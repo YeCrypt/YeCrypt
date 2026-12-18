@@ -1,0 +1,372 @@
+//! Password health report: weak, reused and stale passwords, plus 2FA (TOTP) accounts that
+//! no backup covers yet.
+//!
+//! The report never contains a password. Reuse is detected by grouping SHA-256 digests of the
+//! decrypted passwords inside the process, and only the entry labels leave this module.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::audit::read_last_backup_timestamp;
+use crate::authenticator::{AuthenticatorVault, OtpCodeView};
+use crate::crypto::password_check::check_password_offline;
+use crate::crypto::pqc::StoredKeyRecord;
+use crate::error::{Result, YeCryptError};
+use crate::passwords::{DecryptedPasswordEntry, PasswordVault};
+use crate::vault::KeyVault;
+use crate::ActiveVaultPaths;
+
+/// Passwords scoring below this (0-100, see `password_check`) are reported as weak.
+const WEAK_SCORE_BELOW: u8 = 50;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryRef {
+    pub id: String,
+    pub service: String,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeakEntry {
+    #[serde(flatten)]
+    pub entry: EntryRef,
+    pub score: u8,
+    pub verdict: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReuseGroup {
+    pub entries: Vec<EntryRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldEntry {
+    #[serde(flatten)]
+    pub entry: EntryRef,
+    pub age_days: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpRef {
+    pub id: String,
+    pub issuer: String,
+    pub account: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpBackupStatus {
+    pub total: usize,
+    /// Accounts added after the last backup (or all of them if there was never a backup).
+    pub unbacked: Vec<TotpRef>,
+    pub last_backup_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordHealthReport {
+    pub total_entries: usize,
+    /// Entries that could be decrypted and checked.
+    pub analyzed: usize,
+    /// Entries that could not be decrypted with the supplied passphrases.
+    pub skipped: usize,
+    pub score: u8,
+    pub verdict: String,
+    pub max_age_days: u32,
+    pub weak: Vec<WeakEntry>,
+    pub reused: Vec<ReuseGroup>,
+    pub old: Vec<OldEntry>,
+    pub totp: TotpBackupStatus,
+}
+
+fn entry_ref(e: &DecryptedPasswordEntry) -> EntryRef {
+    EntryRef {
+        id: e.id.clone(),
+        service: e.service.clone(),
+        username: e.username.clone(),
+    }
+}
+
+fn parse_time(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc))
+}
+
+fn totp_status(otps: &[OtpCodeView], last_backup: Option<&str>) -> TotpBackupStatus {
+    let backup_time = last_backup.and_then(parse_time);
+    let unbacked = otps
+        .iter()
+        .filter(|o| match (backup_time, parse_time(&o.created_at)) {
+            (Some(backup), Some(created)) => created > backup,
+            // No backup yet, or an unreadable timestamp: do not claim it is covered.
+            _ => true,
+        })
+        .map(|o| TotpRef {
+            id: o.id.clone(),
+            issuer: o.issuer.clone(),
+            account: o.account.clone(),
+        })
+        .collect();
+    TotpBackupStatus {
+        total: otps.len(),
+        unbacked,
+        last_backup_at: last_backup.map(str::to_string),
+    }
+}
+
+/// Pure analysis step (no I/O), so it can be tested without a vault.
+pub fn analyze(
+    entries: &[DecryptedPasswordEntry],
+    total_entries: usize,
+    otps: &[OtpCodeView],
+    last_backup: Option<&str>,
+    now: DateTime<Utc>,
+    max_age_days: u32,
+) -> PasswordHealthReport {
+    let mut weak = Vec::new();
+    let mut old = Vec::new();
+    let mut by_digest: HashMap<[u8; 32], Vec<&DecryptedPasswordEntry>> = HashMap::new();
+
+    for e in entries {
+        let check = check_password_offline(&e.password);
+        if check.score < WEAK_SCORE_BELOW || check.is_common_breach {
+            weak.push(WeakEntry {
+                entry: entry_ref(e),
+                score: check.score,
+                verdict: check.verdict,
+                warnings: check.warnings,
+            });
+        }
+
+        let stamp = if e.updated_at.is_empty() { &e.created_at } else { &e.updated_at };
+        if let Some(changed) = parse_time(stamp) {
+            let age_days = (now - changed).num_days();
+            if age_days >= max_age_days as i64 {
+                old.push(OldEntry {
+                    entry: entry_ref(e),
+                    age_days,
+                    updated_at: stamp.clone(),
+                });
+            }
+        }
+
+        if !e.password.is_empty() {
+            let digest: [u8; 32] = Sha256::digest(e.password.as_bytes()).into();
+            by_digest.entry(digest).or_default().push(e);
+        }
+    }
+
+    let mut reused: Vec<ReuseGroup> = by_digest
+        .into_values()
+        .filter(|g| g.len() > 1)
+        .map(|g| ReuseGroup {
+            entries: g.into_iter().map(entry_ref).collect(),
+        })
+        .collect();
+    reused.sort_by(|a, b| b.entries.len().cmp(&a.entries.len()));
+
+    weak.sort_by_key(|w| w.score);
+    old.sort_by(|a, b| b.age_days.cmp(&a.age_days));
+
+    let totp = totp_status(otps, last_backup);
+
+    let analyzed = entries.len();
+    let reused_entries: usize = reused.iter().map(|g| g.entries.len()).sum();
+    let score: u8 = if analyzed == 0 && totp.unbacked.is_empty() {
+        100
+    } else {
+        let n = analyzed.max(1) as f64;
+        let mut s = 100.0;
+        s -= 40.0 * weak.len() as f64 / n;
+        s -= 30.0 * reused_entries as f64 / n;
+        s -= 15.0 * old.len() as f64 / n;
+        if !totp.unbacked.is_empty() {
+            s -= 15.0;
+        }
+        s.round().clamp(0.0, 100.0) as u8
+    };
+
+    let verdict = match score {
+        0..=49 => "At risk",
+        50..=74 => "Needs attention",
+        75..=89 => "Good",
+        _ => "Excellent",
+    }
+    .to_string();
+
+    PasswordHealthReport {
+        total_entries,
+        analyzed,
+        skipped: total_entries.saturating_sub(analyzed),
+        score,
+        verdict,
+        max_age_days,
+        weak,
+        reused,
+        old,
+        totp,
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HealthProgress {
+    done: usize,
+    total: usize,
+}
+
+#[tauri::command]
+pub async fn analyze_password_health(
+    app: AppHandle,
+    keys: State<'_, KeyVault>,
+    passwords: State<'_, PasswordVault>,
+    auth: State<'_, AuthenticatorVault>,
+    paths: State<'_, ActiveVaultPaths>,
+    key_passphrases: HashMap<String, String>,
+    entry_passphrase: String,
+    max_age_days: u32,
+) -> Result<PasswordHealthReport> {
+    let metadata = passwords.list_metadata()?;
+
+    let mut records: HashMap<String, StoredKeyRecord> = HashMap::new();
+    for k in keys.list()? {
+        records.insert(k.id.clone(), keys.get(&k.id)?);
+    }
+
+    let otps = auth.list_codes(None)?;
+    let last_backup = read_last_backup_timestamp(&paths.active_dir);
+    let vault = (*passwords).clone();
+
+    tokio::task::spawn_blocking(move || {
+        let total = metadata.len();
+        let mut decrypted = Vec::with_capacity(total);
+        for (i, m) in metadata.iter().enumerate() {
+            if let Some(record) = records.get(&m.key_id) {
+                let key_pass = key_passphrases.get(&m.key_id).map(String::as_str);
+                if let Ok(entry) = vault.decrypt_entry(&m.id, record, key_pass, &entry_passphrase) {
+                    decrypted.push(entry);
+                }
+            }
+            let _ = app.emit(
+                "health://progress",
+                HealthProgress { done: i + 1, total },
+            );
+        }
+        Ok(analyze(
+            &decrypted,
+            total,
+            &otps,
+            last_backup.as_deref(),
+            Utc::now(),
+            max_age_days.max(1),
+        ))
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Duration;
+
+    fn entry(id: &str, service: &str, password: &str, updated: DateTime<Utc>) -> DecryptedPasswordEntry {
+        DecryptedPasswordEntry {
+            id: id.into(),
+            key_id: "k".into(),
+            service: service.into(),
+            username: "me".into(),
+            password: password.into(),
+            url: String::new(),
+            category: "Login".into(),
+            notes: String::new(),
+            created_at: updated.to_rfc3339(),
+            updated_at: updated.to_rfc3339(),
+        }
+    }
+
+    fn otp(id: &str, created: DateTime<Utc>) -> OtpCodeView {
+        use crate::authenticator::{OtpAlgorithm, OtpType};
+        OtpCodeView {
+            id: id.into(),
+            issuer: "GitHub".into(),
+            account: "me".into(),
+            category: "General".into(),
+            otp_type: OtpType::Totp,
+            algorithm: OtpAlgorithm::Sha1,
+            digits: 6,
+            period: 30,
+            counter: 0,
+            code: "000000".into(),
+            remaining_seconds: 10,
+            otpauth_uri: String::new(),
+            created_at: created.to_rfc3339(),
+        }
+    }
+
+    #[test]
+    fn detects_weak_reused_and_old_without_leaking_passwords() {
+        let now = Utc::now();
+        let strong = "Tr0ub4dor&3-horse-staple-Zq9!";
+        let entries = vec![
+            entry("1", "Bank", "123456", now),
+            entry("2", "Mail", strong, now - Duration::days(400)),
+            entry("3", "Shop", strong, now - Duration::days(10)),
+            entry("4", "Blog", "Unique-Passphrase-77!x#Kd", now),
+        ];
+        let r = analyze(&entries, 5, &[], None, now, 180);
+
+        assert_eq!(r.analyzed, 4);
+        assert_eq!(r.skipped, 1);
+        assert_eq!(r.weak.len(), 1);
+        assert_eq!(r.weak[0].entry.service, "Bank");
+        assert_eq!(r.reused.len(), 1);
+        let mut names: Vec<_> = r.reused[0].entries.iter().map(|e| e.service.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["Mail", "Shop"]);
+        assert_eq!(r.old.len(), 1);
+        assert_eq!(r.old[0].entry.service, "Mail");
+        assert!(r.old[0].age_days >= 399);
+
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(!json.contains(strong) && !json.contains("123456"), "report must not contain passwords");
+    }
+
+    #[test]
+    fn totp_backup_coverage() {
+        let now = Utc::now();
+        let backup = now - Duration::days(5);
+        let otps = vec![otp("old", now - Duration::days(30)), otp("new", now - Duration::days(1))];
+
+        let covered = analyze(&[], 0, &otps, Some(&backup.to_rfc3339()), now, 180);
+        assert_eq!(covered.totp.total, 2);
+        assert_eq!(covered.totp.unbacked.len(), 1);
+        assert_eq!(covered.totp.unbacked[0].id, "new");
+
+        let never = analyze(&[], 0, &otps, None, now, 180);
+        assert_eq!(never.totp.unbacked.len(), 2);
+        assert!(never.score < 100);
+    }
+
+    #[test]
+    fn clean_vault_scores_100() {
+        let now = Utc::now();
+        let entries = vec![
+            entry("1", "A", "Alpha-Passphrase-91!x#Kd", now),
+            entry("2", "B", "Bravo-Passphrase-42@y$Le", now),
+        ];
+        let r = analyze(&entries, 2, &[], None, now, 180);
+        assert_eq!((r.score, r.verdict.as_str()), (100, "Excellent"));
+        assert_eq!(analyze(&[], 0, &[], None, now, 180).score, 100);
+    }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, Info, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { Cpu, Info, Keyboard, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "react-router";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { api } from "../lib/tauri";
@@ -20,7 +20,7 @@ const cryptoStack = [
   },
   {
     label: "Key Derivation & Password Audit",
-    value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512 · Offline Check",
+    value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512 · Offline Strength Check",
   },
   {
     label: "Container & Compression",
@@ -54,13 +54,27 @@ const cryptoStack = [
     label: "Integrity, Hashing & Audit",
     value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig)",
   },
+  {
+    label: "Password Health",
+    value: "Weak · Reused · Stale Detection · 2FA Backup Coverage · Analyzed Locally",
+  },
+  {
+    label: "Automation & Task Queue",
+    value: "yec CLI (hash · notes · passwords · env run · totp) · Cancellable Encrypt / Shred / Upload Queue",
+  },
+];
+
+const shortcuts = [
+  { keys: "Ctrl + K", action: "Search every tool" },
+  { keys: "Ctrl + B", action: "Collapse or expand the sidebar" },
+  { keys: "Ctrl + Shift + L", action: "Panic lock: clear clipboard, wipe sessions, cancel running tasks" },
 ];
 
 const guarantees = [
   {
     icon: ShieldCheck,
     title: "Local Cryptography & Zero-Knowledge Sync",
-    desc: "All encryption, Zstd compression, secret scanning, and 2FA codes run locally. Optional Google Drive & Dropbox sync uploads only sealed ciphertexts.",
+    desc: "All encryption, Zstd compression, secret scanning, password health checks, and 2FA codes run locally. Optional Google Drive & Dropbox sync uploads only sealed ciphertexts.",
   },
   {
     icon: Lock,
@@ -138,6 +152,27 @@ export function AboutPage() {
             </div>
           );
         })}
+      </section>
+
+      {/* Keyboard Shortcuts */}
+      <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-2.5">
+          <Keyboard className="h-5 w-5 text-cyan-400" />
+          <h3 className="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
+        </div>
+        <ul className="grid gap-2 sm:grid-cols-3">
+          {shortcuts.map((s) => (
+            <li
+              key={s.keys}
+              className="rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3"
+            >
+              <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                {s.keys}
+              </kbd>
+              <p className="mt-1.5 text-xs text-zinc-400">{s.action}</p>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* Cryptographic Stack */}

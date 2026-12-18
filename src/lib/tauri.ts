@@ -52,6 +52,7 @@ import type {
   PasswordCheckReport,
   PasswordCsvImportResult,
   PasswordEntryMetadata,
+  PasswordHealthReport,
   PathInfo,
   PortableStatus,
   SecurityAuditReport,
@@ -465,6 +466,18 @@ export const api = {
     passphrase: string | null;
   }) => invoke<AutoSyncStatus>("configure_auto_sync", params),
   clearAutoSyncSession: () => invoke<void>("clear_auto_sync_session"),
+  analyzePasswordHealth: (
+    keyPassphrases: Record<string, string>,
+    entryPassphrase: string,
+    maxAgeDays: number
+  ) =>
+    invoke<PasswordHealthReport>("analyze_password_health", {
+      keyPassphrases,
+      entryPassphrase,
+      maxAgeDays,
+    }),
+  onHealthProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
+    listen<{ done: number; total: number }>("health://progress", (event) => cb(event.payload)),
   enqueueJob: (spec: JobSpec) => invoke<JobInfo>("enqueue_job", { spec }),
   listJobs: () => invoke<JobInfo[]>("list_jobs"),
   cancelJob: (id: number) => invoke<void>("cancel_job", { id }),
