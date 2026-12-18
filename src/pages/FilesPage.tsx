@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useVaultSession } from "../lib/session";
+import { Modal } from "../components/Modal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { useProtectedItems, type ProtectedKind } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
@@ -68,6 +69,7 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
   const [expiresAt, setExpiresAt] = useState("");
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
   const [editLabel, setEditLabel] = useState("");
   const [editExpiry, setEditExpiry] = useState("");
 
@@ -112,6 +114,7 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
     key.hasPassphrase ? (getKeyPassphrase(key.id) ?? (keyPassphrase || null)) : null;
 
   const resetForm = () => {
+    setShowAdd(false);
     setLabel("");
     setComment("");
     setExpiresAt("");
@@ -278,7 +281,8 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="space-y-3">
+        <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-bold tracking-tight text-white">
           {tab === "ssh" ? "SSH Keys" : "Encrypted Files"}
         </h1>
@@ -287,6 +291,11 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
             ? "Keep SSH keys in the vault and load them into ssh-agent only when you need them, for a limited time."
             : "Keep a passport scan or a contract inside the vault, with an expiry date that reminds you to renew it."}
         </p>
+        </div>
+        <button type="button" onClick={() => setShowAdd(true)} className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110">
+          <Plus className="h-4 w-4" />
+          {tab === "ssh" ? "Add SSH Key" : "Store File"}
+        </button>
       </header>
 
       <section className="grid gap-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 md:grid-cols-3">
@@ -334,7 +343,7 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
         </div>
       </section>
 
-      {error && (
+      {error && !showAdd && (
         <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <span>{error}</span>
@@ -346,7 +355,9 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
         </div>
       )}
 
-      <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
+      {showAdd && (
+      <Modal title={tab === "ssh" ? "Add an SSH key" : "Store a file"} wide onClose={() => setShowAdd(false)}>
+      <section className="space-y-3">
         <h2 className="text-sm font-semibold text-white">
           {tab === "ssh" ? "Add an SSH key" : "Store a file"}
         </h2>
@@ -423,6 +434,9 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
           )}
         </div>
       </section>
+      {error && <p className="text-xs text-rose-300">{error}</p>}
+      </Modal>
+      )}
 
       {tab === "ssh" && (
         <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] px-5 py-3.5">

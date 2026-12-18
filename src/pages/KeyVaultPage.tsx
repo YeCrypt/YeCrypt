@@ -21,6 +21,7 @@ import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
 import { estimateEntropy } from "../lib/entropy";
 import { useTauriDrop } from "../hooks/useTauriDrop";
+import { Modal } from "../components/Modal";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { QrCodeModal } from "../components/QrCodeModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
@@ -28,6 +29,7 @@ import { MasterPassField, useMasterGate } from "../components/MasterConfirm";
 import type { KeyPairSummary } from "../types/crypto";
 
 export function KeyVaultPage() {
+  const [showForm, setShowForm] = useState(false);
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [label, setLabel] = useState("");
   const [protectKey, setProtectKey] = useState(false);
@@ -81,6 +83,7 @@ export function KeyVaultPage() {
       setLabel("");
       setPassphrase("");
       setProtectKey(false);
+      setShowForm(false);
       await load();
     } catch (err) {
       setError(String(err));
@@ -166,7 +169,7 @@ export function KeyVaultPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="space-y-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-2xl font-bold tracking-tight text-white">
             Post-Quantum Key Vault
@@ -175,12 +178,16 @@ export function KeyVaultPage() {
             Generate and manage hybrid ML-KEM-1024 (NIST FIPS 203) + X25519 keypairs with Argon2id protection.
           </p>
         </div>
-        <div className="ml-auto flex shrink-0 items-center justify-end">
+        <div className="flex w-full flex-wrap items-center gap-2.5">
+          <button type="button" onClick={() => setShowForm(true)} className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110">
+            <Plus className="h-4 w-4" />
+            New Keypair
+          </button>
           <button
             type="button"
             disabled={busy || keys.length === 0}
             onClick={() => setConfirmClear(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+            className="ml-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear Vault
@@ -195,10 +202,9 @@ export function KeyVaultPage() {
         </div>
       )}
 
-      <form
-        onSubmit={handleGenerate}
-        className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl"
-      >
+      {showForm && (
+      <Modal title="Generate keypair" wide onClose={() => setShowForm(false)}>
+      <form onSubmit={handleGenerate} className="space-y-4">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
           Generate New ML-KEM-1024 + X25519 Keypair
         </h3>
@@ -285,9 +291,12 @@ export function KeyVaultPage() {
             {busy ? "Generating keys..." : "Generate Post-Quantum Keypair"}
           </button>
         </div>
+        {error && <p className="text-xs text-rose-300">{error}</p>}
       </form>
+      </Modal>
+      )}
 
-      {error && (
+      {error && !showForm && (
         <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <span>{error}</span>
