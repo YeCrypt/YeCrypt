@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
@@ -128,6 +129,20 @@ function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, [triggerPanicLock]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen("tray://lock-vault", () => {
+      triggerPanicLock();
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
   }, [triggerPanicLock]);
 
   return (

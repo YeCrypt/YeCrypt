@@ -33,7 +33,9 @@ use lock::{BinaryAttemptTracker, MasterLockState};
 use notes::NotesVault;
 use passwords::PasswordVault;
 use portable::resolve_active_vault_dir;
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 use vault::KeyVault;
 use watcher::WatchFolderState;
 use webdav_mount::MountedDiskManager;
@@ -148,7 +150,76 @@ pub fn run() {
             app.manage(MountedDiskManager::new());
             app.manage(EphemeralTracker(Mutex::new(Vec::new())));
             app.manage(PendingLaunch(Mutex::new(parse_launch_action())));
+
+            let show_item = MenuItem::with_id(app, "show", "Open YeCrypt", true, None::<&str>)?;
+            let lock_item = MenuItem::with_id(
+                app,
+                "lock",
+                "Lock Vault & Dismount Disks",
+                true,
+                None::<&str>,
+            )?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit YeCrypt", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &lock_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&tray_menu)
+                .tooltip("YeCrypt — Post-Quantum Vault")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "lock" => {
+                        if let Some(disks) = app.try_state::<MountedDiskManager>() {
+                            let _ = disks.dismount_all();
+                        }
+                        let _ = app.emit("tray://lock-vault", ());
+                    }
+                    "quit" => {
+                        if let Some(disks) = app.try_state::<MountedDiskManager>() {
+                            let _ = disks.dismount_all();
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false) {
+                                let _ = win.set_focus();
+                            } else {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            tray_builder.build(app)?;
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_path_info,
