@@ -6,7 +6,6 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
-  Database,
   Download,
   ExternalLink,
   KeyRound,
@@ -148,12 +147,24 @@ function ProviderIcon({
     );
   }
   if (provider === "sftp") return <Server className={`${className} text-emerald-300`} aria-hidden="true" />;
-  if (provider === "s3" || provider === "r2") {
+  if (provider === "s3") {
+    // Simplified Amazon S3 bucket mark.
     return (
-      <Database
-        className={`${className} ${provider === "s3" ? "text-amber-400" : "text-orange-400"}`}
-        aria-hidden="true"
-      />
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        <path d="M3 5.5C3 4.1 7 3 12 3s9 1.1 9 2.5S17 8 12 8 3 6.9 3 5.5z" fill="#e25444" />
+        <path d="M3 5.5 5 19.2c.2 1 3.1 1.8 7 1.8s6.8-.8 7-1.8L21 5.5C21 6.9 17 8 12 8S3 6.9 3 5.5z" fill="#7b1d13" />
+        <path d="M5.3 8.5c1.7.8 4 1.2 6.7 1.2s5-.4 6.7-1.2l-1.5 10.7c-.1.4-2.4 1-5.2 1s-5.1-.6-5.2-1z" fill="#58150d" opacity=".55" />
+        <ellipse cx="12" cy="5.5" rx="9" ry="2.5" fill="#f4b3a8" opacity=".35" />
+      </svg>
+    );
+  }
+  if (provider === "r2") {
+    // Simplified Cloudflare cloud mark.
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        <path d="M17.6 18.5H5.2a3.2 3.2 0 0 1-.4-6.4A5.4 5.4 0 0 1 15 10.2a4.2 4.2 0 0 1 2.6 8.3z" fill="#f6821f" />
+        <path d="M18.6 12.4a3.9 3.9 0 0 0-1.1.2l-.3.1-.2.6c-.2.9-.1 1.6.3 2l.3.3h3.3a3 3 0 0 0 .5-.1 2.3 2.3 0 0 0-1-3.1z" fill="#fbad41" />
+      </svg>
     );
   }
   return (
