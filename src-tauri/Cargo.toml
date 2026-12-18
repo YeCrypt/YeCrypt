@@ -18,6 +18,10 @@ path = "src/main.rs"
 name = "yec"
 path = "src/bin/yec.rs"
 
+[[bin]]
+name = "yec-bridge"
+path = "src/bin/yec_bridge.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

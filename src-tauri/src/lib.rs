@@ -29,6 +29,7 @@ pub mod integrity;
 pub mod integrity_repair;
 pub mod notify;
 pub mod decoy_seed;
+pub mod browser_bridge;
 pub mod contacts;
 pub mod decoys;
 pub mod sas_words;
@@ -238,6 +239,8 @@ pub fn run() {
             }
             app.manage(guest::ReadOnlyState::default());
             app.manage(notify::NotifyState::load(app_data_dir.clone()));
+            app.manage(browser_bridge::BridgeState::load(app_data_dir.clone()));
+            browser_bridge::start(app.handle().clone());
             notify::spawn_checker(app.handle().clone());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
             at_rest::start_memory_lock_watcher(app.handle().clone());
@@ -532,6 +535,11 @@ pub fn run() {
             decoy_seed::get_decoy_health,
             decoy_seed::test_decoy_vault,
             decoy_seed::refresh_decoy_vault,
+            browser_bridge::get_browser_bridge_status,
+            browser_bridge::set_browser_bridge,
+            browser_bridge::set_browser_hosts,
+            browser_bridge::set_browser_extension_ids,
+            browser_bridge::set_browser_auto_fill,
             contacts::list_contacts,
             contacts::set_contact_signing_key,
             contacts::list_contact_groups,

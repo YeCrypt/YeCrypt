@@ -1343,3 +1343,16 @@ export interface LanFetchResult {
   passphrase: string;
   bytes: number;
 }
+
+export interface BrowserBridgeStatus {
+  enabled: boolean;
+  running: boolean;
+  bridgePath: string | null;
+  bridgeFound: boolean;
+  hosts: { browser: string; registered: boolean }[];
+  chromeId: string;
+  extraIds: string[];
+  autoFill: boolean;
+  firefoxId: string;
+  platformSupported: boolean;
+}

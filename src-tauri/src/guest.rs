@@ -72,6 +72,9 @@ pub fn decoy_blocked(command: &str) -> bool {
         "get_decoy_health",
         "test_decoy_vault",
         "refresh_decoy_vault",
+        "set_browser_bridge",
+        "set_browser_hosts",
+        "set_browser_auto_fill",
     ];
     EXACT.contains(&command)
         || ["recovery", "at_rest", "biometric", "hello", "fido"].iter().any(|k| command.contains(k))

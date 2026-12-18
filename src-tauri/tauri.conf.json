@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.yecrypt.app",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/prepare-sidecars.mjs debug && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "node scripts/prepare-sidecars.mjs release && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -28,6 +28,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": ["binaries/yec", "binaries/yec-bridge"],
     "publisher": "YeDawa",
     "copyright": "Copyright © 2026 YeDawa",
     "icon": [

@@ -24,6 +24,7 @@ import {
   Usb,
 } from "lucide-react";
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
+import { BrowserExtensionCard } from "../components/BrowserExtensionCard";
 import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
@@ -641,6 +642,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       </section>
 
       <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
+
+      <BrowserExtensionCard />
 
 
       {/* Hardware Security Keys (YubiKey / FIDO2) */}

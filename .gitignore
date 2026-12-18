@@ -34,3 +34,12 @@ src-tauri/gen/
 src-tauri/target/
 src-tauri/target-dev/
 src-tauri/WixTools/
+
+# Sidecar programs built by scripts/prepare-sidecars.mjs
+src-tauri/binaries/
+dist-ext/
+yecrypt-extension.zip
+
+# Ignore browsers extensions
+scripts/
+browser-extension/
