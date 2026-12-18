@@ -22,7 +22,7 @@ const KIND_ICON: Record<JobKind, typeof Lock> = {
   cloudUpload: Cloud,
 };
 
-const isActive = (j: JobInfo) => j.status === "queued" || j.status === "running";
+export const isActive = (j: JobInfo) => j.status === "queued" || j.status === "running";
 
 function barColor(job: JobInfo): string {
   if (job.status === "failed") return "bg-rose-500";
@@ -31,7 +31,7 @@ function barColor(job: JobInfo): string {
   return job.kind === "shred" ? "bg-rose-400" : "bg-cyan-400";
 }
 
-function JobRow({ job, onCancel }: { job: JobInfo; onCancel: (id: number) => void }) {
+export function JobRow({ job, onCancel }: { job: JobInfo; onCancel: (id: number) => void }) {
   const Icon = KIND_ICON[job.kind] ?? Lock;
   const active = isActive(job);
   const sized = job.totalBytes > 0 && job.status === "running";

@@ -46,9 +46,8 @@ import {
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
-import { JobQueuePanel } from "./JobQueuePanel";
 import { api } from "../lib/tauri";
-import { BackgroundTasks } from "./BackgroundTasks";
+import { StatusCenter } from "./StatusCenter";
 import { GlobalFileDrop } from "./GlobalFileDrop";
 import { PasswordGeneratorModal } from "./PasswordGeneratorModal";
 import { getClipboardSeconds, scheduleClipboardClear } from "../lib/clipboard";
@@ -386,7 +385,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
             .catch(() => {});
         }}
       />
-      <JobQueuePanel />
       {tip && sidebarHidden && (
         <div
           role="tooltip"
@@ -612,6 +610,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                 <span>Lock</span>
               </button>
             )}
+            <StatusCenter />
             <div ref={menuRef} className="relative ml-1">
               <button
                 type="button"
@@ -694,7 +693,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
           </div>
         </header>
 
-        <BackgroundTasks />
         {readOnly && (
           <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2 text-xs text-amber-100">
             <span className="flex items-center gap-2">
