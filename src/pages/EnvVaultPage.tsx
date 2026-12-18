@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
+import { trackTask } from "../lib/bgTasks";
 import { api, formatBytes } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
@@ -299,6 +300,7 @@ export function EnvVaultPage() {
     setBusy(true);
     try {
       const next: Record<string, DecryptedEnvEntry> = { ...unlocked };
+      await trackTask("Unlocking .env entries", "/env", async () => {
       for (const m of metadata) {
         if (next[m.id]) continue;
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
@@ -319,6 +321,7 @@ export function EnvVaultPage() {
         next[m.id] = dec;
         done += 1;
       }
+      });
       setUnlocked(next);
     } catch (err) {
       setError(String(err));

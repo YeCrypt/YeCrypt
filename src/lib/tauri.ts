@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { trackTask } from "./bgTasks";
+
+/** `invoke`, but listed in the status center while it runs. */
+function tracked<T>(label: string, route: string, cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return trackTask(label, route, () => invoke<T>(cmd, args));
+}
 import type {
   AddOtpRequest,
   ArchiveListingResult,
@@ -107,12 +113,12 @@ import type {
 export const api = {
   getPathInfo: (path: string) => invoke<PathInfo>("get_path_info", { path }),
   encryptTarget: (req: EncryptRequest) => invoke<EncryptResult>("encrypt_target", { req }),
-  decryptTarget: (req: DecryptRequest) => invoke<DecryptResult>("decrypt_target", { req }),
+  decryptTarget: (req: DecryptRequest) => tracked<DecryptResult>("Decrypting", "/decrypt", "decrypt_target", { req }),
   listYecArchive: (req: DecryptRequest) => invoke<ArchiveListingResult>("list_yec_archive", { req }),
   previewYecInMemory: (req: DecryptRequest) =>
     invoke<InMemoryPreviewResult>("preview_yec_in_memory", { req }),
   inspectTarget: (filePath: string) => invoke<InspectReport>("inspect_target", { filePath }),
-  hashFile: (filePath: string) => invoke<FileHashesReport>("hash_file", { filePath }),
+  hashFile: (filePath: string) => tracked<FileHashesReport>("Hashing a file", "/hashes", "hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>
     invoke<void>("export_checksums", { destPath, content }),
   verifyChecksums: (manifestPath: string) =>
@@ -157,12 +163,12 @@ export const api = {
     invoke<WindowsIntegrationStatus>("set_windows_integration", { enable }),
   listKeys: () => invoke<KeyPairSummary[]>("list_keys"),
   generateKey: (label: string, passphrase: string | null) =>
-    invoke<KeyPairSummary>("generate_key", { label, passphrase }),
+    tracked<KeyPairSummary>("Generating a PQC key", "/keys", "generate_key", { label, passphrase }),
   deleteKey: (keyId: string) => invoke<void>("delete_key", { keyId }),
   clearKeyVault: () => invoke<number>("clear_key_vault"),
   exportKey: (keyId: string, destPath: string) =>
     invoke<void>("export_key", { keyId, destPath }),
-  importKey: (srcPath: string) => invoke<KeyPairSummary>("import_key", { srcPath }),
+  importKey: (srcPath: string) => tracked<KeyPairSummary>("Importing a PQC key", "/keys", "import_key", { srcPath }),
   listSigningKeys: () => invoke<SigningKeySummary[]>("list_signing_keys"),
   generateSigningKey: (label: string, passphrase: string | null) =>
     invoke<SigningKeySummary>("generate_signing_key", { label, passphrase }),
@@ -194,7 +200,7 @@ export const api = {
     category: string,
     content: string
   ) =>
-    invoke<DecryptedNote>("save_secure_note", {
+    tracked<DecryptedNote>("Saving a secure note", "/notes", "save_secure_note", {
       keyId,
       notePassphrase,
       noteId,
@@ -229,7 +235,7 @@ export const api = {
     url: string;
     category: string;
     notes: string;
-  }) => invoke<PasswordEntryMetadata>("save_password_entry", params),
+  }) => tracked<PasswordEntryMetadata>("Saving a password", "/passwords", "save_password_entry", params),
   decryptPasswordEntry: (
     entryId: string,
     keyId: string,
@@ -254,7 +260,7 @@ export const api = {
     csvPath: string,
     shredSource: boolean
   ) =>
-    invoke<PasswordCsvImportResult>("import_passwords_csv", {
+    tracked<PasswordCsvImportResult>("Importing passwords", "/passwords", "import_passwords_csv", {
       keyId,
       entryPassphrase,
       csvPath,
@@ -269,41 +275,41 @@ export const api = {
   mergeBinary: (partPath: string, destPath: string | null) =>
     invoke<MergeResult>("merge_binary", { partPath, destPath }),
   exportVaultBackup: (destPath: string, passphrase: string) =>
-    invoke<BackupExportResult>("export_vault_backup", { destPath, passphrase }),
+    tracked<BackupExportResult>("Exporting the vault backup", "/settings?tab=vault", "export_vault_backup", { destPath, passphrase }),
   importVaultBackup: (srcPath: string, passphrase: string, merge: boolean) =>
-    invoke<BackupImportResult>("import_vault_backup", {
+    tracked<BackupImportResult>("Importing a vault backup", "/settings?tab=vault", "import_vault_backup", {
       srcPath,
       passphrase,
       merge,
     }),
   listOtpCodes: () => invoke<OtpCodeView[]>("list_otp_codes"),
   addOtpEntry: (req: AddOtpRequest) =>
-    invoke<OtpCodeView>("add_otp_entry", { req }),
+    tracked<OtpCodeView>("Adding a 2FA account", "/authenticator", "add_otp_entry", { req }),
   addOtpUri: (uri: string, category: string | null) =>
-    invoke<OtpCodeView>("add_otp_uri", { uri, category }),
+    tracked<OtpCodeView>("Adding a 2FA account", "/authenticator", "add_otp_uri", { uri, category }),
   importOtpUri: (uri: string, category: string | null) =>
-    invoke<OtpBatchImportResult>("import_otp_uri", { uri, category }),
+    tracked<OtpBatchImportResult>("Importing 2FA accounts", "/authenticator", "import_otp_uri", { uri, category }),
   importOtpFile: (content: string, category: string | null) =>
-    invoke<OtpBatchImportResult>("import_otp_file", { content, category }),
+    tracked<OtpBatchImportResult>("Importing 2FA accounts", "/authenticator", "import_otp_file", { content, category }),
   incrementHotp: (id: string) => invoke<OtpCodeView>("increment_hotp", { id }),
   deleteOtpEntry: (id: string) => invoke<void>("delete_otp_entry", { id }),
   clearOtpEntries: () => invoke<number>("clear_otp_entries"),
   stegoCapacity: (carrierPath: string) =>
     invoke<StegoCapacityReport>("stego_capacity", { carrierPath }),
   stegoEmbed: (carrierPath: string, payloadPath: string, outputPath: string) =>
-    invoke<StegoEmbedResult>("stego_embed", {
+    tracked<StegoEmbedResult>("Hiding data in an image", "/stego", "stego_embed", {
       carrierPath,
       payloadPath,
       outputPath,
     }),
   stegoExtract: (carrierPath: string, outputPath: string) =>
-    invoke<StegoExtractResult>("stego_extract", { carrierPath, outputPath }),
+    tracked<StegoExtractResult>("Extracting hidden data", "/stego", "stego_extract", { carrierPath, outputPath }),
   scanMetadataPaths: (paths: string[]) =>
     invoke<string[]>("scan_metadata_paths", { paths }),
   inspectMetadata: (path: string) =>
     invoke<MetadataReport>("inspect_metadata", { path }),
   stripMetadata: (srcPath: string, destPath: string) =>
-    invoke<MetadataStripResult>("strip_metadata", { srcPath, destPath }),
+    tracked<MetadataStripResult>("Stripping metadata", "/metadata", "strip_metadata", { srcPath, destPath }),
   getHistoryStatus: () => invoke<HistorySnapshot>("get_history_status"),
   setHistoryEnabled: (enabled: boolean) =>
     invoke<HistorySnapshot>("set_history_enabled", { enabled }),
@@ -331,14 +337,14 @@ export const api = {
     keyId: string,
     keyPassphrase: string | null
   ) =>
-    invoke<ManifestCreateResult>("create_folder_manifest_cmd", {
+    tracked<ManifestCreateResult>("Creating a folder manifest", "/manifest", "create_folder_manifest_cmd", {
       folderPath,
       manifestPath,
       keyId,
       keyPassphrase,
     }),
   verifyFolderManifest: (folderPath: string, manifestPath: string) =>
-    invoke<ManifestVerifyReport>("verify_folder_manifest_cmd", {
+    tracked<ManifestVerifyReport>("Verifying a folder manifest", "/manifest", "verify_folder_manifest_cmd", {
       folderPath,
       manifestPath,
     }),
@@ -375,7 +381,7 @@ export const api = {
     }),
   scanOsTraces: () => invoke<TraceScanReport>("scan_os_traces_cmd"),
   cleanOsTraces: (req: TraceCleanRequest) =>
-    invoke<TraceCleanResult>("clean_os_traces_cmd", { req }),
+    tracked<TraceCleanResult>("Cleaning OS traces", "/traces", "clean_os_traces_cmd", { req }),
   scanEnvFiles: (rootDir: string) =>
     invoke<EnvScanItem[]>("scan_env_files_cmd", { rootDir }),
   scanHardcodedSecrets: (rootDir: string) =>
@@ -389,7 +395,7 @@ export const api = {
     environment: string;
     sourcePath: string;
     content: string;
-  }) => invoke<EnvEntryMetadata>("save_env_entry", params),
+  }) => tracked<EnvEntryMetadata>("Saving a .env project", "/env", "save_env_entry", params),
   importEnvFile: (params: {
     keyId: string;
     entryPassphrase: string;
@@ -397,7 +403,7 @@ export const api = {
     projectName: string;
     environment: string;
     shredSource: boolean;
-  }) => invoke<EnvEntryMetadata>("import_env_file_cmd", params),
+  }) => tracked<EnvEntryMetadata>("Importing a .env file", "/env", "import_env_file_cmd", params),
   decryptEnvEntry: (
     entryId: string,
     keyId: string,
@@ -467,7 +473,7 @@ export const api = {
   previewIntegrityRepair: (srcPath: string, passphrase: string) =>
     invoke<RepairPreview>("preview_integrity_repair", { srcPath, passphrase }),
   applyIntegrityRepair: (srcPath: string, passphrase: string) =>
-    invoke<RepairOutcome>("apply_integrity_repair", { srcPath, passphrase }),
+    tracked<RepairOutcome>("Repairing damaged vault files", "/integrity", "apply_integrity_repair", { srcPath, passphrase }),
   getIntegrityRollback: () => invoke<RollbackInfo | null>("get_integrity_rollback"),
   restoreIntegrityRollback: () => invoke<string[]>("restore_integrity_rollback"),
   clearIntegrityRollback: () => invoke<void>("clear_integrity_rollback"),
@@ -514,7 +520,7 @@ export const api = {
     outerLabel: string | null;
     hiddenLabel: string | null;
     cipher: CipherSuite;
-  }) => invoke<HiddenDiskCreateResult>("create_hidden_disk_cmd", params),
+  }) => tracked<HiddenDiskCreateResult>("Creating a hidden disk", "/disks", "create_hidden_disk_cmd", params),
   mountHiddenDisk: (params: {
     containerPath: string;
     passphrase: string;
@@ -532,7 +538,7 @@ export const api = {
   diskCreateDir: (mountId: string, dirPath: string) =>
     invoke<void>("disk_create_dir", { mountId, dirPath }),
   diskImportFile: (mountId: string, hostPath: string, diskDir: string) =>
-    invoke<DiskEntryInfo>("disk_import_file", { mountId, hostPath, diskDir }),
+    tracked<DiskEntryInfo>("Copying a file into the disk", "/disks", "disk_import_file", { mountId, hostPath, diskDir }),
   diskExtractFile: (mountId: string, diskPath: string, hostDest: string) =>
     invoke<void>("disk_extract_file", { mountId, diskPath, hostDest }),
   diskDeleteEntry: (mountId: string, diskPath: string) =>
@@ -540,7 +546,7 @@ export const api = {
   diskRenameEntry: (mountId: string, fromPath: string, toPath: string) =>
     invoke<void>("disk_rename_entry", { mountId, fromPath, toPath }),
   diskImportFolder: (mountId: string, hostDir: string, diskDir: string) =>
-    invoke<number>("disk_import_folder", { mountId, hostDir, diskDir }),
+    tracked<number>("Copying a folder into the disk", "/disks", "disk_import_folder", { mountId, hostDir, diskDir }),
   getCloudStatus: () => invoke<CloudProviderStatus[]>("get_cloud_status"),
   setCloudClientConfig: (params: {
     provider: CloudProvider;
@@ -573,13 +579,13 @@ export const api = {
   listCloudFiles: (provider: CloudProvider) =>
     invoke<CloudFileItem[]>("list_cloud_files", { provider }),
   syncBackupToCloud: (provider: CloudProvider, passphrase: string) =>
-    invoke<CloudFileItem>("sync_backup_to_cloud", { provider, passphrase }),
+    tracked<CloudFileItem>("Uploading the backup to the cloud", "/cloud", "sync_backup_to_cloud", { provider, passphrase }),
   restoreBackupFromCloud: (params: {
     provider: CloudProvider;
     remoteId: string;
     passphrase: string;
     merge: boolean;
-  }) => invoke<BackupImportResult>("restore_backup_from_cloud", params),
+  }) => tracked<BackupImportResult>("Restoring the backup from the cloud", "/cloud", "restore_backup_from_cloud", params),
   uploadFileToCloud: (provider: CloudProvider, localPath: string) =>
     invoke<CloudFileItem>("upload_file_to_cloud", { provider, localPath }),
   downloadFileFromCloud: (provider: CloudProvider, remoteId: string, destPath: string) =>
@@ -601,7 +607,7 @@ export const api = {
     maxAgeDays: number,
     checkBreaches = false
   ) =>
-    invoke<PasswordHealthReport>("analyze_password_health", {
+    tracked<PasswordHealthReport>("Analysing password health", "/health", "analyze_password_health", {
       keyPassphrases,
       entryPassphrase,
       maxAgeDays,

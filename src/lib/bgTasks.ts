@@ -75,3 +75,10 @@ function subscribe(l: () => void) {
 export function useBgTasks(): BgTask[] {
   return useSyncExternalStore(subscribe, () => tasks);
 }
+
+let seq = 0;
+
+/** Runs `fn` as a task shown in the status center. Every call is its own task. */
+export function trackTask<T>(label: string, route: string | undefined, fn: () => Promise<T>): Promise<T> {
+  return startBgTask({ id: `task-${Date.now()}-${seq++}`, label, route, doneMessage: () => "Done" }, fn);
+}

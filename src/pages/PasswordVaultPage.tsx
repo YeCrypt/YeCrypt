@@ -22,6 +22,7 @@ import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
+import { trackTask } from "../lib/bgTasks";
 import { api } from "../lib/tauri";
 import { PasswordHistoryModal } from "../components/PasswordHistoryModal";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -210,6 +211,7 @@ export function PasswordVaultPage() {
     setBusyLabel(`Unlocking ${toUnlock.length} entries...`);
     try {
       const next: Record<string, DecryptedPasswordEntry> = { ...unlocked };
+      await trackTask(`Unlocking ${toUnlock.length} passwords`, "/passwords", async () => {
       for (const m of toUnlock) {
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
         if (!key) continue;
@@ -232,6 +234,7 @@ export function PasswordVaultPage() {
           setBusyLabel(`Unlocking entries (${done} / ${toUnlock.length})...`);
         }
       }
+      });
       setUnlocked(next);
     } catch (err) {
       setError(String(err));

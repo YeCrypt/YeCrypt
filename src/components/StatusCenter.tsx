@@ -23,10 +23,11 @@ export function StatusCenter() {
   // A new operation opens the center once, so starting it is visibly acknowledged.
   const seen = useRef(0);
   useEffect(() => {
-    const total = jobs.length + bg.length;
-    if (total > seen.current && active > 0) setOpen(true);
-    seen.current = total;
-  }, [jobs.length, bg.length, active]);
+    // Only queue jobs open it; quick tracked calls just show in the badge.
+    if (jobs.length > seen.current && activeJobs.length > 0) setOpen(true);
+    seen.current = jobs.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs.length]);
 
   useEffect(() => {
     if (!open) return;
