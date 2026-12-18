@@ -142,6 +142,15 @@ impl AccessLog {
         self.persist(&g);
     }
 
+    /// Events inside the window, oldest first.
+    pub fn events_within(&self, window_days: u32) -> Vec<AccessEvent> {
+        let since = Utc::now() - Duration::days(i64::from(window_days.clamp(1, 3650)));
+        self.events
+            .lock()
+            .map(|g| g.iter().filter(|e| parse(&e.at).is_some_and(|t| t >= since)).cloned().collect())
+            .unwrap_or_default()
+    }
+
     pub fn clear(&self) -> usize {
         let Ok(mut g) = self.events.lock() else { return 0 };
         let n = g.len();
@@ -322,6 +331,46 @@ pub fn log_secret_copy(log: State<'_, AccessLog>, kind: String, item_id: String,
     }
 }
 
+/// One CSV cell. Names come from the user's own entries, so neutralise spreadsheet formulas.
+fn csv_cell(v: &str) -> String {
+    let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{v}") } else { v.to_string() };
+    format!("\"{}\"", v.replace('"', "\"\""))
+}
+
+pub fn render_export(events: &[AccessEvent], csv: bool) -> Result<String> {
+    if csv {
+        let mut out = String::from("time,kind,action,item,item_id\n");
+        for e in events {
+            out.push_str(&format!(
+                "{},{},{},{},{}\n",
+                csv_cell(&e.at),
+                csv_cell(&e.kind),
+                csv_cell(&e.action),
+                csv_cell(&e.label),
+                csv_cell(&e.item_id)
+            ));
+        }
+        Ok(out)
+    } else {
+        serde_json::to_string_pretty(events)
+            .map_err(|e| crate::error::YeCryptError::InvalidKey(e.to_string()))
+    }
+}
+
+/// Saves the log (names and times, no secrets) as CSV or JSON, chosen by the file extension.
+/// Returns how many events were written.
+#[tauri::command]
+pub fn export_access_log(
+    log: State<'_, AccessLog>,
+    dest: String,
+    days: Option<u32>,
+) -> Result<usize> {
+    let events = log.events_within(days.unwrap_or(3650));
+    let csv = dest.to_lowercase().ends_with(".csv");
+    std::fs::write(&dest, render_export(&events, csv)?)?;
+    Ok(events.len())
+}
+
 /// One event for an "Unlock all": the entries were decrypted quietly, so a bulk unlock shows up
 /// once instead of looking like thousands of separate reads.
 #[tauri::command]
@@ -468,5 +517,15 @@ mod tests {
         assert_eq!(r.total_events, 1);
         assert!(r.alerts.is_empty(), "no volume alert for one bulk event");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn export_renders_csv_safely_and_json() {
+        let e = vec![ev(noon(), "password", "id1", "=HYPERLINK(\"x\"), \"q\"", "reveal")];
+        let csv = render_export(&e, true).unwrap();
+        assert!(csv.starts_with("time,kind,action,item,item_id\n"));
+        assert!(csv.contains("\"'=HYPERLINK(\"\"x\"\"), \"\"q\"\"\""), "formula neutralised, quotes escaped: {csv}");
+        let json = render_export(&e, false).unwrap();
+        assert!(json.contains("\"itemId\": \"id1\""));
     }
 }

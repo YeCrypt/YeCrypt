@@ -11,7 +11,9 @@ import {
   ShieldCheck,
   StickyNote,
   Trash2,
+  Download,
 } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { useMasterConfirmPassphrase } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
 import type { AccessReport } from "../types/crypto";
@@ -49,6 +51,7 @@ export function AccessReportPage() {
   const [error, setError] = useState<string | null>(null);
   const confirmWithPassphrase = useMasterConfirmPassphrase();
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +64,29 @@ export function AccessReportPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const exportLog = async () => {
+    setError(null);
+    setNotice(null);
+    const dest = await save({
+      title: "Export access log",
+      defaultPath: `yecrypt-access-log-${new Date().toISOString().slice(0, 10)}.csv`,
+      filters: [
+        { name: "CSV", extensions: ["csv"] },
+        { name: "JSON", extensions: ["json"] },
+      ],
+    });
+    if (!dest) return;
+    setBusy(true);
+    try {
+      const n = await api.exportAccessLog(dest, days);
+      setNotice(`Exported ${n} event(s) from the last ${RANGES.find((r) => r.days === days)?.label} to ${dest}.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const clear = async () => {
     setError(null);
@@ -253,6 +279,15 @@ export function AccessReportPage() {
                 ? `Logging since ${new Date(report.loggedSince).toLocaleDateString()}. Keeps the last 5,000 events.`
                 : "Logging starts the next time a secret is opened."}
             </span>
+            <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void exportLog()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-cyan-500/40 hover:text-cyan-300 disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5" /> Export log
+            </button>
             <button
               type="button"
               disabled={busy}
@@ -261,7 +296,9 @@ export function AccessReportPage() {
             >
               <Trash2 className="h-3.5 w-3.5" /> Clear log
             </button>
+            </div>
           </footer>
+          {notice && <p className="text-xs text-emerald-300">{notice}</p>}
         </>
       )}
     </div>

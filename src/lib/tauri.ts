@@ -441,6 +441,8 @@ export const api = {
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
   logBulkReveal: (kind: string, count: number) =>
     invoke<void>("log_bulk_reveal", { kind, count }).catch(() => {}),
+  exportAccessLog: (dest: string, days?: number) =>
+    invoke<number>("export_access_log", { dest, days }),
   resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),
   clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
   verifyVaultIntegrity: () => invoke<IntegrityReport>("verify_vault_integrity"),

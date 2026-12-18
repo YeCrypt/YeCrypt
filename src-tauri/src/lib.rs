@@ -430,6 +430,7 @@ pub fn run() {
             integrity::compare_backup_with_vault,
             access_log::log_secret_copy,
             access_log::log_bulk_reveal,
+            access_log::export_access_log,
             access_log::clear_access_log,
             access_log::resolve_access_alerts,
             commands::get_password_history,
