@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
+#[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
 
 use crate::error::{Result, YeCryptError};
@@ -135,7 +136,77 @@ fn window_in_front(app: &AppHandle) -> bool {
 }
 
 fn show(app: &AppHandle, title: &str, body: &str) {
-    let _ = app.notification().builder().title(title).body(body).show();
+    if let Err(e) = try_show(app, title, body) {
+        eprintln!("[notify] could not show a notification: {e}");
+    }
+}
+
+/// Windows only shows a toast for an app identity it knows. The plugin relies on an installer
+/// shortcut for that and drops the toast silently when there is none (a dev build, a portable
+/// exe), so the identity is registered here, per user, and errors are reported.
+#[cfg(windows)]
+fn show_windows(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    let app_id = app.config().identifier.clone();
+
+    // Register the identity (a display name is enough for the toast to be accepted).
+    let key_path: Vec<u16> = format!("Software\\Classes\\AppUserModelId\\{app_id}\0").encode_utf16().collect();
+    let mut key = HKEY::default();
+    // SAFETY: valid NUL-terminated UTF-16 buffers that outlive the calls.
+    unsafe {
+        let rc = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key_path.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        );
+        if rc.is_ok() {
+            let name: Vec<u8> = "YeCrypt\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+            let value: Vec<u16> = "DisplayName\0".encode_utf16().collect();
+            let _ = RegSetValueExW(key, PCWSTR(value.as_ptr()), None, REG_SZ, Some(&name));
+            let _ = RegCloseKey(key);
+        }
+    }
+
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let xml = XmlDocument::new().map_err(|e| e.to_string())?;
+    xml.LoadXml(&HSTRING::from(format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        esc(title),
+        esc(body)
+    )))
+    .map_err(|e| e.to_string())?;
+    let toast = ToastNotification::CreateToastNotification(&xml).map_err(|e| e.to_string())?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+        .map_err(|e| e.to_string())?
+        .Show(&toast)
+        .map_err(|e| e.to_string())
+}
+
+fn try_show(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
+    #[cfg(windows)]
+    {
+        show_windows(app, title, body)
+    }
+    #[cfg(not(windows))]
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
 }
 
 /// Shows a notification unless the category is off, the same `key` was already announced, or the
@@ -222,8 +293,13 @@ pub fn set_notify_config(state: State<'_, NotifyState>, config: NotifyConfig) ->
 
 /// Lets the person see what a notification looks like. Ignores the window-in-front rule.
 #[tauri::command]
-pub fn send_test_notification(app: AppHandle) {
-    show(&app, "YeCrypt notifications work", "You will be told when a backup fails or something needs attention.");
+pub fn send_test_notification(app: AppHandle) -> Result<()> {
+    try_show(
+        &app,
+        "YeCrypt notifications work",
+        "You will be told when a backup fails or something needs attention.",
+    )
+    .map_err(|e| YeCryptError::InvalidPath(format!("Windows refused the notification: {e}")))
 }
 
 #[cfg(test)]
