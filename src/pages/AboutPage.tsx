@@ -36,7 +36,7 @@ const cryptoStack = [
   },
   {
     label: "2FA, Hardware Keys & Shamir",
-    value: "TOTP/HOTP · Google Authenticator QR Import/Export · YubiKey / FIDO2 (WebAuthn PRF) · Shamir GF(2^8) · Air-Gap QR",
+    value: "TOTP/HOTP · Google Authenticator QR Import/Export · YubiKey / FIDO2 (hmac-secret) · Shamir GF(2^8) · Air-Gap QR",
   },
   {
     label: "Steganography",
@@ -48,19 +48,31 @@ const cryptoStack = [
   },
   {
     label: "Vaults, Portable & Cloud Sync",
-    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · Google Drive & Dropbox OAuth Sync",
+    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · Drive, Dropbox, OneDrive, S3, R2 & SFTP · Version Diff & Conflict Resolution",
+  },
+  {
+    label: "Encryption at Rest",
+    value: "Per-file XChaCha20-Poly1305 · Vault Key Wrapped by Passphrase, Recovery Key, Windows Hello or FIDO2 hmac-secret · Memory Auto-Lock",
+  },
+  {
+    label: "Master Lock & Unlock",
+    value: "Argon2id Passphrase · Windows Hello · Lock on Sleep / Session Lock / Network Loss · Self-Destroy · Read-Only Guest Mode",
   },
   {
     label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig)",
+    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use)",
   },
   {
-    label: "Password Health",
-    value: "Weak · Reused · Stale Detection · 2FA Backup Coverage · Analyzed Locally",
+    label: "Backups",
+    value: "Scheduled .yec-backup (Argon2id 128 MiB) · Restore Test After Every Run · Retention · Folder + Cloud · Backup-vs-Vault Comparison",
+  },
+  {
+    label: "Password Health & History",
+    value: "Weak · Reused · Stale · Optional Breach Check (k-anonymity, no password leaves the device) · 2FA Backup Coverage · 25 Encrypted Versions per Login",
   },
   {
     label: "Recovery Key",
-    value: "Printable Key + QR to Reset Master Lock · Optional Shamir Split · Single-Use · Only Argon2id Hash Stored",
+    value: "Printable Key + QR to Reset Master Lock · Optional Shamir Split · Single-Use · Also Opens the Encrypted Vault · Only Argon2id Hash Stored",
   },
   {
     label: "Rotation Reminders",
@@ -73,7 +85,8 @@ const cryptoStack = [
 ];
 
 const shortcuts = [
-  { keys: "Ctrl + K", action: "Search every tool" },
+  { keys: "Ctrl + K", action: "Search every tool and run actions: lock, generate password, new note, guest mode" },
+  { keys: "Drop a file", action: "Drop it anywhere to open Encrypt or Decrypt" },
   { keys: "Ctrl + B", action: "Collapse or expand the sidebar" },
   { keys: "Ctrl + Shift + L", action: "Panic lock: clear clipboard, wipe sessions, cancel running tasks" },
 ];
@@ -82,17 +95,17 @@ const guarantees = [
   {
     icon: ShieldCheck,
     title: "Local Cryptography & Zero-Knowledge Sync",
-    desc: "All encryption, Zstd compression, secret scanning, password health checks, and 2FA codes run locally. Optional Google Drive & Dropbox sync uploads only sealed ciphertexts.",
+    desc: "All encryption, Zstd compression, secret scanning, password health checks, and 2FA codes run locally. Optional cloud sync (Drive, Dropbox, OneDrive, S3, R2, SFTP) uploads only sealed ciphertexts.",
   },
   {
     icon: Lock,
     title: "Memory Scrubbing, Hardware Keys & Privacy",
-    desc: "Key material uses Zeroizing buffers, YubiKey/FIDO2 unlocks Master Lock, Privacy Blur hides sensitive fields, and Ctrl+Shift+L wipes temp files.",
+    desc: "Key material uses Zeroizing buffers, the vault files can be encrypted on disk and unlocked by passphrase, Windows Hello or a FIDO2 key, Privacy Blur hides sensitive fields, and Ctrl+Shift+L wipes temp files.",
   },
   {
     icon: KeyRound,
-    title: "Portable USB & Encrypted Backups",
-    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or migrate keys, passwords, .env secrets, notes, and 2FA in one .yec-backup.",
+    title: "Portable USB & Verified Backups",
+    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or schedule encrypted .yec-backup files that are reopened after every run to prove they restore.",
   },
 ];
 
@@ -168,7 +181,7 @@ export function AboutPage() {
           <Keyboard className="h-5 w-5 text-cyan-400" />
           <h3 className="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
         </div>
-        <ul className="grid gap-2 sm:grid-cols-3">
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {shortcuts.map((s) => (
             <li
               key={s.keys}

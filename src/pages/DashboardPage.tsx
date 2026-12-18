@@ -7,7 +7,11 @@ import {
   CalendarClock,
   BrushCleaning,
   Cloud,
+  Archive,
   Eraser,
+  FileSearch,
+  HardDriveDownload,
+  ScanEye,
   EyeOff,
   FileCode2,
   FileSignature,
@@ -34,7 +38,14 @@ import {
   Unlock,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import type { LockConfigPublic, RotationStatus, WindowsIntegrationStatus } from "../types/crypto";
+import type {
+  AccessReport,
+  AtRestStatus,
+  BackupScheduleStatus,
+  LockConfigPublic,
+  RotationStatus,
+  WindowsIntegrationStatus,
+} from "../types/crypto";
 
 const quickActionGroups = [
   {
@@ -102,13 +113,6 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/health",
-        title: "Password Health",
-        desc: "Weak, reused, stale & 2FA backup",
-        icon: HeartPulse,
-        accent: "text-rose-400 bg-rose-500/10",
-      },
-      {
         to: "/rotation",
         title: "Rotation Reminders",
         desc: "Old passwords & keys to replace",
@@ -146,7 +150,7 @@ const quickActionGroups = [
       {
         to: "/cloud",
         title: "Cloud Sync",
-        desc: "Google Drive & Dropbox · batch upload",
+        desc: "Drive, Dropbox, OneDrive, S3, R2 & SFTP",
         icon: Cloud,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -225,8 +229,8 @@ const quickActionGroups = [
       },
       {
         to: "/settings",
-        title: "Security & Settings",
-        desc: "Lock, Backup & Windows",
+        title: "Settings",
+        desc: "Lock, protection, backups & Windows",
         icon: Settings,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -250,6 +254,27 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/health",
+        title: "Password Health",
+        desc: "Weak, reused, stale, breached & 2FA backup",
+        icon: HeartPulse,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/access",
+        title: "Access Report",
+        desc: "Who revealed or copied what, and when",
+        icon: ScanEye,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/integrity",
+        title: "Vault Integrity",
+        desc: "Tamper check & backup comparison",
+        icon: FileSearch,
+        accent: "text-emerald-400 bg-emerald-500/10",
+      },
+      {
         to: "/history",
         title: "Audit History",
         desc: "Local log & SHA3-256 verify",
@@ -269,6 +294,9 @@ export function DashboardPage() {
   const [lockCfg, setLockCfg] = useState<LockConfigPublic | null>(null);
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
   const [rotation, setRotation] = useState<RotationStatus | null>(null);
+  const [atRest, setAtRest] = useState<AtRestStatus | null>(null);
+  const [schedule, setSchedule] = useState<BackupScheduleStatus | null>(null);
+  const [access, setAccess] = useState<AccessReport | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -279,8 +307,14 @@ export function DashboardPage() {
       api.getLockStatus().catch(() => null),
       api.getWindowsIntegrationStatus().catch(() => null),
       api.getRotationStatus().catch(() => null),
-    ]).then(([keys, sigs, otps, notes, lock, win, rot]) => {
+      api.getAtRestStatus().catch(() => null),
+      api.getBackupSchedule().catch(() => null),
+      api.getAccessReport(7).catch(() => null),
+    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc]) => {
       setRotation(rot);
+      setAtRest(rest);
+      setSchedule(sched);
+      setAccess(acc);
       setPqcCount(keys.length);
       setProtectedPqcCount(keys.filter((k) => k.hasPassphrase).length);
       setSigCount(sigs.length);
@@ -330,8 +364,35 @@ export function DashboardPage() {
         </Link>
       )}
 
+      {schedule?.config.enabled && schedule.config.lastOk === false && (
+        <Link
+          to="/settings?tab=vault"
+          className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 transition hover:border-rose-500/50"
+        >
+          <Archive className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            The last scheduled backup failed
+            {schedule.config.lastMessage ? `: ${schedule.config.lastMessage}` : "."}
+          </span>
+          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+        </Link>
+      )}
+
+      {access && access.alerts.some((a) => a.severity === "warn") && (
+        <Link
+          to="/access"
+          className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 transition hover:border-amber-500/50"
+        >
+          <ScanEye className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            Unusual secret access in the last 7 days: {access.alerts.find((a) => a.severity === "warn")?.title}
+          </span>
+          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+        </Link>
+      )}
+
       {/* Compact Vault Status Strip */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Link
           to="/keys"
           className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
@@ -407,6 +468,71 @@ export function DashboardPage() {
           </p>
           <p className="mt-0.5 text-[11px] text-zinc-500">
             {winReady ? ".yec & right-click active" : "Enable .yec in Settings"}
+          </p>
+        </Link>
+
+        <Link
+          to="/settings?tab=protection"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Vault Files</span>
+            <HardDriveDownload
+              className={`h-3.5 w-3.5 ${atRest?.enabled ? "text-cyan-400" : "text-amber-400"}`}
+            />
+          </div>
+          <p
+            className={`mt-1 font-mono text-lg font-bold ${
+              atRest?.enabled ? "text-emerald-400" : "text-amber-300"
+            }`}
+          >
+            {atRest?.enabled ? "Encrypted at rest" : "Not encrypted"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            {atRest?.enabled
+              ? [
+                  atRest.hasHello && "Windows Hello",
+                  atRest.fidoKeyIds.length > 0 &&
+                    `${atRest.fidoKeyIds.length} security key${atRest.fidoKeyIds.length === 1 ? "" : "s"}`,
+                  atRest.memoryLockMinutes > 0
+                    ? `key wiped after ${atRest.memoryLockMinutes}m locked`
+                    : "key stays in memory",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Turn on in Settings → Protection"}
+          </p>
+        </Link>
+
+        <Link
+          to="/settings?tab=vault"
+          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-emerald-500/40"
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Backups</span>
+            <Archive className="h-3.5 w-3.5 text-emerald-400" />
+          </div>
+          <p
+            className={`mt-1 font-mono text-lg font-bold ${
+              !schedule?.config.enabled
+                ? "text-zinc-300"
+                : schedule.config.lastOk === false
+                  ? "text-rose-300"
+                  : "text-emerald-400"
+            }`}
+          >
+            {!schedule?.config.enabled
+              ? "Not scheduled"
+              : schedule.config.lastOk === false
+                ? "Last run failed"
+                : `Every ${schedule.config.intervalHours >= 24 && schedule.config.intervalHours % 24 === 0 ? `${schedule.config.intervalHours / 24}d` : `${schedule.config.intervalHours}h`}`}
+          </p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            {schedule?.config.lastSuccessAt
+              ? `Last OK ${new Date(schedule.config.lastSuccessAt).toLocaleString()}`
+              : schedule?.config.enabled
+                ? "Waiting for the first run"
+                : "Automatic, verified backups"}
           </p>
         </Link>
       </section>
