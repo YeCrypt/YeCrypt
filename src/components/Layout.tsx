@@ -25,6 +25,8 @@ import {
   Lock,
   LockKeyhole,
   MessageSquareLock,
+  PanelLeftClose,
+  PanelLeftOpen,
   Scissors,
   Search,
   Settings,
@@ -115,6 +117,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarQuery, setSidebarQuery] = useState("");
   const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
@@ -125,7 +128,42 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
       return {};
     }
   });
+  const [sidebarHidden, setSidebarHidden] = useState(() => {
+    try {
+      return localStorage.getItem("yecrypt:sidebar-hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleSidebar = () => {
+    setSidebarHidden((prev) => {
+      try {
+        localStorage.setItem("yecrypt:sidebar-hidden", prev ? "0" : "1");
+      } catch {
+        // ignore storage errors
+      }
+      return !prev;
+    });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === "b") {
+          e.preventDefault();
+          toggleSidebar();
+        } else if (key === "k") {
+          e.preventDefault();
+          setSearchOpen(true);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const toggleSection = (title: string) => {
     setCollapsedSections((prev) => {
@@ -240,16 +278,45 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
+      {searchOpen && (
+        <ToolSearchModal
+          onClose={() => setSearchOpen(false)}
+          onSelect={(to) => {
+            setSearchOpen(false);
+            setSidebarQuery("");
+            navigate(to);
+          }}
+        />
+      )}
       {/* Sidebar */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl">
+      <aside
+        className={`flex shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl transition-[width] duration-200 ${
+          sidebarHidden ? "w-16" : "w-64"
+        }`}
+      >
         <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
           <img
-            src={yecryptLogo}
+            src={sidebarHidden ? yecryptIcon : yecryptLogo}
             alt="YeCrypt"
-            className="h-auto w-32 select-none object-contain"
+            className={`select-none object-contain ${
+              sidebarHidden ? "h-8 w-8" : "h-auto w-32"
+            }`}
           />
         </div>
 
+        {sidebarHidden ? (
+          <div className="px-3 pb-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              title="Search tools (Ctrl+K)"
+              aria-label="Search tools"
+              className="flex w-full items-center justify-center rounded-xl border border-zinc-800/80 bg-black/70 py-1.5 text-zinc-500 transition hover:text-zinc-200"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
         <div className="px-3 pb-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
@@ -275,25 +342,34 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
             )}
           </div>
         </div>
+        )}
 
-        <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-2">
+        <nav
+          className={`flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2 ${
+            sidebarHidden ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : ""
+          }`}
+        >
           {visibleSections.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-zinc-500">
               No matching tools.
             </p>
           ) : (
             visibleSections.map((section, idx) => {
-              const isCollapsed = normalizedQuery
+              const isCollapsed = sidebarHidden
+                ? false
+                : normalizedQuery
                 ? false
                 : Boolean(section.title && collapsedSections[section.title]);
             return (
               <div
                 key={section.title ?? `section-${idx}`}
                 className={
-                  section.divider ? "border-t border-zinc-800/70 pt-3" : ""
+                  section.divider || (sidebarHidden && idx > 0)
+                    ? "border-t border-zinc-800/70 pt-3"
+                    : ""
                 }
               >
-                {section.title && (
+                {section.title && !sidebarHidden && (
                   <button
                     type="button"
                     onClick={() => toggleSection(section.title!)}
@@ -317,8 +393,12 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                           key={item.to}
                           to={item.to}
                           end={item.end}
+                          title={sidebarHidden ? item.label : undefined}
+                          aria-label={sidebarHidden ? item.label : undefined}
                           className={({ isActive }) =>
-                            `flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
+                            `flex items-center rounded-xl py-2 text-sm font-medium transition-all ${
+                              sidebarHidden ? "justify-center px-0" : "gap-3 px-3.5"
+                            } ${
                               isActive
                                 ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 shadow-inner ring-1 ring-cyan-500/30"
                                 : "text-zinc-400 hover:bg-zinc-900/80 hover:text-zinc-100"
@@ -326,7 +406,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                           }
                         >
                           <Icon className="h-4 w-4 shrink-0" />
-                          <span>{item.label}</span>
+                          {!sidebarHidden && <span>{item.label}</span>}
                         </NavLink>
                       );
                     })}
@@ -343,6 +423,20 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="relative z-40 flex h-14 shrink-0 items-center justify-between bg-[#070709]/90 px-6 backdrop-blur-xl">
           <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={`${sidebarHidden ? "Expand" : "Collapse"} sidebar (Ctrl+B)`}
+              aria-label={sidebarHidden ? "Expand sidebar" : "Collapse sidebar"}
+              aria-pressed={sidebarHidden}
+              className="mr-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-900 hover:text-cyan-300"
+            >
+              {sidebarHidden ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
             <ActiveIcon className="h-4 w-4 text-cyan-400" />
             {activeSection && (
               <>
@@ -486,6 +580,141 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
             <Outlet />
           </div>
         </main>
+      </div>
+    </div>
+  );
+}
+
+interface SearchEntry {
+  to: string;
+  label: string;
+  section: string;
+  icon: LucideIcon;
+}
+
+const searchEntries: SearchEntry[] = [
+  ...navSections.flatMap((section) =>
+    section.items.map((item) => ({
+      to: item.to,
+      label: item.label,
+      section: section.title ?? "General",
+      icon: item.icon,
+    }))
+  ),
+  { to: "/settings", label: "Settings", section: "System", icon: Settings },
+  { to: "/about", label: "About YeCrypt", section: "System", icon: Info },
+];
+
+function ToolSearchModal({
+  onClose,
+  onSelect,
+}: {
+  onClose: () => void;
+  onSelect: (to: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const q = query.trim().toLowerCase();
+  const results = q
+    ? searchEntries.filter(
+        (e) => e.label.toLowerCase().includes(q) || e.section.toLowerCase().includes(q)
+      )
+    : searchEntries;
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    setActive(0);
+  }, [query]);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (results.length) setActive((i) => (i + 1) % results.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (results.length) setActive((i) => (i - 1 + results.length) % results.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const hit = results[active];
+      if (hit) onSelect(hit.to);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[150] flex items-start justify-center bg-black/70 px-4 pt-[12vh] backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search tools"
+        onKeyDown={onKeyDown}
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-zinc-800 bg-[#09090d] shadow-2xl shadow-black/70"
+      >
+        <div className="flex items-center gap-2.5 border-b border-zinc-800/70 px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-zinc-500" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search all tools..."
+            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+          />
+          <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+            Esc
+          </kbd>
+        </div>
+
+        <div ref={listRef} className="max-h-80 overflow-y-auto p-1.5">
+          {results.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-zinc-500">No matching tools.</p>
+          ) : (
+            results.map((entry, i) => {
+              const Icon = entry.icon;
+              return (
+                <button
+                  key={entry.to}
+                  type="button"
+                  data-index={i}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => onSelect(entry.to)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                    i === active
+                      ? "bg-cyan-500/10 text-cyan-200 ring-1 ring-cyan-500/30"
+                      : "text-zinc-300"
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${i === active ? "text-cyan-400" : "text-zinc-500"}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium">{entry.label}</span>
+                  <span className="shrink-0 text-[10px] uppercase tracking-wider text-zinc-500">
+                    {entry.section}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
       </div>
     </div>
   );
