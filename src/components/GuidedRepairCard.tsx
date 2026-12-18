@@ -7,9 +7,17 @@ import {
   Undo2,
   Wrench,
 } from "lucide-react";
+import Select from "./Select";
 import { api } from "../lib/tauri";
 import { useMasterConfirm } from "./MasterConfirm";
-import type { IntegrityReport, RepairPreview, RollbackInfo } from "../types/crypto";
+import type {
+  CloudFileItem,
+  CloudProvider,
+  CloudProviderStatus,
+  IntegrityReport,
+  RepairPreview,
+  RollbackInfo,
+} from "../types/crypto";
 
 interface Props {
   report: IntegrityReport | null;
@@ -21,6 +29,12 @@ interface Props {
 export function GuidedRepairCard({ report, onChanged }: Props) {
   const confirmMaster = useMasterConfirm();
   const [path, setPath] = useState("");
+  const [source, setSource] = useState<"file" | "cloud">("file");
+  const [providers, setProviders] = useState<CloudProviderStatus[]>([]);
+  const [provider, setProvider] = useState<CloudProvider | "">("");
+  const [files, setFiles] = useState<CloudFileItem[]>([]);
+  const [remoteId, setRemoteId] = useState("");
+  const [listing, setListing] = useState(false);
   const [pass, setPass] = useState("");
   const [preview, setPreview] = useState<RepairPreview | null>(null);
   const [rollback, setRollback] = useState<RollbackInfo | null>(null);
@@ -31,6 +45,43 @@ export function GuidedRepairCard({ report, onChanged }: Props) {
   const damaged = report?.files.filter((f) => f.status === "corrupt" && f.restorableFromBackup) ?? [];
   const unrecoverable =
     report?.files.filter((f) => f.status === "corrupt" && !f.restorableFromBackup) ?? [];
+
+  // Cloud source: which destinations are connected, and the backups at the chosen one.
+  useEffect(() => {
+    if (source !== "cloud") return;
+    api
+      .getCloudStatus()
+      .then((all) => {
+        const on = all.filter((p) => p.connected);
+        setProviders(on);
+        setProvider((cur) => cur || on[0]?.provider || "");
+      })
+      .catch(() => {});
+  }, [source]);
+
+  useEffect(() => {
+    if (source !== "cloud" || !provider) {
+      setFiles([]);
+      return;
+    }
+    setListing(true);
+    setRemoteId("");
+    api
+      .listCloudFiles(provider)
+      .then((all) => {
+        const backups = all
+          .filter((f) => f.name.endsWith(".yec-backup"))
+          .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+        setFiles(backups);
+        setRemoteId(backups[0]?.id ?? "");
+      })
+      .catch((err) => setError(String(err)))
+      .finally(() => setListing(false));
+  }, [source, provider]);
+
+  const ready = pass && (source === "file" ? path : provider && remoteId);
+  const cloudArgs = (): [CloudProvider | undefined, string | undefined] =>
+    source === "cloud" && provider ? [provider, remoteId] : [undefined, undefined];
 
   const loadRollback = useCallback(() => {
     api.getIntegrityRollback().then(setRollback).catch(() => setRollback(null));
@@ -56,7 +107,7 @@ export function GuidedRepairCard({ report, onChanged }: Props) {
     setError(null);
     setNotice(null);
     try {
-      setPreview(await api.previewIntegrityRepair(path, pass));
+      setPreview(await api.previewIntegrityRepair(path, pass, ...cloudArgs()));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -83,7 +134,7 @@ export function GuidedRepairCard({ report, onChanged }: Props) {
     setBusy("repair");
     setError(null);
     try {
-      const out = await api.applyIntegrityRepair(path, pass);
+      const out = await api.applyIntegrityRepair(path, pass, ...cloudArgs());
       const added = out.repaired.reduce((n, r) => n + r.added, 0);
       setNotice(
         `Repaired ${out.repaired.map((r) => r.category).join(", ")}${added ? `: ${added} item(s) restored` : ""}. All files check out. You can undo this below until you keep it.`
@@ -182,13 +233,67 @@ export function GuidedRepairCard({ report, onChanged }: Props) {
             </span>
             .
           </p>
-          <div className="grid gap-2 md:grid-cols-[1fr_220px_auto_auto]">
-            <input
-              readOnly
-              value={path}
-              placeholder="Choose a backup file…"
-              className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-zinc-200"
-            />
+          <div className="flex gap-2">
+            {(["file", "cloud"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setSource(s);
+                  setPreview(null);
+                }}
+                className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  source === s
+                    ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+                    : "border-zinc-800 bg-[#09090d] text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {s === "file" ? "Backup file" : "From the cloud"}
+              </button>
+            ))}
+          </div>
+          {source === "cloud" && (
+            <div className="grid gap-2 md:grid-cols-2">
+              {providers.length === 0 ? (
+                <p className="text-xs text-zinc-500 md:col-span-2">
+                  No cloud destination is connected. Connect one in Cloud Sync first.
+                </p>
+              ) : (
+                <>
+                  <Select value={provider} onChange={(e) => setProvider(e.target.value as CloudProvider)}>
+                    {providers.map((p) => (
+                      <option key={p.provider} value={p.provider}>
+                        {p.accountLabel ? `${p.provider} · ${p.accountLabel}` : p.provider}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    value={remoteId}
+                    onChange={(e) => {
+                      setRemoteId(e.target.value);
+                      setPreview(null);
+                    }}
+                    placeholder={listing ? "Loading backups…" : "No .yec-backup file found"}
+                  >
+                    {files.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} · {new Date(f.modifiedAt).toLocaleDateString()}
+                      </option>
+                    ))}
+                  </Select>
+                </>
+              )}
+            </div>
+          )}
+          <div className={`grid gap-2 ${source === "file" ? "md:grid-cols-[1fr_220px_auto_auto]" : "md:grid-cols-[1fr_auto]"}`}>
+            {source === "file" && (
+              <input
+                readOnly
+                value={path}
+                placeholder="Choose a backup file…"
+                className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-zinc-200"
+              />
+            )}
             <input
               type="password"
               value={pass}
@@ -199,16 +304,18 @@ export function GuidedRepairCard({ report, onChanged }: Props) {
               placeholder="Backup passphrase"
               className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
             />
+            {source === "file" && (
+              <button
+                type="button"
+                onClick={() => void pick()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs text-zinc-200 hover:border-cyan-500/40"
+              >
+                <FolderOpen className="h-3.5 w-3.5" /> Browse
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void pick()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs text-zinc-200 hover:border-cyan-500/40"
-            >
-              <FolderOpen className="h-3.5 w-3.5" /> Browse
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null || !path || !pass}
+              disabled={busy !== null || !ready}
               onClick={() => void runPreview()}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
             >

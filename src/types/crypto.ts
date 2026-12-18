@@ -242,6 +242,16 @@ export interface AccessReport {
   failedUnlocks: AccessEvent[];
 }
 
+export interface TrashItem {
+  id: string;
+  kind: "password" | "note" | "env" | "otp";
+  label: string;
+  deletedAt: string;
+  daysLeft: number;
+}
+
+export type ProtectedItemsMap = Record<string, string[]>;
+
 export interface NotifyConfig {
   backupFailed: boolean;
   unusualAccess: boolean;
@@ -325,6 +335,9 @@ export interface BackupScheduleConfig {
   lastOk: boolean | null;
   lastMessage: string | null;
   lastFile: string | null;
+  restoreTestAt: string | null;
+  restoreTestOk: boolean | null;
+  restoreTestMessage: string | null;
 }
 
 export interface BackupFileInfo {

@@ -79,6 +79,8 @@ import type {
   RecoveryBundle,
   RotationStatus,
   NotifyConfig,
+  ProtectedItemsMap,
+  TrashItem,
   PasswordHealthReport,
   RepairOutcome,
   RepairPreview,
@@ -451,6 +453,13 @@ export const api = {
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
   logBulkReveal: (kind: string, count: number) =>
     invoke<void>("log_bulk_reveal", { kind, count }).catch(() => {}),
+  listTrash: () => invoke<TrashItem[]>("list_trash"),
+  restoreTrashItem: (id: string) => invoke<string>("restore_trash_item", { id }),
+  deleteTrashItem: (id: string) => invoke<void>("delete_trash_item", { id }),
+  clearTrash: () => invoke<number>("clear_trash"),
+  getProtectedItems: () => invoke<ProtectedItemsMap>("get_protected_items"),
+  setItemProtected: (kind: string, id: string, protected_: boolean) =>
+    invoke<void>("set_item_protected", { kind, id, protected: protected_ }),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),
@@ -458,10 +467,15 @@ export const api = {
     invoke<number>("export_access_log", { dest, days }),
   resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),
   clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
-  previewIntegrityRepair: (srcPath: string, passphrase: string) =>
-    invoke<RepairPreview>("preview_integrity_repair", { srcPath, passphrase }),
-  applyIntegrityRepair: (srcPath: string, passphrase: string) =>
-    tracked<RepairOutcome>("Repairing damaged vault files", "/integrity", "apply_integrity_repair", { srcPath, passphrase }),
+  previewIntegrityRepair: (srcPath: string, passphrase: string, provider?: CloudProvider, remoteId?: string) =>
+    invoke<RepairPreview>("preview_integrity_repair", { srcPath, provider, remoteId, passphrase }),
+  applyIntegrityRepair: (srcPath: string, passphrase: string, provider?: CloudProvider, remoteId?: string) =>
+    tracked<RepairOutcome>("Repairing damaged vault files", "/integrity", "apply_integrity_repair", {
+      srcPath,
+      provider,
+      remoteId,
+      passphrase,
+    }),
   getIntegrityRollback: () => invoke<RollbackInfo | null>("get_integrity_rollback"),
   restoreIntegrityRollback: () => invoke<string[]>("restore_integrity_rollback"),
   clearIntegrityRollback: () => invoke<void>("clear_integrity_rollback"),
@@ -477,6 +491,8 @@ export const api = {
     cloudProvider: string | null;
     passphrase?: string;
   }) => invoke<BackupScheduleStatus>("set_backup_schedule", p),
+  runRestoreTestNow: () =>
+    tracked<string>("Testing a backup restore", "/settings?tab=vault", "run_restore_test_now"),
   runBackupNow: () => invoke<string>("run_backup_now"),
   verifyBackupFile: (path: string) => invoke<BackupVerification>("verify_backup_file", { path }),
   clearBackupSchedule: () => invoke<BackupScheduleStatus>("clear_backup_schedule"),

@@ -28,6 +28,8 @@ pub mod guest;
 pub mod integrity;
 pub mod integrity_repair;
 pub mod notify;
+pub mod protected_items;
+pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod hello;
@@ -130,6 +132,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let op_history =
         OperationHistory::load_or_init(dir.join("operation_history.json")).map_err(err)?;
     let access_log = access_log::AccessLog::load(dir.clone()).map_err(err)?;
+    let trash_store = trash::TrashStore::load(dir.clone()).map_err(err)?;
+    let protected = protected_items::ProtectedItems::load(dir.clone()).map_err(err)?;
     let backup_scheduler = scheduled_backup::BackupScheduler::load(dir.clone()).map_err(err)?;
     let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
     let auto_sync = AutoSyncManager::new_and_spawn(cloud_store.clone(), dir, op_history.clone());
@@ -145,6 +149,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(auth_vault);
     app.manage(op_history);
     app.manage(access_log);
+    app.manage(trash_store);
+    app.manage(protected);
     app.manage(backup_scheduler);
     scheduled_backup::spawn_runner(app.clone());
     app.manage(watch_state);
@@ -471,6 +477,13 @@ pub fn run() {
             notify::get_notify_config,
             notify::set_notify_config,
             notify::send_test_notification,
+            scheduled_backup::run_restore_test_now,
+            trash::list_trash,
+            protected_items::get_protected_items,
+            protected_items::set_item_protected,
+            trash::restore_trash_item,
+            trash::delete_trash_item,
+            trash::clear_trash,
             access_log::clear_access_log,
             access_log::resolve_access_alerts,
             commands::get_password_history,

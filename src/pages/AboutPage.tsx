@@ -60,7 +60,7 @@ const cryptoStack = [
   },
   {
     label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications",
+    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications · Trash (30 days) · Sensitive Items · Monthly Restore Test · Incremental Backups",
   },
   {
     label: "Backups",

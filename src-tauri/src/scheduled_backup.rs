@@ -6,6 +6,7 @@
 //! copy of the folder doesn't carry the key to its own backups. The runner only works while the
 //! vault is usable (unlocked, key in memory).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use sha3::{Digest, Sha3_256};
 use tauri::{AppHandle, Manager, State};
 
 use crate::authenticator::AuthenticatorVault;
@@ -49,7 +51,21 @@ pub struct BackupSchedule {
     pub last_ok: Option<bool>,
     pub last_message: Option<String>,
     pub last_file: Option<String>,
+    /// The monthly restore test: a real restore into a scratch vault.
+    #[serde(default)]
+    pub restore_test_at: Option<String>,
+    #[serde(default)]
+    pub restore_test_ok: Option<bool>,
+    #[serde(default)]
+    pub restore_test_message: Option<String>,
+    /// "kind:id" -> hash of each stored record as of the last backup. Lets the next scheduled run
+    /// see what changed, and skip itself when nothing did.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub backed_up: HashMap<String, String>,
 }
+
+/// How often the latest backup is restored for real.
+const RESTORE_TEST_EVERY_DAYS: i64 = 30;
 
 impl Default for BackupSchedule {
     fn default() -> Self {
@@ -64,6 +80,10 @@ impl Default for BackupSchedule {
             last_ok: None,
             last_message: None,
             last_file: None,
+            restore_test_at: None,
+            restore_test_ok: None,
+            restore_test_message: None,
+            backed_up: HashMap::new(),
         }
     }
 }
@@ -90,6 +110,18 @@ impl BackupSchedule {
         match parse(&self.last_success_at) {
             None => true,
             Some(t) => now - t >= Duration::hours(i64::from(self.interval_hours.max(1))),
+        }
+    }
+
+    /// Whether the monthly restore test should run now. A failed test is retried after a day.
+    pub fn restore_test_due(&self, now: DateTime<Utc>) -> bool {
+        if !self.enabled || self.folder.is_none() || self.last_success_at.is_none() {
+            return false;
+        }
+        let wait = if self.restore_test_ok == Some(false) { Duration::days(1) } else { Duration::days(RESTORE_TEST_EVERY_DAYS) };
+        match parse(&self.restore_test_at) {
+            None => true,
+            Some(t) => now - t >= wait,
         }
     }
 
@@ -151,6 +183,193 @@ pub fn verify_backup_bytes(
         + p.password_entries.len()
         + p.env_entries.len();
     Ok(BackupVerification { exported_at: p.exported_at, items })
+}
+
+// ───────────────────────────── change tracking ─────────────────────────────
+
+/// What changed in the vault since the last backup.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changes {
+    pub added: usize,
+    pub changed: usize,
+    pub removed: usize,
+}
+
+impl Changes {
+    pub fn none(&self) -> bool {
+        self.added + self.changed + self.removed == 0
+    }
+
+    pub fn describe(&self) -> String {
+        format!("{} added, {} changed, {} removed since the last backup", self.added, self.changed, self.removed)
+    }
+}
+
+fn hash_of<T: Serialize>(record: &T) -> String {
+    let bytes = serde_json::to_vec(record).unwrap_or_default();
+    Sha3_256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A hash per stored record ("kind:id"). The records are already encrypted, so the hashes reveal
+/// nothing about their contents.
+pub fn fingerprint(stores: &Stores) -> Result<HashMap<String, String>> {
+    let p = crate::backup::build_payload(
+        stores.vault, stores.signing, stores.notes, stores.auth, stores.passwords, stores.envs,
+    )?;
+    let mut out = HashMap::new();
+    macro_rules! add {
+        ($kind:literal, $items:expr, $id:expr) => {
+            for r in $items {
+                out.insert(format!("{}:{}", $kind, $id(r)), hash_of(r));
+            }
+        };
+    }
+    add!("pqc", &p.pqc_keys, |r: &crate::crypto::pqc::StoredKeyRecord| r.id.clone());
+    add!("sign", &p.signing_keys, |r: &crate::crypto::signatures::StoredSigningKeyRecord| r.id.clone());
+    add!("note", &p.secure_notes, |r: &crate::notes::EncryptedNoteRecord| r.id.clone());
+    add!("otp", &p.otp_entries, |r: &crate::authenticator::OtpEntry| r.id.clone());
+    add!("pw", &p.password_entries, |r: &crate::passwords::EncryptedPasswordRecord| r.id.clone());
+    add!("env", &p.env_entries, |r: &crate::env_vault::EncryptedEnvRecord| r.id.clone());
+    Ok(out)
+}
+
+pub fn diff_fingerprints(old: &HashMap<String, String>, new: &HashMap<String, String>) -> Changes {
+    let mut c = Changes::default();
+    for (k, h) in new {
+        match old.get(k) {
+            None => c.added += 1,
+            Some(o) if o != h => c.changed += 1,
+            _ => {}
+        }
+    }
+    c.removed = old.keys().filter(|k| !new.contains_key(*k)).count();
+    c
+}
+
+// ───────────────────────────── restore test ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreTestReport {
+    /// Items restored into the scratch vault.
+    pub items: usize,
+    /// PQC keys without a passphrase that did a real encapsulate/decapsulate round trip.
+    pub keys_checked: usize,
+    /// Keys with a passphrase: restored, but not exercised (it is not known here).
+    pub keys_skipped: usize,
+    /// Items in the live vault that this backup does not have yet.
+    pub newer_in_vault: usize,
+}
+
+struct ScratchDir(PathBuf);
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Restores `raw` into brand-new, empty stores in a scratch folder and checks the result, the way
+/// a disaster recovery would, then removes the folder. Only encrypted records are ever written.
+pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Result<RestoreTestReport> {
+    use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate};
+    use std::collections::HashSet;
+
+    let payload = decrypt_backup_bytes(raw, passphrase)?;
+    let want = (
+        payload.pqc_keys.len(),
+        payload.signing_keys.len(),
+        payload.secure_notes.len(),
+        payload.otp_entries.len(),
+        payload.password_entries.len(),
+        payload.env_entries.len(),
+    );
+
+    let live_ids: Option<[HashSet<String>; 5]> = match live {
+        Some(l) => {
+            let p = crate::backup::build_payload(l.vault, l.signing, l.notes, l.auth, l.passwords, l.envs)?;
+            Some([
+                p.pqc_keys.iter().map(|r| r.id.clone()).collect(),
+                p.secure_notes.iter().map(|r| r.id.clone()).collect(),
+                p.otp_entries.iter().map(|r| r.id.clone()).collect(),
+                p.password_entries.iter().map(|r| r.id.clone()).collect(),
+                p.env_entries.iter().map(|r| r.id.clone()).collect(),
+            ])
+        }
+        None => None,
+    };
+    let backup_ids: [HashSet<String>; 5] = [
+        payload.pqc_keys.iter().map(|r| r.id.clone()).collect(),
+        payload.secure_notes.iter().map(|r| r.id.clone()).collect(),
+        payload.otp_entries.iter().map(|r| r.id.clone()).collect(),
+        payload.password_entries.iter().map(|r| r.id.clone()).collect(),
+        payload.env_entries.iter().map(|r| r.id.clone()).collect(),
+    ];
+    let newer_in_vault = live_ids
+        .map(|l| l.iter().zip(&backup_ids).map(|(a, b)| a.difference(b).count()).sum())
+        .unwrap_or(0);
+
+    let dir = ScratchDir(std::env::temp_dir().join(format!("yec-restore-test-{}", Utc::now().timestamp_millis())));
+    fs::create_dir_all(&dir.0)?;
+    let vault = KeyVault::load(dir.0.clone())?;
+    let signing = SigningVault::load(dir.0.clone())?;
+    let notes = NotesVault::load(dir.0.clone())?;
+    let auth = AuthenticatorVault::load_or_init(dir.0.join("authenticator_vault.json"))?;
+    let passwords = PasswordVault::load(dir.0.clone())?;
+    let envs = EnvVault::load(dir.0.clone())?;
+
+    vault.restore(payload.pqc_keys, false)?;
+    signing.restore(payload.signing_keys, false)?;
+    notes.restore(payload.secure_notes, false)?;
+    auth.restore(payload.otp_entries, false)?;
+    passwords.restore(payload.password_entries, false)?;
+    envs.restore(payload.env_entries, false)?;
+
+    let got = (
+        vault.snapshot()?.len(),
+        signing.snapshot()?.len(),
+        notes.snapshot()?.len(),
+        auth.snapshot()?.len(),
+        passwords.snapshot()?.len(),
+        envs.snapshot()?.len(),
+    );
+    if got != want {
+        return Err(YeCryptError::InvalidFormat(format!(
+            "The restored vault does not match the backup (expected {want:?} items, got {got:?})."
+        )));
+    }
+
+    // The files written by the restore must load back, like a fresh start would.
+    let again = (
+        KeyVault::load(dir.0.clone())?.snapshot()?.len(),
+        PasswordVault::load(dir.0.clone())?.snapshot()?.len(),
+        NotesVault::load(dir.0.clone())?.snapshot()?.len(),
+        EnvVault::load(dir.0.clone())?.snapshot()?.len(),
+    );
+    if again != (want.0, want.4, want.2, want.5) {
+        return Err(YeCryptError::InvalidFormat("The restored vault did not reload from disk.".into()));
+    }
+
+    let (mut checked, mut skipped) = (0usize, 0usize);
+    for rec in vault.snapshot()? {
+        if rec.has_passphrase {
+            skipped += 1;
+            continue;
+        }
+        let enc = hybrid_encapsulate(&rec.public_key_b64)?;
+        let (ml, x) = hybrid_decapsulate(&rec, None, &enc.ml_kem_ct, &enc.ephemeral_x25519_pk)
+            .map_err(|e| YeCryptError::InvalidKey(format!("A restored key could not decapsulate: {e}")))?;
+        if *ml != *enc.ml_kem_ss || *x != *enc.x25519_ss {
+            return Err(YeCryptError::InvalidKey("A restored key produced the wrong shared secret.".into()));
+        }
+        checked += 1;
+    }
+
+    Ok(RestoreTestReport {
+        items: got.0 + got.1 + got.2 + got.3 + got.4 + got.5,
+        keys_checked: checked,
+        keys_skipped: skipped,
+        newer_in_vault,
+    })
 }
 
 fn is_ours(name: &str) -> bool {
@@ -275,13 +494,19 @@ fn stored_passphrase() -> Option<String> {
 
 /// Runs one backup using the app's live stores. Returns a short human message.
 pub fn run_now(app: &AppHandle) -> Result<String> {
+    run_now_opts(app, true)
+}
+
+/// `force` is true for "Back up now". A scheduled run passes false and is skipped when nothing
+/// changed, so an idle vault doesn't push its older, different backups out of the keep window.
+pub fn run_now_opts(app: &AppHandle, force: bool) -> Result<String> {
     let sched = app
         .try_state::<BackupScheduler>()
         .ok_or_else(|| YeCryptError::InvalidKey("The vault is not loaded yet.".into()))?;
     if sched.running.swap(true, Ordering::SeqCst) {
         return Err(YeCryptError::InvalidKey("A backup is already running.".into()));
     }
-    let result = run_now_inner(app, &sched);
+    let result = run_now_inner(app, &sched, force);
     sched.running.store(false, Ordering::SeqCst);
 
     let now = Utc::now().to_rfc3339();
@@ -314,7 +539,7 @@ pub fn run_now(app: &AppHandle) -> Result<String> {
     result
 }
 
-fn run_now_inner(app: &AppHandle, sched: &BackupScheduler) -> Result<String> {
+fn run_now_inner(app: &AppHandle, sched: &BackupScheduler, force: bool) -> Result<String> {
     let cfg = sched.get();
     let dir = app.state::<crate::ActiveVaultPaths>().active_dir.clone();
     if !crate::at_rest::vault_available(&dir) {
@@ -335,13 +560,26 @@ fn run_now_inner(app: &AppHandle, sched: &BackupScheduler) -> Result<String> {
         vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs,
     };
 
+    let before = fingerprint(&stores)?;
+    let changes = diff_fingerprints(&cfg.backed_up, &before);
+    let have_previous = !cfg.backed_up.is_empty()
+        && cfg.last_success_at.is_some()
+        && cfg.last_file.as_deref().map_or(cfg.folder.is_none(), |f| Path::new(f).is_file());
+    if !force && have_previous && changes.none() {
+        return Ok("No changes since the last backup, nothing to do".to_string());
+    }
+
     let folder = cfg.folder.as_deref().map(Path::new);
     let out = run_core(&stores, folder, cfg.keep, &pass, Utc::now())?;
     crate::audit::record_backup_timestamp(&dir);
 
+    let state = before.clone();
+    let _ = sched.update(|c| c.backed_up = state);
+
     let mut parts = vec![format!(
-        "{} items, verified by reopening it{}",
+        "{} items{}, verified by reopening it{}",
         total(&out.exported),
+        if have_previous { format!(" ({})", changes.describe()) } else { String::new() },
         if out.pruned > 0 { format!(", {} old removed", out.pruned) } else { String::new() }
     )];
     if let (Some(provider), Some(cloud)) = (cfg.cloud_provider, app.try_state::<CloudSyncStore>()) {
@@ -367,15 +605,87 @@ fn run_now_inner(app: &AppHandle, sched: &BackupScheduler) -> Result<String> {
     Ok(message)
 }
 
+/// Restores the newest local backup into a scratch vault and records the outcome.
+pub fn run_restore_test(app: &AppHandle) -> Result<String> {
+    let sched = app
+        .try_state::<BackupScheduler>()
+        .ok_or_else(|| YeCryptError::InvalidKey("The vault is not loaded yet.".into()))?;
+    let cfg = sched.get();
+    let result = (|| -> Result<String> {
+        let dir = app.state::<crate::ActiveVaultPaths>().active_dir.clone();
+        if !crate::at_rest::vault_available(&dir) {
+            return Err(YeCryptError::InvalidKey("The vault is locked; unlock it to run the test.".into()));
+        }
+        let folder = cfg
+            .folder
+            .as_deref()
+            .ok_or_else(|| YeCryptError::InvalidKey("Choose a backup folder first; the test restores the newest file in it.".into()))?;
+        let newest = list_backups(Path::new(folder))
+            .into_iter()
+            .next()
+            .ok_or_else(|| YeCryptError::InvalidKey("There is no backup in the folder yet.".into()))?;
+        let pass = stored_passphrase()
+            .ok_or_else(|| YeCryptError::InvalidKey("No backup passphrase is saved.".into()))?;
+        let missing = || YeCryptError::InvalidKey("The vault is not loaded yet.".into());
+        let vault = app.try_state::<KeyVault>().ok_or_else(missing)?;
+        let signing = app.try_state::<SigningVault>().ok_or_else(missing)?;
+        let notes = app.try_state::<NotesVault>().ok_or_else(missing)?;
+        let auth = app.try_state::<AuthenticatorVault>().ok_or_else(missing)?;
+        let passwords = app.try_state::<PasswordVault>().ok_or_else(missing)?;
+        let envs = app.try_state::<EnvVault>().ok_or_else(missing)?;
+        let stores = Stores {
+            vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs,
+        };
+        let rep = restore_test(&fs::read(&newest.path)?, &pass, Some(&stores))?;
+        Ok(format!(
+            "{} restored from {}; {} key(s) did a full round trip{}{}",
+            rep.items,
+            newest.name,
+            rep.keys_checked,
+            if rep.keys_skipped > 0 { format!(", {} passphrase-protected key(s) restored but not exercised", rep.keys_skipped) } else { String::new() },
+            if rep.newer_in_vault > 0 { format!("; {} item(s) in the vault are newer than this backup", rep.newer_in_vault) } else { String::new() },
+        ))
+    })();
+    let now = Utc::now().to_rfc3339();
+    match &result {
+        Ok(msg) => {
+            let msg = msg.clone();
+            let _ = sched.update(|c| {
+                c.restore_test_at = Some(now.clone());
+                c.restore_test_ok = Some(true);
+                c.restore_test_message = Some(msg);
+            });
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = sched.update(|c| {
+                c.restore_test_at = Some(now.clone());
+                c.restore_test_ok = Some(false);
+                c.restore_test_message = Some(msg);
+            });
+            crate::notify::notify(
+                app,
+                crate::notify::Category::BackupFailed,
+                &format!("restore-test:{now}"),
+                "YeCrypt restore test failed",
+                "The latest backup could not be restored. Open Settings > Backup & Data.",
+            );
+        }
+    }
+    result
+}
+
 /// Background loop: checks every 30 s whether a backup is due.
 pub fn spawn_runner(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(30));
         let Some(sched) = app.try_state::<BackupScheduler>() else { continue };
-        if !sched.get().is_due(Utc::now()) {
-            continue;
+        let cfg = sched.get();
+        if cfg.is_due(Utc::now()) {
+            let _ = run_now_opts(&app, false);
+        } else if cfg.restore_test_due(Utc::now()) && !sched.running.load(Ordering::SeqCst) {
+            let _ = run_restore_test(&app);
         }
-        let _ = run_now(&app);
     });
 }
 
@@ -488,6 +798,14 @@ pub async fn run_backup_now(app: AppHandle) -> Result<String> {
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }
 
+/// Restores the newest local backup into a scratch vault, to prove a recovery would work.
+#[tauri::command]
+pub async fn run_restore_test_now(app: AppHandle) -> Result<String> {
+    tokio::task::spawn_blocking(move || run_restore_test(&app))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
 /// Opens a backup file with the saved passphrase, like a restore would, and reports what is in it.
 #[tauri::command]
 pub async fn verify_backup_file(path: String) -> Result<BackupVerification> {
@@ -542,6 +860,90 @@ mod tests {
         c.folder = None;
         assert!(!c.is_due(now), "no destination");
         assert_eq!(c.next_run_at().unwrap(), "2026-12-18T06:00:00+00:00");
+    }
+
+    #[test]
+    fn changes_are_counted_from_record_hashes() {
+        let mut old = HashMap::new();
+        old.insert("pw:a".to_string(), "1".to_string());
+        old.insert("pw:b".to_string(), "2".to_string());
+        old.insert("note:c".to_string(), "3".to_string());
+        let mut new = old.clone();
+        assert!(diff_fingerprints(&old, &new).none());
+        new.insert("pw:d".to_string(), "9".to_string());
+        new.insert("pw:a".to_string(), "changed".to_string());
+        new.remove("note:c");
+        assert_eq!(diff_fingerprints(&old, &new), Changes { added: 1, changed: 1, removed: 1 });
+        assert_eq!(diff_fingerprints(&old, &new).describe(), "1 added, 1 changed, 1 removed since the last backup");
+    }
+
+    #[test]
+    fn fingerprint_tracks_real_vault_changes() {
+        let base = std::env::temp_dir().join(format!("yec-fp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let (v, s, n, a, p, e) = make_stores(&base);
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let first = fingerprint(&stores).unwrap();
+        assert_eq!(first.len(), 3);
+        assert!(diff_fingerprints(&first, &fingerprint(&stores).unwrap()).none(), "stable when nothing changed");
+        let key = generate_hybrid_keypair("K2", None).unwrap();
+        n.save_note(&key, "", None, "T2", "C2", "b").unwrap();
+        assert_eq!(diff_fingerprints(&first, &fingerprint(&stores).unwrap()).added, 1);
+    }
+
+    #[test]
+    fn restore_test_is_due_monthly_and_retries_failures_daily() {
+        let now = at("2026-12-18T12:00:00Z");
+        let mut c = BackupSchedule {
+            enabled: true,
+            folder: Some("x".into()),
+            last_success_at: Some("2026-12-18T00:00:00Z".into()),
+            ..Default::default()
+        };
+        assert!(c.restore_test_due(now), "never tested");
+        c.restore_test_at = Some("2026-12-01T00:00:00Z".into());
+        c.restore_test_ok = Some(true);
+        assert!(!c.restore_test_due(now), "17 days ago");
+        c.restore_test_at = Some("2026-11-10T00:00:00Z".into());
+        assert!(c.restore_test_due(now), "over 30 days");
+        c.restore_test_at = Some("2026-12-17T20:00:00Z".into());
+        c.restore_test_ok = Some(false);
+        assert!(!c.restore_test_due(now), "failed 16h ago");
+        c.restore_test_at = Some("2026-12-16T20:00:00Z".into());
+        assert!(c.restore_test_due(now), "failed over a day ago");
+        c.folder = None;
+        assert!(!c.restore_test_due(now), "no local folder");
+    }
+
+    #[test]
+    fn restore_test_restores_into_a_scratch_vault_and_cleans_up() {
+        let base = std::env::temp_dir().join(format!("yec-rtest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let vault_dir = base.join("vault");
+        let out_dir = base.join("backups");
+        fs::create_dir_all(&vault_dir).unwrap();
+        let (v, s, n, a, p, e) = make_stores(&vault_dir);
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let out = run_core(&stores, Some(&out_dir), 3, "backup-pass-123", at("2026-12-01T10:00:00Z")).unwrap();
+
+        let raw = fs::read(out.file.unwrap()).unwrap();
+        let rep = restore_test(&raw, "backup-pass-123", Some(&stores)).unwrap();
+        assert_eq!(rep.items, 3, "one key, one password, one note");
+        assert_eq!(rep.keys_checked, 1);
+        assert_eq!(rep.newer_in_vault, 0);
+
+        // A note saved after the backup is reported as newer than it.
+        let kp = generate_hybrid_keypair("K2", None).unwrap();
+        n.save_note(&kp, "", None, "T2", "C2", "b").unwrap();
+        assert_eq!(restore_test(&raw, "backup-pass-123", Some(&stores)).unwrap().newer_in_vault, 1);
+        assert!(restore_test(&raw, "wrong-pass", Some(&stores)).is_err());
+        let leftovers = fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("yec-restore-test-"))
+            .count();
+        assert_eq!(leftovers, 0, "scratch folder is removed");
     }
 
     fn make_stores(dir: &Path) -> (KeyVault, SigningVault, NotesVault, AuthenticatorVault, PasswordVault, EnvVault) {

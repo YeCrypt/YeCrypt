@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Loader2,
   Play,
+  RotateCcw,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
@@ -39,7 +40,7 @@ export function BackupScheduleCard() {
   const [folder, setFolder] = useState("");
   const [cloud, setCloud] = useState<CloudProvider | "">("");
   const [pass, setPass] = useState("");
-  const [busy, setBusy] = useState<"save" | "run" | "verify" | null>(null);
+  const [busy, setBusy] = useState<"save" | "run" | "verify" | "restore" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -102,6 +103,20 @@ export function BackupScheduleCard() {
         () => api.runBackupNow()
       );
       setNotice(`Backup done: ${msg}.`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
+      api.getBackupSchedule().then(apply).catch(() => {});
+    }
+  };
+
+  const restoreTest = async () => {
+    setBusy("restore");
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(`Restore test passed: ${await api.runRestoreTestNow()}.`);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -247,7 +262,45 @@ export function BackupScheduleCard() {
           {busy === "run" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
           Back up now
         </button>
+        <button
+          type="button"
+          disabled={busy !== null || !st?.hasPassphrase || !cfg?.folder}
+          onClick={() => void restoreTest()}
+          title="Restores the newest backup into a scratch vault and checks it, then deletes the scratch copy"
+          className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-500/40 disabled:opacity-40"
+        >
+          {busy === "restore" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+          Test restore now
+        </button>
       </div>
+
+      <p className="text-[11px] text-zinc-500">
+        Scheduled runs are incremental: when nothing in the vault changed since the last backup the
+        run is skipped (no new file, no upload), so an idle vault never pushes older, different
+        backups out of the keep limit. &quot;Back up now&quot; always makes a new file.
+      </p>
+
+      {cfg?.restoreTestAt && (
+        <p
+          className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            cfg.restoreTestOk
+              ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-100"
+              : "border-rose-500/30 bg-rose-500/8 text-rose-200"
+          }`}
+        >
+          {cfg.restoreTestOk ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          ) : (
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          )}
+          <span>
+            Restore test {new Date(cfg.restoreTestAt).toLocaleString()}: {cfg.restoreTestMessage}
+            <span className="block text-zinc-400">
+              Runs by itself every 30 days on the newest backup in the folder.
+            </span>
+          </span>
+        </p>
+      )}
 
       {cfg?.lastAttemptAt && (
         <p

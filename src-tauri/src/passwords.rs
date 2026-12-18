@@ -503,6 +503,28 @@ impl PasswordVault {
         Ok(n)
     }
 
+    /// The stored (still encrypted) record, for the trash.
+    pub fn export_record(&self, id: &str) -> Result<Option<serde_json::Value>> {
+        let guard = self.records.lock().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
+        guard
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| serde_json::to_value(r).map_err(|e| YeCryptError::Serialization(e.to_string())))
+            .transpose()
+    }
+
+    /// Puts a record back (from the trash). Refuses if the id is already in use.
+    pub fn import_record(&self, value: serde_json::Value) -> Result<()> {
+        let rec: EncryptedPasswordRecord =
+            serde_json::from_value(value).map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        let mut guard = self.records.lock().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
+        if guard.iter().any(|r| r.id == rec.id) {
+            return Err(YeCryptError::InvalidPath("An entry with this id already exists.".into()));
+        }
+        guard.push(rec);
+        self.persist(&guard)
+    }
+
     pub fn delete_entry(&self, entry_id: &str) -> Result<()> {
         let mut guard = self
             .records

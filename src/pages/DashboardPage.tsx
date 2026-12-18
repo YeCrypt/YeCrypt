@@ -34,6 +34,8 @@ import {
   ShieldCheck,
   Split,
   StickyNote,
+  Trash2,
+  ShieldQuestion,
   Unlock,
 } from "lucide-react";
 import { api } from "../lib/tauri";
@@ -53,7 +55,7 @@ const quickActionGroups = [
       {
         to: "/encrypt",
         title: "Encrypt Files & Folders",
-        desc: "ML-KEM-1024 + XChaCha20 · queued",
+        desc: "PQC encrypt, queued",
         icon: Lock,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -67,14 +69,14 @@ const quickActionGroups = [
       {
         to: "/text",
         title: "Text Messages",
-        desc: "PGP-style PQC text armor",
+        desc: "PQC text armor",
         icon: MessageSquareLock,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/watch",
         title: "Watch Folder",
-        desc: "Auto-encrypt dropped files",
+        desc: "Auto-encrypt new files",
         icon: FolderCog,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
@@ -88,7 +90,7 @@ const quickActionGroups = [
       {
         to: "/manifest",
         title: "Folder Snapshots",
-        desc: "Signed .yec-manifest diff",
+        desc: "Signed folder diff",
         icon: FolderCheck,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
@@ -100,63 +102,70 @@ const quickActionGroups = [
       {
         to: "/keys",
         title: "PQC Key Vault",
-        desc: "ML-KEM-1024 + X25519 keys",
+        desc: "ML-KEM + X25519 keys",
         icon: KeyRound,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/passwords",
         title: "Password Vault",
-        desc: "PQC logins & generator",
+        desc: "Logins & generator",
         icon: LockKeyhole,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/rotation",
         title: "Rotation Reminders",
-        desc: "Old passwords & keys to replace",
+        desc: "Old passwords & keys",
         icon: CalendarClock,
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/authenticator",
         title: "Authenticator (2FA)",
-        desc: "TOTP / HOTP, QR & backup",
+        desc: "TOTP, HOTP & QR",
         icon: ShieldCheck,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
         to: "/notes",
         title: "Secure Notes",
-        desc: "Encrypted seeds & secrets",
+        desc: "Seeds & secrets",
         icon: StickyNote,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/env",
         title: "Env Variables",
-        desc: ".env scanner & PQC vault",
+        desc: ".env scanner & vault",
         icon: FileCode2,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/trash",
+        title: "Trash",
+        desc: "Restore for 30 days",
+        icon: Trash2,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
         to: "/shamir",
         title: "Secret Sharing",
-        desc: "K-of-N split over GF(2^8)",
+        desc: "K-of-N secret split",
         icon: Split,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/cloud",
         title: "Cloud Sync",
-        desc: "Drive, Dropbox, OneDrive, S3, R2 & SFTP",
+        desc: "Drive, S3, R2, SFTP & more",
         icon: Cloud,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/transfer",
         title: "Import & Export",
-        desc: "Bitwarden, 1Password, KeePass, Google Auth",
+        desc: "Bitwarden, KeePass & more",
         icon: ArrowLeftRight,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -175,28 +184,28 @@ const quickActionGroups = [
       {
         to: "/disks",
         title: "Hidden Disks",
-        desc: "Deniable Outer + Hidden volumes",
+        desc: "Outer + hidden volumes",
         icon: HardDrive,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/metadata",
         title: "Metadata Stripper",
-        desc: "PDF, Office & EXIF wipe",
+        desc: "PDF, Office & EXIF",
         icon: Eraser,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/traces",
         title: "OS Trace Cleaner",
-        desc: "Wipe Recent, thumbs & clip",
+        desc: "Wipe recent files & clip",
         icon: BrushCleaning,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/shredder",
         title: "Secure Shredder",
-        desc: "1 / 3 / 7-pass wipe · cancellable",
+        desc: "1, 3 or 7-pass wipe",
         icon: Flame,
         accent: "text-rose-400 bg-rose-500/10",
       },
@@ -208,35 +217,35 @@ const quickActionGroups = [
       {
         to: "/hashes",
         title: "File Hashes",
-        desc: "20 algos & checksum verify",
+        desc: "20 algos & verify",
         icon: Hash,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/split",
         title: "Split / Merge .yec",
-        desc: "Split & merge large .yec",
+        desc: "Split & merge .yec",
         icon: Scissors,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/inspect",
         title: "Binary Inspector",
-        desc: "YECR header & hex dump",
+        desc: "Header & hex dump",
         icon: Binary,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/settings",
         title: "Settings",
-        desc: "Lock, protection, backups & Windows",
+        desc: "Lock, backups & Windows",
         icon: Settings,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
         to: "/about",
         title: "About YeCrypt",
-        desc: "Version & crypto stack",
+        desc: "Version & crypto",
         icon: Info,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -248,35 +257,42 @@ const quickActionGroups = [
       {
         to: "/audit",
         title: "Security Audit",
-        desc: "Vault posture score (0–100%)",
+        desc: "Posture score 0–100%",
         icon: Activity,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/health",
         title: "Password Health",
-        desc: "Weak, reused, stale, breached & 2FA backup",
+        desc: "Weak, reused & stale logins",
         icon: HeartPulse,
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
+        to: "/checker",
+        title: "Password Checker",
+        desc: "Offline passphrase test",
+        icon: ShieldQuestion,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/access",
         title: "Access Report",
-        desc: "Reveals, copies & failed unlocks",
+        desc: "Reveals & failed unlocks",
         icon: ScanEye,
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/integrity",
         title: "Vault Integrity",
-        desc: "Tamper check & backup comparison",
+        desc: "Tamper check & repair",
         icon: FileSearch,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
         to: "/history",
         title: "Audit History",
-        desc: "Local log & SHA3-256 verify",
+        desc: "Log & SHA3-256 verify",
         icon: History,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -371,6 +387,20 @@ export function DashboardPage() {
           <span className="flex-1">
             The last scheduled backup failed
             {schedule.config.lastMessage ? `: ${schedule.config.lastMessage}` : "."}
+          </span>
+          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+        </Link>
+      )}
+
+      {schedule?.config.restoreTestOk === false && (
+        <Link
+          to="/settings?tab=vault"
+          className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 transition hover:border-rose-500/50"
+        >
+          <Archive className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            The last restore test failed, so the newest backup may not be recoverable
+            {schedule.config.restoreTestMessage ? `: ${schedule.config.restoreTestMessage}` : "."}
           </span>
           <span className="text-xs font-semibold underline underline-offset-2">Review</span>
         </Link>
@@ -531,6 +561,8 @@ export function DashboardPage() {
               : schedule?.config.enabled
                 ? "Waiting for the first run"
                 : "Automatic, verified backups"}
+            {schedule?.config.restoreTestAt &&
+              ` · Restore ${schedule.config.restoreTestOk ? "tested " : "test failed "}${new Date(schedule.config.restoreTestAt).toLocaleDateString()}`}
           </p>
         </Link>
       </section>
@@ -556,8 +588,8 @@ export function DashboardPage() {
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                      <p className="truncate text-xs text-zinc-400">{item.desc}</p>
+                      <p className="text-sm font-semibold leading-snug text-white">{item.title}</p>
+                      <p className="text-xs leading-snug text-zinc-400">{item.desc}</p>
                     </div>
                   </Link>
                 );

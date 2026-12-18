@@ -298,9 +298,23 @@ pub fn rollback(dir: &Path, stores: &Stores) -> Result<Vec<String>> {
 
 // ───────────────────────────── commands ─────────────────────────────
 
-async fn open_backup(src_path: String, passphrase: String) -> Result<VaultBackupPayload> {
+/// Where the backup to repair from lives: a file, or a file at a cloud destination.
+async fn open_backup(
+    cloud: &crate::cloud_sync::CloudSyncStore,
+    src_path: String,
+    provider: Option<crate::cloud_sync::CloudProvider>,
+    remote_id: Option<String>,
+    passphrase: String,
+) -> Result<VaultBackupPayload> {
+    let store = cloud.clone();
     tokio::task::spawn_blocking(move || {
-        let raw = fs::read(&src_path)?;
+        let raw = match (provider, remote_id) {
+            (Some(p), Some(id)) => crate::cloud_sync::download_bytes_from_cloud(&store, p, &id)?,
+            (Some(_), None) => {
+                return Err(YeCryptError::InvalidPath("Choose a backup file at the cloud destination.".into()))
+            }
+            _ => fs::read(&src_path)?,
+        };
         decrypt_backup_bytes(&raw, &passphrase)
     })
     .await
@@ -316,10 +330,13 @@ pub async fn preview_integrity_repair(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    cloud: State<'_, crate::cloud_sync::CloudSyncStore>,
     src_path: String,
+    provider: Option<crate::cloud_sync::CloudProvider>,
+    remote_id: Option<String>,
     passphrase: String,
 ) -> Result<RepairPreview> {
-    let backup = open_backup(src_path, passphrase).await?;
+    let backup = open_backup(&cloud, src_path, provider, remote_id, passphrase).await?;
     let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs };
     let current = stores.snapshot()?;
     preview(&paths.active_dir, &backup, &current)
@@ -335,10 +352,13 @@ pub async fn apply_integrity_repair(
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
     auto_sync: State<'_, AutoSyncManager>,
+    cloud: State<'_, crate::cloud_sync::CloudSyncStore>,
     src_path: String,
+    provider: Option<crate::cloud_sync::CloudProvider>,
+    remote_id: Option<String>,
     passphrase: String,
 ) -> Result<RepairOutcome> {
-    let backup = open_backup(src_path, passphrase).await?;
+    let backup = open_backup(&cloud, src_path, provider, remote_id, passphrase).await?;
     let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs };
     let outcome = apply(&paths.active_dir, &stores, backup)?;
     auto_sync.notify_vault_changed();

@@ -20,6 +20,7 @@ import {
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
+import { useProtectedItems } from "../lib/protectedItems";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { trackTask } from "../lib/bgTasks";
@@ -63,6 +64,7 @@ export function PasswordVaultPage() {
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
+  const prot = useProtectedItems("password");
   const [historyFor, setHistoryFor] = useState<DecryptedPasswordEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -170,6 +172,7 @@ export function PasswordVaultPage() {
 
   const handleDecryptOne = async (meta: PasswordEntryMetadata) => {
     setError(null);
+    if (!(await prot.guard(meta.id))) return;
     const key = keys.find((k) => k.id === meta.keyId) ?? selectedKey;
     if (!key) {
       setError("The PQC key used to encrypt this entry is not in the vault.");
@@ -206,7 +209,7 @@ export function PasswordVaultPage() {
     setError(null);
     setBusy(true);
     setBusyOp("unlockAll");
-    const toUnlock = metadata.filter((m) => !unlocked[m.id]);
+    const toUnlock = metadata.filter((m) => !unlocked[m.id] && !prot.isProtected(m.id));
     let done = 0;
     setBusyLabel(`Unlocking ${toUnlock.length} entries...`);
     try {
@@ -248,7 +251,7 @@ export function PasswordVaultPage() {
 
   const handleDelete = async (id: string) => {
     setError(null);
-    if (!(await confirmMaster({ title: "Delete this login?", description: "The saved login will be permanently deleted from the vault.", confirmLabel: "Delete" }))) return;
+    if (!(await confirmMaster({ title: "Delete this login?", description: "The login moves to the Trash for 30 days, then it is gone for good.", confirmLabel: "Delete" }))) return;
     try {
       await api.deletePasswordEntry(id);
       setUnlocked((prev) => {
@@ -765,6 +768,20 @@ export function PasswordVaultPage() {
                       Unlock Entry
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => void prot.toggle(m.id).catch((err) => setError(String(err)))}
+                    title={prot.isProtected(m.id) ? "Sensitive: asks for the master passphrase to reveal. Click to remove." : "Mark as sensitive: ask for the master passphrase to reveal"}
+                    aria-pressed={prot.isProtected(m.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
+                      prot.isProtected(m.id)
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-amber-500/40 hover:text-amber-300"
+                    }`}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {prot.isProtected(m.id) ? "Sensitive" : "Protect"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleDelete(m.id)}

@@ -72,6 +72,8 @@ pub const PROTECTED_FILES: &[&str] = &[
     "access_log.json",
     "integrity_rollback.json",
     "backup_schedule.json",
+    "vault_trash.json",
+    "protected_items.json",
 ];
 
 // ───────────────────────────── in-memory key ring ─────────────────────────────

@@ -22,6 +22,7 @@ import { trackTask } from "../lib/bgTasks";
 import { api, formatBytes } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
+import { useProtectedItems } from "../lib/protectedItems";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedEnvEntry,
@@ -72,6 +73,7 @@ export function EnvVaultPage() {
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
+  const prot = useProtectedItems("env");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -265,6 +267,7 @@ export function EnvVaultPage() {
   };
 
   const handleDecryptOne = async (meta: EnvEntryMetadata) => {
+    if (!(await prot.guard(meta.id))) return;
     setError(null);
     const key = keys.find((k) => k.id === meta.keyId) ?? selectedKey;
     if (!key) {
@@ -302,7 +305,7 @@ export function EnvVaultPage() {
       const next: Record<string, DecryptedEnvEntry> = { ...unlocked };
       await trackTask("Unlocking .env entries", "/env", async () => {
       for (const m of metadata) {
-        if (next[m.id]) continue;
+        if (next[m.id] || prot.isProtected(m.id)) continue;
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
         if (!key) continue;
         const effectiveKeyPass = key.hasPassphrase
@@ -347,7 +350,7 @@ export function EnvVaultPage() {
 
   const handleDelete = async (id: string) => {
     setError(null);
-    if (!(await confirmMaster({ title: "Delete this .env entry?", description: "The encrypted .env entry will be permanently deleted from the vault.", confirmLabel: "Delete" }))) return;
+    if (!(await confirmMaster({ title: "Delete this .env entry?", description: "The .env entry moves to the Trash for 30 days, then it is gone for good.", confirmLabel: "Delete" }))) return;
     try {
       await api.deleteEnvEntry(id);
       setUnlocked((prev) => {
@@ -913,6 +916,20 @@ export function EnvVaultPage() {
                       Unlock Env
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => void prot.toggle(m.id).catch((err) => setError(String(err)))}
+                    title={prot.isProtected(m.id) ? "Sensitive: asks for the master passphrase to reveal. Click to remove." : "Mark as sensitive: ask for the master passphrase to reveal"}
+                    aria-pressed={prot.isProtected(m.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
+                      prot.isProtected(m.id)
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-amber-500/40 hover:text-amber-300"
+                    }`}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {prot.isProtected(m.id) ? "Sensitive" : "Protect"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleDelete(m.id)}

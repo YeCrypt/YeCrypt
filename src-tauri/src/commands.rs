@@ -537,9 +537,13 @@ pub async fn decrypt_secure_note(
 #[tauri::command]
 pub fn delete_secure_note(
     notes: State<'_, NotesVault>,
+    trash: State<'_, crate::trash::TrashStore>,
     auto_sync: State<'_, AutoSyncManager>,
     note_id: String,
 ) -> Result<()> {
+    if let Some(rec) = notes.export_record(&note_id)? {
+        trash.put("note", rec)?;
+    }
     notes.delete_note(&note_id)?;
     auto_sync.notify_vault_changed();
     Ok(())
@@ -723,9 +727,13 @@ pub fn clear_password_history(
 #[tauri::command]
 pub fn delete_password_entry(
     passwords: State<'_, PasswordVault>,
+    trash: State<'_, crate::trash::TrashStore>,
     auto_sync: State<'_, AutoSyncManager>,
     entry_id: String,
 ) -> Result<()> {
+    if let Some(rec) = passwords.export_record(&entry_id)? {
+        trash.put("password", rec)?;
+    }
     passwords.delete_entry(&entry_id)?;
     auto_sync.notify_vault_changed();
     Ok(())
@@ -1317,9 +1325,13 @@ pub fn increment_hotp(auth: State<'_, AuthenticatorVault>, id: String) -> Result
 #[tauri::command]
 pub fn delete_otp_entry(
     auth: State<'_, AuthenticatorVault>,
+    trash: State<'_, crate::trash::TrashStore>,
     auto_sync: State<'_, AutoSyncManager>,
     id: String,
 ) -> Result<()> {
+    if let Some(rec) = auth.export_record(&id)? {
+        trash.put("otp", rec)?;
+    }
     auth.delete_entry(&id)?;
     auto_sync.notify_vault_changed();
     Ok(())
@@ -1946,9 +1958,13 @@ pub async fn decrypt_env_entry(
 #[tauri::command]
 pub fn delete_env_entry(
     envs: State<'_, EnvVault>,
+    trash: State<'_, crate::trash::TrashStore>,
     auto_sync: State<'_, AutoSyncManager>,
     entry_id: String,
 ) -> Result<()> {
+    if let Some(rec) = envs.export_record(&entry_id)? {
+        trash.put("env", rec)?;
+    }
     envs.delete_entry(&entry_id)?;
     auto_sync.notify_vault_changed();
     Ok(())
