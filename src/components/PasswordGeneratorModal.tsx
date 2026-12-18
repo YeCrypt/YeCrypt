@@ -1,3 +1,4 @@
+import Select from "./Select";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Dices, KeyRound, RefreshCw, X } from "lucide-react";
 import { api } from "../lib/tauri";
@@ -185,7 +186,7 @@ export function PasswordGeneratorModal({
               />
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <select
+              <Select
                 value={separator}
                 onChange={(e) => setSeparator(e.target.value)}
                 className="rounded-xl border border-zinc-800 bg-black px-3 py-2 text-zinc-200"
@@ -194,7 +195,7 @@ export function PasswordGeneratorModal({
                 <option value="_">Underscore (_)</option>
                 <option value=".">Dot (.)</option>
                 <option value=" ">Space ( )</option>
-              </select>
+              </Select>
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-black px-3 py-2 text-zinc-300">
                 <span>Capitalize</span>
                 <input

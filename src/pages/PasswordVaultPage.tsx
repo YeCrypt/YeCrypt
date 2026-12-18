@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -423,7 +424,7 @@ export function PasswordVaultPage() {
           <label className="mb-1.5 block text-xs font-medium text-zinc-400">
             ML-KEM-1024 Keypair
           </label>
-          <select
+          <Select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
             className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -434,7 +435,7 @@ export function PasswordVaultPage() {
                 {k.label} ({k.fingerprintHex.slice(0, 10)}...)
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
@@ -510,7 +511,7 @@ export function PasswordVaultPage() {
             placeholder="Username or Email"
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
           />
-          <select
+          <Select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -520,7 +521,7 @@ export function PasswordVaultPage() {
                 {c}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">

@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import jsQR from "jsqr";
 import {
@@ -407,7 +408,7 @@ export function AuthenticatorPage() {
 
             <div className="flex items-center gap-2">
               <span className="text-xs text-zinc-400">Category:</span>
-              <select
+              <Select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="rounded-xl border border-zinc-800 bg-black px-3 py-1.5 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
@@ -417,7 +418,7 @@ export function AuthenticatorPage() {
                     {cat}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -516,18 +517,18 @@ export function AuthenticatorPage() {
               <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs text-zinc-400">Type</label>
-                  <select
+                  <Select
                     value={otpType}
                     onChange={(e) => setOtpType(e.target.value as OtpType)}
                     className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
                   >
                     <option value="totp">TOTP (Time)</option>
                     <option value="hotp">HOTP (Counter)</option>
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-zinc-400">Algorithm</label>
-                  <select
+                  <Select
                     value={algorithm}
                     onChange={(e) => setAlgorithm(e.target.value as OtpAlgorithm)}
                     className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
@@ -535,18 +536,18 @@ export function AuthenticatorPage() {
                     <option value="SHA1">SHA-1</option>
                     <option value="SHA256">SHA-256</option>
                     <option value="SHA512">SHA-512</option>
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-zinc-400">Digits</label>
-                  <select
+                  <Select
                     value={digits}
                     onChange={(e) => setDigits(Number(e.target.value))}
                     className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
                   >
                     <option value={6}>6 digits</option>
                     <option value={8}>8 digits</option>
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-zinc-400">Period (s)</label>

@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -680,7 +681,7 @@ export function DecryptPage() {
               <label className="block text-xs font-medium text-zinc-300">
                 ML-KEM-1024 + X25519 Private Key (PQC Vault)
               </label>
-              <select
+              <Select
                 value={selectedKeyId}
                 onChange={(e) => setSelectedKeyId(e.target.value)}
                 className="w-full rounded-xl border border-zinc-800/80 bg-zinc-950 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
@@ -697,7 +698,7 @@ export function DecryptPage() {
                     </option>
                   );
                 })}
-              </select>
+              </Select>
 
               {(() => {
                 const targetKey = selectedKey ?? keys.find((k) =>

@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -975,21 +976,21 @@ export function EncryptPage() {
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Symmetric Cipher (256-bit AEAD)
             </label>
-            <select
+            <Select
               value={cipher}
               onChange={(e) => setCipher(e.target.value as CipherSuite)}
               className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
             >
               <option value="XChaCha20Poly1305">XChaCha20-Poly1305 (Recommended)</option>
               <option value="Aes256Gcm">AES-256-GCM (NIST)</option>
-            </select>
+            </Select>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Argon2id Memory Cost
             </label>
-            <select
+            <Select
               value={kdfPreset}
               disabled={keyMode === "PqcHybrid"}
               onChange={(e) => setKdfPreset(e.target.value as KdfPreset)}
@@ -998,7 +999,7 @@ export function EncryptPage() {
               <option value="Standard">Standard (64 MiB, t=3)</option>
               <option value="High">High (128 MiB, t=4)</option>
               <option value="Paranoid">Paranoid (256 MiB, t=6)</option>
-            </select>
+            </Select>
           </div>
 
           <div>
@@ -1006,7 +1007,7 @@ export function EncryptPage() {
               Compression Algorithm
             </label>
             <div className="flex gap-2">
-              <select
+              <Select
                 value={compressionAlgo}
                 onChange={(e) =>
                   setCompressionAlgo(e.target.value as CompressionAlgo)
@@ -1016,9 +1017,9 @@ export function EncryptPage() {
                 <option value="Zstd">Zstandard (zstd · Fast)</option>
                 <option value="Deflate">Deflate (Legacy)</option>
                 <option value="None">None (Store)</option>
-              </select>
+              </Select>
               {compressionAlgo === "Zstd" && (
-                <select
+                <Select
                   value={zstdLevel}
                   onChange={(e) => setZstdLevel(e.target.value as ZstdLevel)}
                   className="rounded-xl border border-zinc-800/80 bg-black px-2.5 py-2 text-xs text-cyan-300 focus:border-cyan-500 focus:outline-none"
@@ -1026,7 +1027,7 @@ export function EncryptPage() {
                   <option value="Fast">Fast</option>
                   <option value="Balanced">Balanced</option>
                   <option value="Max">Max</option>
-                </select>
+                </Select>
               )}
             </div>
           </div>
@@ -1059,7 +1060,7 @@ export function EncryptPage() {
             </label>
 
             {shredOriginal && (
-              <select
+              <Select
                 value={shredPasses}
                 onChange={(e) => setShredPasses(Number(e.target.value))}
                 className="rounded-xl border border-rose-500/40 bg-black px-3 py-1.5 text-xs font-medium text-rose-200 focus:border-rose-400 focus:outline-none"
@@ -1067,7 +1068,7 @@ export function EncryptPage() {
                 <option value={1}>1-Pass (Fast Random)</option>
                 <option value={3}>3-Pass (Random + 0xFF + Zeros)</option>
                 <option value={7}>7-Pass (Paranoid Multi-Pass)</option>
-              </select>
+              </Select>
             )}
           </div>
         </div>
@@ -1124,7 +1125,7 @@ export function EncryptPage() {
             </label>
 
             {selfDestroy && (
-              <select
+              <Select
                 value={maxFailedAttempts}
                 onChange={(e) => setMaxFailedAttempts(Number(e.target.value))}
                 className="rounded-xl border border-rose-500/40 bg-black px-3 py-1.5 text-xs font-medium text-rose-200 focus:border-rose-400 focus:outline-none"
@@ -1132,7 +1133,7 @@ export function EncryptPage() {
                 <option value={3}>After 3 failures</option>
                 <option value={5}>After 5 failures</option>
                 <option value={10}>After 10 failures</option>
-              </select>
+              </Select>
             )}
           </div>
         </div>
@@ -1154,7 +1155,7 @@ export function EncryptPage() {
                 Embeds an authenticated expiration timestamp in the header; decryption is blocked once expired.
               </p>
             </div>
-            <select
+            <Select
               value={expiryPreset}
               onChange={(e) =>
                 setExpiryPreset(
@@ -1169,7 +1170,7 @@ export function EncryptPage() {
               <option value="7d">Valid for 7 days</option>
               <option value="30d">Valid for 30 days</option>
               <option value="custom">Custom date &amp; time</option>
-            </select>
+            </Select>
           </div>
 
           {expiryPreset !== "none" && (

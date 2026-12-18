@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -672,14 +673,14 @@ export function CloudSyncPage() {
                 <label className="mb-1 block text-xs font-medium text-zinc-400">
                   Restore Mode
                 </label>
-                <select
+                <Select
                   value={restoreMerge ? "merge" : "replace"}
                   onChange={(e) => setRestoreMerge(e.target.value === "merge")}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 >
                   <option value="merge">Merge with local vault</option>
                   <option value="replace">Replace local vault</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -785,7 +786,7 @@ export function CloudSyncPage() {
                 <label className="mb-1 block text-xs font-medium text-zinc-400">
                   Keep Last N Versions
                 </label>
-                <select
+                <Select
                   value={autoMaxVersions}
                   onChange={(e) => setAutoMaxVersions(Number(e.target.value))}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
@@ -794,7 +795,7 @@ export function CloudSyncPage() {
                   <option value={5}>Last 5 versions</option>
                   <option value={10}>Last 10 versions</option>
                   <option value={20}>Last 20 versions</option>
-                </select>
+                </Select>
               </div>
             </div>
 

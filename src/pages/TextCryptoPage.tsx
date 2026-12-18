@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -219,7 +220,7 @@ export function TextCryptoPage() {
               <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                 Key Mode
               </label>
-              <select
+              <Select
                 value={keyMode}
                 onChange={(e) => setKeyMode(e.target.value as KeyMode)}
                 className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
@@ -227,20 +228,20 @@ export function TextCryptoPage() {
                 <option value="PqcHybrid">ML-KEM-1024 + X25519 (Asymmetric)</option>
                 <option value="DualFactor">Dual Factor (PQC + Argon2id Passphrase)</option>
                 <option value="Passphrase">Argon2id Passphrase Only</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                 Cipher Suite
               </label>
-              <select
+              <Select
                 value={cipher}
                 onChange={(e) => setCipher(e.target.value as CipherSuite)}
                 className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
               >
                 <option value="XChaCha20Poly1305">XChaCha20-Poly1305</option>
                 <option value="Aes256Gcm">AES-256-GCM</option>
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -426,7 +427,7 @@ export function TextCryptoPage() {
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                   ML-KEM-1024 Private Key
                 </label>
-                <select
+                <Select
                   value={decKeyId}
                   onChange={(e) => setDecKeyId(e.target.value)}
                   className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-indigo-400 focus:outline-none"
@@ -437,7 +438,7 @@ export function TextCryptoPage() {
                       {k.label}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {selectedDecKey?.hasPassphrase && !isKeyUnlocked(decKeyId) && (
                   <input
                     type="password"

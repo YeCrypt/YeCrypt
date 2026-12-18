@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -458,7 +459,7 @@ export function EnvVaultPage() {
           <label className="mb-1.5 block text-xs font-medium text-zinc-400">
             ML-KEM-1024 Keypair
           </label>
-          <select
+          <Select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
             className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -469,7 +470,7 @@ export function EnvVaultPage() {
                 {k.label} ({k.fingerprintHex.slice(0, 10)}...)
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
@@ -708,7 +709,7 @@ export function EnvVaultPage() {
             placeholder="Project Name (e.g. YeCrypt API)"
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
           />
-          <select
+          <Select
             value={environment}
             onChange={(e) => setEnvironment(e.target.value)}
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -718,7 +719,7 @@ export function EnvVaultPage() {
                 {env}
               </option>
             ))}
-          </select>
+          </Select>
           <input
             type="text"
             value={sourcePath}

@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -492,7 +493,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Inactivity Timeout
             </label>
-            <select
+            <Select
               value={timeoutMin}
               onChange={(e) =>
                 void handleUpdatePolicy(
@@ -508,7 +509,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               <option value={15}>15 minutes</option>
               <option value={30}>30 minutes</option>
               <option value={60}>60 minutes</option>
-            </select>
+            </Select>
           </div>
 
           {!lockCfg.enabled ? (
@@ -688,7 +689,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Max Failed Attempts Before Wipe
             </label>
-            <select
+            <Select
               value={maxAttempts}
               onChange={(e) =>
                 void handleUpdatePolicy(
@@ -702,7 +703,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               <option value={3}>3 consecutive failures</option>
               <option value={5}>5 consecutive failures</option>
               <option value={10}>10 consecutive failures</option>
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -1032,14 +1033,14 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Restore Mode
             </label>
-            <select
+            <Select
               value={backupMerge ? "merge" : "replace"}
               onChange={(e) => setBackupMerge(e.target.value === "merge")}
               className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-400 focus:outline-none"
             >
               <option value="merge">Merge with existing vault (keep current items)</option>
               <option value="replace">Replace existing vault (overwrite with backup)</option>
-            </select>
+            </Select>
           </div>
         </div>
 

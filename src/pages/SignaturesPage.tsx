@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -192,7 +193,7 @@ export function SignaturesPage() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <select
+          <Select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
@@ -203,7 +204,7 @@ export function SignaturesPage() {
                 {k.label} — FP: {k.fingerprintHex.slice(0, 14)}...
               </option>
             ))}
-          </select>
+          </Select>
 
           {selectedKey?.hasPassphrase && (
             isKeyUnlocked(`sig:${selectedKey.id}`) ? (

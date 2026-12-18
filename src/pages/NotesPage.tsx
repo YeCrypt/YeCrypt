@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -201,7 +202,7 @@ export function NotesPage() {
         </h3>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <select
+          <Select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
@@ -212,7 +213,7 @@ export function NotesPage() {
                 {k.label} (FP: {k.fingerprintHex.slice(0, 12)}...)
               </option>
             ))}
-          </select>
+          </Select>
 
           {selectedKey?.hasPassphrase && !isKeyUnlocked(selectedKey.id) ? (
             <input
@@ -262,7 +263,7 @@ export function NotesPage() {
             placeholder="Note title (encrypted on disk)..."
             className="md:col-span-2 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
           />
-          <select
+          <Select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             className="rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -270,7 +271,7 @@ export function NotesPage() {
             <option value="Recovery">Recovery / Seed Phrase</option>
             <option value="Credentials">Credentials / API Keys</option>
             <option value="Private">Private Note</option>
-          </select>
+          </Select>
         </div>
 
         <textarea

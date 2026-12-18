@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -208,7 +209,7 @@ export function FolderManifestPage() {
               <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                 ML-DSA-87 + Ed25519 Signing Key
               </label>
-              <select
+              <Select
                 value={selectedKeyId}
                 onChange={(e) => setSelectedKeyId(e.target.value)}
                 className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
@@ -219,7 +220,7 @@ export function FolderManifestPage() {
                     {k.label} ({k.fingerprintHex.slice(0, 12)}...)
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

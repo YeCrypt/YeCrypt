@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -522,7 +523,7 @@ export function HiddenDiskPage() {
                   onChange={(e) => setSizeValue(Math.max(1, Number(e.target.value) || 1))}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 />
-                <select
+                <Select
                   value={sizeUnit}
                   onChange={(e) => {
                     const nextUnit = e.target.value as "MB" | "GB";
@@ -537,7 +538,7 @@ export function HiddenDiskPage() {
                 >
                   <option value="MB">MB</option>
                   <option value="GB">GB</option>
-                </select>
+                </Select>
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {SIZE_PRESETS.map((p) => (
@@ -750,7 +751,7 @@ export function HiddenDiskPage() {
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                   Windows Drive Letter (Optional)
                 </label>
-                <select
+                <Select
                   value={driveLetter}
                   onChange={(e) => setDriveLetter(e.target.value)}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
@@ -760,7 +761,7 @@ export function HiddenDiskPage() {
                       {drv ? `${drv} (Explorer WebDAV)` : "In-App Browser Only"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -795,7 +796,7 @@ export function HiddenDiskPage() {
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
                   Auto-Dismount on Inactivity
                 </label>
-                <select
+                <Select
                   value={autoDismountMinutes}
                   onChange={(e) => setAutoDismountMinutes(Number(e.target.value))}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
@@ -805,7 +806,7 @@ export function HiddenDiskPage() {
                   <option value={15}>After 15 minutes idle</option>
                   <option value={30}>After 30 minutes idle</option>
                   <option value={60}>After 60 minutes idle</option>
-                </select>
+                </Select>
               </div>
             </div>
 

@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -269,7 +270,7 @@ export function WatchFolderPage() {
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Apply Encryption Preset
             </label>
-            <select
+            <Select
               disabled={status.active}
               value={selectedPresetId}
               onChange={(e) => applyPreset(e.target.value)}
@@ -281,14 +282,14 @@ export function WatchFolderPage() {
                   {p.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Key Mode
             </label>
-            <select
+            <Select
               disabled={status.active}
               value={keyMode}
               onChange={(e) => setKeyMode(e.target.value as KeyMode)}
@@ -297,14 +298,14 @@ export function WatchFolderPage() {
               <option value="PqcHybrid">ML-KEM-1024 + X25519 (No passphrase needed)</option>
               <option value="DualFactor">Dual Factor (PQC + Argon2id Passphrase)</option>
               <option value="Passphrase">Argon2id Passphrase Only</option>
-            </select>
+            </Select>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Cipher Suite
             </label>
-            <select
+            <Select
               disabled={status.active}
               value={cipher}
               onChange={(e) => setCipher(e.target.value as CipherSuite)}
@@ -312,7 +313,7 @@ export function WatchFolderPage() {
             >
               <option value="XChaCha20Poly1305">XChaCha20-Poly1305</option>
               <option value="Aes256Gcm">AES-256-GCM</option>
-            </select>
+            </Select>
           </div>
         </div>
 

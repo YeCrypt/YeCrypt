@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useCallback, useEffect, useState } from "react";
 import {
   BrushCleaning,
@@ -212,14 +213,14 @@ export function TraceCleanerPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/60 pt-4">
           <div className="flex items-center gap-2.5">
             <span className="text-xs font-medium text-zinc-400">Wipe Passes:</span>
-            <select
+            <Select
               value={shredPasses}
               onChange={(e) => setShredPasses(Number(e.target.value))}
               className="rounded-xl border border-zinc-800 bg-black px-3 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
             >
               <option value={1}>1-Pass (Fast Random Wipe)</option>
               <option value={3}>3-Pass (Random + 0xFF + Zeros)</option>
-            </select>
+            </Select>
           </div>
 
           <button

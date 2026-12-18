@@ -1,3 +1,4 @@
+import Select from "./Select";
 import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { CheckCircle2, Download, FileSignature, ShieldAlert } from "lucide-react";
@@ -121,7 +122,7 @@ export function AuditExportPanel({ onExported }: AuditExportPanelProps) {
           <label className="mb-1.5 block text-xs font-medium text-zinc-400">
             ML-DSA-87 Signing Key (Optional)
           </label>
-          <select
+          <Select
             value={selectedKeyId}
             onChange={(e) => setSelectedKeyId(e.target.value)}
             className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
@@ -132,7 +133,7 @@ export function AuditExportPanel({ onExported }: AuditExportPanelProps) {
                 {k.label} (FP: {k.fingerprintHex.slice(0, 12)}...)
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {selectedKey?.hasPassphrase && !isKeyUnlocked(selectedKey.id) && (
