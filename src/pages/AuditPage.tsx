@@ -12,6 +12,7 @@ import {
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { AuditExportPanel } from "../components/AuditExportPanel";
+import { AuditBundleCard } from "../components/AuditBundleCard";
 import type { SecurityAuditReport } from "../types/crypto";
 
 export function AuditPage() {
@@ -211,6 +212,7 @@ export function AuditPage() {
           </section>
 
           <AuditExportPanel />
+          <AuditBundleCard />
         </>
       )}
     </div>

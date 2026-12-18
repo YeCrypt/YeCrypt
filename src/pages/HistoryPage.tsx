@@ -15,6 +15,7 @@ import { useClipboardAutoClear } from "../lib/clipboard";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { AuditExportPanel } from "../components/AuditExportPanel";
+import { AuditBundleCard } from "../components/AuditBundleCard";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import type { HistorySnapshot, HistoryVerifyResult } from "../types/crypto";
 
@@ -330,6 +331,7 @@ export function HistoryPage() {
       </section>
 
       <AuditExportPanel onExported={() => void loadHistory()} />
+      <AuditBundleCard />
     </div>
   );
 }
