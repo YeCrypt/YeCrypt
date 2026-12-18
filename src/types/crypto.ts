@@ -1217,9 +1217,79 @@ export interface Contact {
   name: string;
   fingerprintHex: string;
   publicKeyB64: string;
+  signingPublicKeyB64: string | null;
+  signingFingerprintHex: string | null;
   addedAt: string;
   verified: boolean;
   verifiedAt: string | null;
+  /** The fingerprint as ten words, for comparing over the phone. */
+  sas: string;
+}
+
+export interface ContactGroup {
+  id: string;
+  name: string;
+  memberIds: string[];
+}
+
+export interface ShareLogEntry {
+  id: string;
+  at: string;
+  contactId: string;
+  contactName: string;
+  fingerprintHex: string;
+  kind: string;
+  label: string;
+  itemId: string | null;
+  signed: boolean;
+  rotatedAt: string | null;
+}
+
+export interface SignatureInfo {
+  valid: boolean;
+  signerFingerprintHex: string;
+  signerSas: string;
+  signerPublicKeyB64: string;
+  contactId: string | null;
+  contactName: string | null;
+  contactVerified: boolean;
+}
+
+export interface ShareInspection {
+  key: KeyPairSummary | null;
+  signature: SignatureInfo | null;
+}
+
+export interface ContactCard {
+  card: string;
+  qrCard: string;
+  fingerprintHex: string;
+  sas: string;
+}
+
+export interface DecoyHealth {
+  exists: boolean;
+  seededAt: string | null;
+  ageDays: number | null;
+  encrypted: boolean;
+  stale: boolean;
+  tested: boolean;
+  counts: { keys: number; passwords: number; notes: number; otp: number; env: number } | null;
+  issues: string[];
+}
+
+export interface TrustedPeer {
+  id: string;
+  name: string;
+  addedAt: string;
+  lastSync: string | null;
+  online: boolean;
+  address: string | null;
+}
+
+export interface TrustStatus {
+  listening: boolean;
+  peers: TrustedPeer[];
 }
 
 export type ShareKind = "password" | "note" | "env";
@@ -1231,6 +1301,7 @@ export interface SharedItem {
   fromName: string;
   sharedAt: string;
   openedWithKey: string;
+  signature: SignatureInfo | null;
 }
 
 export interface HeirPlan {
@@ -1256,6 +1327,7 @@ export interface HeirStatus {
   days: number;
   daysLeft: number;
   key: string | null;
+  signature: SignatureInfo | null;
 }
 
 export interface LanHostStatus {

@@ -50,6 +50,9 @@ const BLOCKED_PREFIXES: &[&str] = &[
     "dismount_", "disk_create", "disk_import", "disk_extract", "disk_delete", "disk_rename",
     "clean_", "run_", "reset_", "rotate_", "restore", "remove_", "rename_", "move_", "write_",
     "register_",
+    "refresh_",
+    "trust_",
+    "forget_",
 ];
 
 /// Commands that would change or reveal the primary vault's lock and storage. In a decoy session
@@ -66,6 +69,9 @@ pub fn decoy_blocked(command: &str) -> bool {
         "enable_hardware_key_vault_unlock",
         "disable_hardware_key_vault_unlock",
         "set_memory_lock_minutes_cmd",
+        "get_decoy_health",
+        "test_decoy_vault",
+        "refresh_decoy_vault",
     ];
     EXACT.contains(&command)
         || ["recovery", "at_rest", "biometric", "hello", "fido"].iter().any(|k| command.contains(k))

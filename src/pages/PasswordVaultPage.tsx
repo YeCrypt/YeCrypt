@@ -776,6 +776,7 @@ export function PasswordVaultPage() {
                     <ShareItemButton
                       kind="password"
                       label={dec.service}
+                      itemId={dec.id}
                       data={{
                         service: dec.service,
                         username: dec.username,

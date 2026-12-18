@@ -24,6 +24,7 @@ import {
   Usb,
 } from "lucide-react";
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
+import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { GuestModeCard } from "../components/GuestModeCard";
@@ -634,6 +635,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 Save Decoy
               </button>
             </div>
+            {lockCfg.hasDecoy && <DecoyHealthCard reloadKey={String(lockCfg.hasDecoy) + (message ?? "")} />}
           </div>
         )}
       </section>

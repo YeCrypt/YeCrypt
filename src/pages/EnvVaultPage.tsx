@@ -796,6 +796,7 @@ export function EnvVaultPage() {
                     <ShareItemButton
                       kind="env"
                       label={dec.projectName}
+                      itemId={dec.id}
                       data={{
                         projectName: dec.projectName,
                         environment: dec.environment,

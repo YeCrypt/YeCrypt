@@ -38,15 +38,15 @@ use crate::crypto::signatures::SigningVault;
 use crate::vault::KeyVault;
 use crate::ActiveVaultPaths;
 
-const MAGIC: &[u8; 8] = b"YECLAN1\n";
+pub(crate) const MAGIC: &[u8; 8] = b"YECLAN1\n";
 const PAIR_PREFIX: &str = "yecrypt-lan:v1:";
 const WINDOW: Duration = Duration::from_secs(300);
 const MAX_FAILED: u32 = 5;
-const MAX_BYTES: u64 = 512 * 1024 * 1024;
-const IO_TIMEOUT: Duration = Duration::from_secs(15);
-const INCOMING_DIR: &str = "lan-incoming";
+pub(crate) const MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const INCOMING_DIR: &str = "lan-incoming";
 
-fn proof(nonce: &[u8; 16], secret: &str) -> [u8; 32] {
+pub(crate) fn proof(nonce: &[u8; 16], secret: &str) -> [u8; 32] {
     let mut h = Sha3_256::new();
     h.update(b"yec-lan-v1");
     h.update(nonce);
@@ -54,11 +54,16 @@ fn proof(nonce: &[u8; 16], secret: &str) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// Constant-time equality.
+pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    same(a, b)
+}
+
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-fn is_private(ip: IpAddr) -> bool {
+pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
         IpAddr::V6(_) => false,
@@ -113,7 +118,7 @@ impl Shared {
 
 static HOST: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
 
-fn local_ip() -> Result<Ipv4Addr> {
+pub(crate) fn local_ip() -> Result<Ipv4Addr> {
     // Connecting a UDP socket sends nothing: it only makes the OS pick the outgoing interface.
     let sock = UdpSocket::bind("0.0.0.0:0")?;
     sock.connect("10.255.255.255:9")
@@ -441,4 +446,15 @@ mod tests {
         assert!(parse_pairing("yecrypt-lan:v1:192.168.1.5:5000:short").is_err());
         assert!(parse_pairing("yecrypt-lan:v1:192.168.1.5:5000:0123456789abcdef!!!!").is_err());
     }
+}
+
+/// The one-time secret of a host session whose transfer completed, so the host can offer to
+/// remember the computer that took it.
+pub(crate) fn finished_host_secret() -> Option<String> {
+    let g = HOST.lock().ok()?;
+    let s = g.as_ref()?;
+    if s.phase.lock().ok()?.as_str() != "done" {
+        return None;
+    }
+    s.pairing.rsplit(':').next().map(str::to_string)
 }

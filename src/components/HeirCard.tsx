@@ -5,7 +5,8 @@ import Select from "./Select";
 import { useMasterConfirm, useMasterConfirmPassphrase } from "./MasterConfirm";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
-import type { Contact, HeirPlan, HeirStatus, KeyPairSummary } from "../types/crypto";
+import { SignatureBadge } from "./SignatureBadge";
+import type { Contact, HeirPlan, HeirStatus, KeyPairSummary, SigningKeySummary } from "../types/crypto";
 
 const inputCls =
   "w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none";
@@ -13,7 +14,17 @@ const cardCls = "space-y-4 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 
 const DAY_CHOICES = [30, 60, 90, 180, 365];
 
 /** Emergency access: a recovery key sealed to a contact, released after N days without the owner. */
-export function HeirCard({ contacts, onError }: { contacts: Contact[]; onError: (m: string) => void }) {
+export function HeirCard({
+  contacts,
+  signers,
+  onAttach,
+  onError,
+}: {
+  contacts: Contact[];
+  signers: SigningKeySummary[];
+  onAttach: (contactId: string, signingPublicKeyB64: string) => Promise<void>;
+  onError: (m: string) => void;
+}) {
   const askPass = useMasterConfirmPassphrase();
   const confirm = useMasterConfirm();
   const [plan, setPlan] = useState<HeirPlan | null>(null);
@@ -21,6 +32,8 @@ export function HeirCard({ contacts, onError }: { contacts: Contact[]; onError: 
   const [days, setDays] = useState(90);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<string | null>(null);
+  const [signerId, setSignerId] = useState("");
+  const [signerPass, setSignerPass] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useAutoDismiss(notice, () => setNotice(null), 6000);
 
@@ -65,7 +78,17 @@ export function HeirCard({ contacts, onError }: { contacts: Contact[]; onError: 
     if (!heartbeatPath) return;
     setBusy(true);
     try {
-      const out = await api.createHeirPlan({ contactId, passphrase: pass, days, packagePath, heartbeatPath });
+      const signer = signers.find((k) => k.id === signerId);
+      const out = await api.createHeirPlan({
+        contactId,
+        passphrase: pass,
+        days,
+        packagePath,
+        heartbeatPath,
+        signingKeyId: signer ? signer.id : null,
+        signingPassphrase: signer?.hasPassphrase ? signerPass : null,
+      });
+      setSignerPass("");
       setPlan(out.plan);
       setIssued(out.key);
     } catch (e) {
@@ -221,13 +244,35 @@ export function HeirCard({ contacts, onError }: { contacts: Contact[]; onError: 
           </div>
           <button
             type="button"
-            disabled={busy || !contactId}
+            disabled={busy || !contactId || (!!signers.find((k) => k.id === signerId)?.hasPassphrase && !signerPass)}
             onClick={() => void create()}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HeartPulse className="h-3.5 w-3.5" />}
             Set up
           </button>
+        </div>
+      )}
+
+      {!plan && contacts.length > 0 && signers.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">Sign the package with</label>
+            <Select value={signerId} onChange={(e) => setSignerId(e.target.value)} className={inputCls}>
+              <option value="">Don't sign</option>
+              {signers.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {signers.find((k) => k.id === signerId)?.hasPassphrase && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Signing key passphrase</label>
+              <input type="password" value={signerPass} onChange={(e) => setSignerPass(e.target.value)} className={inputCls} />
+            </div>
+          )}
         </div>
       )}
 
@@ -280,6 +325,7 @@ export function HeirCard({ contacts, onError }: { contacts: Contact[]; onError: 
             </button>
           </div>
         )}
+        {status && <SignatureBadge signature={status.signature} contacts={contacts} onAttach={onAttach} />}
         {status?.state === "waiting" && (
           <p className="flex items-start gap-2 rounded-xl border border-zinc-800 bg-black/40 p-3 text-xs text-zinc-300">
             <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />

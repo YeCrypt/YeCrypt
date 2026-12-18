@@ -31,7 +31,9 @@ pub mod notify;
 pub mod decoy_seed;
 pub mod contacts;
 pub mod decoys;
+pub mod sas_words;
 pub mod heir;
+pub mod lan_peers;
 pub mod lan_sync;
 pub mod file_vault;
 pub mod protected_items;
@@ -145,6 +147,7 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let file_vault = file_vault::FileVault::load(dir.clone()).map_err(err)?;
     let contacts = contacts::ContactStore::load(dir.clone()).map_err(err)?;
     let heir = heir::HeirStore::load(dir.clone()).map_err(err)?;
+    let peers = lan_peers::PeerStore::load(dir.clone()).map_err(err)?;
     access_log.attach_decoys(decoys.clone(), app.clone());
     let backup_scheduler = scheduled_backup::BackupScheduler::load(dir.clone()).map_err(err)?;
     let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
@@ -167,6 +170,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(file_vault);
     app.manage(contacts);
     app.manage(heir);
+    app.manage(peers.clone());
+    lan_peers::resume(app, &peers);
     app.manage(backup_scheduler);
     scheduled_backup::spawn_runner(app.clone());
     app.manage(watch_state);
@@ -506,6 +511,12 @@ pub fn run() {
             trash::list_trash,
             protected_items::get_protected_items,
             protected_items::set_item_protected,
+            lan_peers::get_lan_trust_status,
+            lan_peers::trust_lan_peer,
+            lan_peers::trust_lan_host_peer,
+            lan_peers::forget_lan_peer,
+            lan_peers::set_lan_trust_listening,
+            lan_peers::sync_with_lan_peer,
             lan_sync::start_lan_host,
             lan_sync::get_lan_host_status,
             lan_sync::stop_lan_host,
@@ -518,7 +529,16 @@ pub fn run() {
             heir::delete_heir_plan,
             heir::inspect_heir_package,
             heir::decrypt_heir_package,
+            decoy_seed::get_decoy_health,
+            decoy_seed::test_decoy_vault,
+            decoy_seed::refresh_decoy_vault,
             contacts::list_contacts,
+            contacts::set_contact_signing_key,
+            contacts::list_contact_groups,
+            contacts::save_contact_group,
+            contacts::delete_contact_group,
+            contacts::list_share_log,
+            contacts::set_share_rotated,
             contacts::get_contact_card,
             contacts::add_contact,
             contacts::set_contact_verified,

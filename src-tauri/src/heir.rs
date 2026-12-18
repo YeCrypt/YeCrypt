@@ -20,7 +20,9 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::contacts::{open_share, seal_share, share_recipient, ContactStore};
+use crate::contacts::{inspect_signature, open_share, seal_share, share_recipients, ContactStore, SignatureInfo};
+use crate::crypto::signatures::SigningVault;
+use sha3::{Digest, Sha3_256};
 use crate::error::{Result, YeCryptError};
 use crate::lock::MasterLockState;
 use crate::vault::KeyVault;
@@ -43,6 +45,9 @@ pub struct HeirPlan {
     pub heartbeat_path: Option<String>,
     #[serde(default)]
     pub package_path: Option<String>,
+    /// Authenticates the heartbeat. It also travels, sealed, inside the heir's package.
+    #[serde(default)]
+    pub heartbeat_key: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,6 +56,20 @@ struct Heartbeat {
     package_id: String,
     last_checkin: String,
     days: u32,
+    /// Keyed hash over the fields above, so that only the owner's app (and the heir, once the
+    /// package is open) can produce a heartbeat the heir's app will accept.
+    #[serde(default)]
+    mac: String,
+}
+
+fn heartbeat_mac(key: &str, package_id: &str, last_checkin: &str, days: u32) -> String {
+    let mut h = Sha3_256::new();
+    h.update(b"yec-heartbeat-v1");
+    for part in [key.as_bytes(), package_id.as_bytes(), last_checkin.as_bytes(), &days.to_be_bytes()] {
+        h.update((part.len() as u32).to_be_bytes());
+        h.update(part);
+    }
+    hex::encode(h.finalize())
 }
 
 #[derive(Clone)]
@@ -107,7 +126,8 @@ impl HeirStore {
 
 fn write_heartbeat(plan: &HeirPlan) -> Result<()> {
     let Some(path) = plan.heartbeat_path.as_deref() else { return Ok(()) };
-    let hb = Heartbeat { package_id: plan.package_id.clone(), last_checkin: plan.last_checkin.clone(), days: plan.days };
+    let mac = heartbeat_mac(&plan.heartbeat_key, &plan.package_id, &plan.last_checkin, plan.days);
+    let hb = Heartbeat { package_id: plan.package_id.clone(), last_checkin: plan.last_checkin.clone(), days: plan.days, mac };
     let json = serde_json::to_vec_pretty(&hb).map_err(|e| YeCryptError::Serialization(e.to_string()))?;
     std::fs::write(path, json)?;
     Ok(())
@@ -116,7 +136,42 @@ fn write_heartbeat(plan: &HeirPlan) -> Result<()> {
 /// Called after every successful unlock. Never fails the unlock.
 pub fn checkin(app: &AppHandle) {
     if let Some(store) = app.try_state::<HeirStore>() {
-        let _ = store.checkin();
+        if store.checkin().is_err() {
+            crate::notify::notify(
+                app,
+                crate::notify::Category::RotationDue,
+                &format!("heir-heartbeat:{}", Utc::now().format("%Y-%m-%d")),
+                "Your heir's heartbeat file could not be updated",
+                "Open Contacts & Sharing → Emergency access and choose a reachable location, or your heir may be able to open the key early.",
+            );
+        }
+    }
+}
+
+/// Days until the heir could open the package, if a plan exists.
+fn days_left(plan: &HeirPlan, now: DateTime<Utc>) -> Option<i64> {
+    let last = DateTime::parse_from_rfc3339(&plan.last_checkin).ok()?.with_timezone(&Utc);
+    Some((last + Duration::days(plan.days as i64) - now).num_days())
+}
+
+/// Daily reminder when the owner has been away long enough that the heir is close to access.
+pub fn warn_if_close(app: &AppHandle) {
+    let Some(store) = app.try_state::<HeirStore>() else { return };
+    let Ok(Some(plan)) = store.get() else { return };
+    if let Some(left) = days_left(&plan, Utc::now()) {
+        if left <= 7 {
+            crate::notify::notify(
+                app,
+                crate::notify::Category::RotationDue,
+                &format!("heir-close:{}", Utc::now().format("%Y-%m-%d")),
+                "Your heir can soon open your recovery key",
+                &if left <= 0 {
+                    format!("{} can already open it. Unlock YeCrypt to reset the countdown.", plan.contact_name)
+                } else {
+                    format!("In {left} day(s) {} can open it. Unlock YeCrypt to reset the countdown.", plan.contact_name)
+                },
+            );
+        }
     }
 }
 
@@ -140,7 +195,12 @@ pub struct HeirPlanCreated {
 
 #[tauri::command]
 pub fn get_heir_plan(store: State<'_, HeirStore>) -> Result<Option<HeirPlan>> {
-    store.get()
+    Ok(store.get()?.map(hide_key))
+}
+
+fn hide_key(mut p: HeirPlan) -> HeirPlan {
+    p.heartbeat_key.clear();
+    p
 }
 
 /// Makes a new recovery key (replacing the old one), seals it to the contact and writes both files.
@@ -149,12 +209,15 @@ pub fn create_heir_plan(
     paths: State<'_, crate::ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     contacts: State<'_, ContactStore>,
+    signing: State<'_, SigningVault>,
     store: State<'_, HeirStore>,
     contact_id: String,
     passphrase: String,
     days: u32,
     package_path: String,
     heartbeat_path: String,
+    signing_key_id: Option<String>,
+    signing_passphrase: Option<String>,
 ) -> Result<HeirPlanCreated> {
     if !(MIN_DAYS..=MAX_DAYS).contains(&days) {
         return Err(YeCryptError::InvalidKey(format!("Choose between {MIN_DAYS} and {MAX_DAYS} days.")));
@@ -171,14 +234,18 @@ pub fn create_heir_plan(
     let canonical = crate::recovery::generate_canonical_key();
     let formatted = crate::recovery::format_key(&canonical);
     let package_id = random_id();
+    let heartbeat_key = format!("{}{}", random_id(), random_id());
     let now = Utc::now().to_rfc3339();
     let owner = "Vault owner";
+    let signer_record = signing_key_id.filter(|s| !s.is_empty()).map(|id| signing.get(&id)).transpose()?;
+    let signer = signer_record.as_ref().map(|r| (r, signing_passphrase.as_deref().filter(|p| !p.is_empty())));
     let bytes = seal_share(
-        &contact.public_key_b64,
+        &[contact.public_key_b64.as_str()],
         owner,
         PACKAGE_KIND,
         "Emergency recovery key",
-        serde_json::json!({ "key": formatted, "packageId": package_id }),
+        serde_json::json!({ "key": formatted, "packageId": package_id, "heartbeatKey": heartbeat_key }),
+        signer,
     )?;
     std::fs::write(Path::new(&package_path), bytes)?;
 
@@ -197,12 +264,13 @@ pub fn create_heir_plan(
         last_checkin: now,
         heartbeat_path: Some(heartbeat_path),
         package_path: Some(package_path),
+        heartbeat_key,
     };
     write_heartbeat(&plan)?;
     let mut g = store.lock()?;
     *g = Some(plan.clone());
     store.persist(&g)?;
-    Ok(HeirPlanCreated { plan, key: formatted })
+    Ok(HeirPlanCreated { plan: hide_key(plan), key: formatted })
 }
 
 #[tauri::command]
@@ -217,14 +285,14 @@ pub fn update_heir_days(store: State<'_, HeirStore>, days: u32) -> Result<HeirPl
     store.persist(&g)?;
     drop(g);
     write_heartbeat(&out)?;
-    Ok(out)
+    Ok(hide_key(out))
 }
 
 /// Rewrites the heartbeat file now (for example after pointing it at a new folder).
 #[tauri::command]
 pub fn sync_heir_heartbeat(store: State<'_, HeirStore>) -> Result<HeirPlan> {
     store.checkin()?;
-    store.get()?.ok_or_else(|| YeCryptError::InvalidKey("There is no heir plan.".into()))
+    store.get()?.map(hide_key).ok_or_else(|| YeCryptError::InvalidKey("There is no heir plan.".into()))
 }
 
 /// Ends the plan. The recovery key already handed over keeps working until a new one is made.
@@ -253,6 +321,8 @@ pub struct HeirStatus {
     pub days_left: i64,
     /// Only present once released.
     pub key: Option<String>,
+    /// Who sealed the package, when it was signed.
+    pub signature: Option<SignatureInfo>,
 }
 
 /// Which of the heir's keys the package needs, so the screen can ask for its passphrase.
@@ -262,8 +332,8 @@ pub fn inspect_heir_package(
     package_path: String,
 ) -> Result<Option<crate::crypto::types::KeyPairSummary>> {
     let raw = std::fs::read(&package_path)?;
-    let fp = share_recipient(&raw)?;
-    Ok(vault.list()?.into_iter().find(|k| k.fingerprint_hex.eq_ignore_ascii_case(&fp)))
+    let fps = share_recipients(&raw)?;
+    Ok(vault.list()?.into_iter().find(|k| fps.iter().any(|f| f.eq_ignore_ascii_case(&k.fingerprint_hex))))
 }
 
 pub fn evaluate(
@@ -283,6 +353,13 @@ pub fn evaluate(
     if hb.package_id != package_id {
         return Err(YeCryptError::InvalidFormat("This heartbeat belongs to a different package.".into()));
     }
+    let hb_key = item.data.get("heartbeatKey").and_then(|v| v.as_str()).unwrap_or_default();
+    let expected = heartbeat_mac(hb_key, &hb.package_id, &hb.last_checkin, hb.days);
+    if hb_key.is_empty() || !crate::lan_sync::same_bytes(expected.as_bytes(), hb.mac.as_bytes()) {
+        return Err(YeCryptError::InvalidFormat(
+            "The heartbeat file was not written by the owner's YeCrypt, or was changed.".into(),
+        ));
+    }
     let last = DateTime::parse_from_rfc3339(&hb.last_checkin)
         .map_err(|_| YeCryptError::InvalidFormat("The heartbeat date is unreadable.".into()))?
         .with_timezone(&Utc);
@@ -296,28 +373,33 @@ pub fn evaluate(
         days: hb.days,
         days_left: if released { 0 } else { (opens - now).num_days() + 1 },
         key,
+        signature: None,
     })
 }
 
 #[tauri::command]
 pub async fn decrypt_heir_package(
     vault: State<'_, KeyVault>,
+    contacts: State<'_, ContactStore>,
     package_path: String,
     heartbeat_path: String,
     key_passphrase: Option<String>,
 ) -> Result<HeirStatus> {
     let raw = std::fs::read(&package_path)?;
     let hb = std::fs::read(&heartbeat_path)?;
-    let fp = share_recipient(&raw)?;
+    let fps = share_recipients(&raw)?;
     let key = vault
         .list()?
         .into_iter()
-        .find(|k| k.fingerprint_hex.eq_ignore_ascii_case(&fp))
+        .find(|k| fps.iter().any(|f| f.eq_ignore_ascii_case(&k.fingerprint_hex)))
         .ok_or_else(|| YeCryptError::InvalidKey("None of your keys can open this package.".into()))?;
     let record = vault.get(&key.id)?;
-    tokio::task::spawn_blocking(move || evaluate(&raw, &hb, &record, key_passphrase.as_deref(), Utc::now()))
+    let signature = inspect_signature(&raw, &contacts.list()?)?;
+    let mut status = tokio::task::spawn_blocking(move || evaluate(&raw, &hb, &record, key_passphrase.as_deref(), Utc::now()))
         .await
-        .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    status.signature = signature;
+    Ok(status)
 }
 
 #[cfg(test)]
@@ -327,17 +409,26 @@ mod tests {
 
     fn package(heir: &crate::crypto::pqc::StoredKeyRecord, id: &str) -> Vec<u8> {
         seal_share(
-            &heir.public_key_b64,
+            &[heir.public_key_b64.as_str()],
             "Vault owner",
             PACKAGE_KIND,
             "Emergency recovery key",
-            serde_json::json!({ "key": "ABCDE-FGHIJ", "packageId": id }),
+            serde_json::json!({ "key": "ABCDE-FGHIJ", "packageId": id, "heartbeatKey": HB_KEY }),
+            None,
         )
         .unwrap()
     }
 
+    const HB_KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    fn beat_with(key: &str, id: &str, last: DateTime<Utc>, days: u32) -> Vec<u8> {
+        let l = last.to_rfc3339();
+        let mac = heartbeat_mac(key, id, &l, days);
+        serde_json::to_vec(&Heartbeat { package_id: id.into(), last_checkin: l, days, mac }).unwrap()
+    }
+
     fn beat(id: &str, last: DateTime<Utc>, days: u32) -> Vec<u8> {
-        serde_json::to_vec(&Heartbeat { package_id: id.into(), last_checkin: last.to_rfc3339(), days }).unwrap()
+        beat_with(HB_KEY, id, last, days)
     }
 
     #[test]
@@ -368,6 +459,23 @@ mod tests {
     }
 
     #[test]
+    fn a_forged_or_edited_heartbeat_is_refused() {
+        let heir = generate_hybrid_keypair("Heir", None).unwrap();
+        let pkg = package(&heir, "p1");
+        let now = Utc::now();
+        // Someone who does not know the key can't make an old heartbeat.
+        let forged = beat_with("ffffffffffffffffffffffffffffffff", "p1", now - Duration::days(400), 30);
+        assert!(evaluate(&pkg, &forged, &heir, None, now).is_err());
+        // Editing the date of a genuine heartbeat breaks its mac.
+        let mut hb: Heartbeat = serde_json::from_slice(&beat("p1", now, 30)).unwrap();
+        hb.last_checkin = (now - Duration::days(400)).to_rfc3339();
+        assert!(evaluate(&pkg, &serde_json::to_vec(&hb).unwrap(), &heir, None, now).is_err());
+        // A heartbeat without a mac (the first format) is refused too.
+        hb.mac.clear();
+        assert!(evaluate(&pkg, &serde_json::to_vec(&hb).unwrap(), &heir, None, now).is_err());
+    }
+
+    #[test]
     fn plan_survives_a_restart_and_checkin_rewrites_the_heartbeat() {
         let dir = std::env::temp_dir().join(format!("yec-heir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -384,6 +492,7 @@ mod tests {
             last_checkin: old.clone(),
             heartbeat_path: Some(hb_path.display().to_string()),
             package_path: None,
+            heartbeat_key: HB_KEY.into(),
         };
         {
             let mut g = store.lock().unwrap();

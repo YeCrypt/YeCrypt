@@ -400,6 +400,7 @@ export function NotesPage() {
                     <ShareItemButton
                       kind="note"
                       label={dec.title}
+                      itemId={dec.id}
                       data={{ title: dec.title, category: dec.category, content: dec.content }}
                     />
                   )}

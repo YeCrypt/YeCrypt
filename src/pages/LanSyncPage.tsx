@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { Check, Copy, GitMerge, ImageUp, Loader2, Radio, ShieldAlert, Wifi, X } from "lucide-react";
+import { Check, Copy, GitMerge, ImageUp, Loader2, MonitorSmartphone, Radio, ShieldAlert, Trash2, Wifi, X } from "lucide-react";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
 import { decodeQrFromImageFile } from "../lib/qrImage";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
-import type { LanFetchResult, LanHostStatus, SyncApplyResult, SyncItem, SyncPreview } from "../types/crypto";
+import type { LanFetchResult, LanHostStatus, SyncApplyResult, SyncItem, SyncPreview, TrustStatus } from "../types/crypto";
 
 const cardCls = "space-y-4 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-5";
 const inputCls =
@@ -35,6 +35,7 @@ export function LanSyncPage() {
   const [host, setHost] = useState<LanHostStatus | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hostTrustHidden, setHostTrustHidden] = useState(false);
 
   useEffect(() => {
     api.getLanHostStatus().then(setHost).catch(() => undefined);
@@ -68,6 +69,7 @@ export function LanSyncPage() {
     if (!ok) return;
     setBusy(true);
     try {
+      setHostTrustHidden(false);
       setHost(await api.startLanHost());
     } catch (e) {
       setError(String(e));
@@ -90,6 +92,18 @@ export function LanSyncPage() {
 
   useEffect(() => () => cleanup(), [cleanup]);
 
+  // The one-time secret of the pairing code just used, so this computer can be trusted afterwards.
+  const [pairSecret, setPairSecret] = useState<string | null>(null);
+
+  const review = async (got: LanFetchResult) => {
+    setReceived(got);
+    const p = await api.previewSyncConflicts({ kind: "file", path: got.path }, got.passphrase);
+    setPreview(p);
+    const init: Record<string, "local" | "remote"> = {};
+    for (const it of p.items) init[it.key] = (it.defaultChoice ?? it.newer ?? "local") as "local" | "remote";
+    setChoices(init);
+  };
+
   const connect = async (pairing: string) => {
     setBusy(true);
     setError(null);
@@ -97,18 +111,53 @@ export function LanSyncPage() {
     setPreview(null);
     try {
       const got = await api.fetchLanVault(pairing.trim());
-      setReceived(got);
-      const p = await api.previewSyncConflicts({ kind: "file", path: got.path }, got.passphrase);
-      setPreview(p);
-      const init: Record<string, "local" | "remote"> = {};
-      for (const it of p.items) init[it.key] = (it.defaultChoice ?? it.newer ?? "local") as "local" | "remote";
-      setChoices(init);
+      await review(got);
+      setPairSecret(got.passphrase);
       setCode("");
     } catch (e) {
       setError(String(e));
       cleanup();
     } finally {
       setBusy(false);
+    }
+  };
+
+  // ───── trusted computers ─────
+  const [trust, setTrust] = useState<TrustStatus | null>(null);
+  const [trustName, setTrustName] = useState("");
+
+  useEffect(() => {
+    const load = () => api.getLanTrustStatus().then(setTrust).catch(() => undefined);
+    void load();
+    const id = window.setInterval(load, 5000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const syncPeer = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    setApplied(null);
+    setPreview(null);
+    try {
+      await review(await api.syncWithLanPeer(id));
+      setPairSecret(null);
+    } catch (e) {
+      setError(String(e));
+      cleanup();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const trustThis = async (fromHost: boolean) => {
+    try {
+      setTrust(fromHost ? await api.trustLanHostPeer(trustName) : await api.trustLanPeer(trustName, pairSecret ?? ""));
+      setTrustName("");
+      setPairSecret(null);
+      setHostTrustHidden(true);
+      setNotice("Trusted. Turn on trusted sync on both computers to sync without a code.");
+    } catch (e) {
+      setError(String(e));
     }
   };
 
@@ -268,6 +317,105 @@ export function LanSyncPage() {
           <p className="text-[11px] text-zinc-600">Nothing changes here until you review the differences and apply them.</p>
         </section>
       </div>
+
+      {(pairSecret || (host?.phase === "done" && !hostTrustHidden)) && (
+        <section className={cardCls}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <MonitorSmartphone className="h-4 w-4 text-emerald-300" /> Trust this computer for next time?
+          </div>
+          <p className="text-xs text-zinc-500">
+            Next time you can sync with one click, with no code, while YeCrypt is open on both. Do this on both computers.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={trustName}
+              onChange={(e) => setTrustName(e.target.value)}
+              placeholder="Name, e.g. Office laptop"
+              maxLength={60}
+              className={`${inputCls} max-w-xs`}
+            />
+            <button
+              type="button"
+              disabled={!trustName.trim()}
+              onClick={() => void trustThis(!pairSecret)}
+              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+            >
+              Trust
+            </button>
+            <button type="button" onClick={() => { setPairSecret(null); setHostTrustHidden(true); }} className="rounded-xl border border-zinc-800 px-4 py-2 text-xs text-zinc-400">
+              Not now
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <MonitorSmartphone className="h-4 w-4 text-emerald-300" /> Trusted computers
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+            <input
+              type="checkbox"
+              className="accent-emerald-500"
+              checked={trust?.listening ?? false}
+              disabled={!trust || trust.peers.length === 0}
+              onChange={(e) =>
+                void api.setLanTrustListening(e.target.checked).then(setTrust).catch((err) => setError(String(err)))
+              }
+            />
+            Let trusted computers sync with this one
+          </label>
+        </div>
+        <p className="text-xs text-zinc-500">
+          While this is on and the screen is unlocked, a trusted computer on your network can fetch an encrypted copy of
+          the vault. You still review every difference before anything changes.
+        </p>
+        {trust && trust.peers.length === 0 ? (
+          <p className="text-xs text-zinc-600">None yet. Do a sync with a code, then choose to trust that computer.</p>
+        ) : (
+          <ul className="space-y-2">
+            {trust?.peers.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-black/40 p-3">
+                <div>
+                  <p className="flex items-center gap-2 text-sm text-white">
+                    {p.name}
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${p.online ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-500"}`}>
+                      {p.online ? `Online ${p.address ?? ""}` : "Not seen"}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    {p.lastSync ? `Last sync ${new Date(p.lastSync).toLocaleString()}` : "Never synced"}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || !p.online}
+                    onClick={() => void syncPeer(p.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                  >
+                    <Wifi className="h-3.5 w-3.5" /> Sync now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void api.forgetLanPeer(p.id).then(setTrust).catch((err) => setError(String(err)))}
+                    aria-label={`Forget ${p.name}`}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-500 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {trust && trust.peers.length > 0 && !trust.listening && (
+          <p className="text-[11px] text-amber-300">
+            Turn this on to find your other computers. They show as online only while it is on here.
+          </p>
+        )}
+      </section>
 
       {preview && (
         <section className={cardCls}>

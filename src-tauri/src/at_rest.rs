@@ -78,6 +78,8 @@ pub const PROTECTED_FILES: &[&str] = &[
     "file_vault.json",
     "contacts.json",
     "heir_plan.json",
+    "share_log.json",
+    "lan_peers.json",
 ];
 
 // ───────────────────────────── in-memory key ring ─────────────────────────────

@@ -231,6 +231,21 @@ fn check_once(app: &AppHandle) {
             }
         }
     }
+    crate::heir::warn_if_close(app);
+    if let (Some(paths), Some(lock)) = (app.try_state::<crate::ActiveVaultPaths>(), app.try_state::<crate::lock::MasterLockState>()) {
+        if paths.mode != "profile:decoy" && lock.status().map(|s| s.has_decoy).unwrap_or(false) {
+            let h = crate::decoy_seed::health(&paths.app_data_dir, chrono::Utc::now());
+            if h.stale {
+                notify(
+                    app,
+                    Category::RotationDue,
+                    &format!("decoy-stale:{}", chrono::Local::now().format("%Y-%m")),
+                    "Your decoy vault is getting old",
+                    "Refresh it in Settings so it still looks like a vault in use.",
+                );
+            }
+        }
+    }
     if let Some(files) = app.try_state::<crate::file_vault::FileVault>() {
         if let Ok(list) = files.expiring(14, chrono::Utc::now().date_naive()) {
             if !list.is_empty() {

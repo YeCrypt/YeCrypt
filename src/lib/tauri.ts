@@ -60,6 +60,12 @@ import type {
   JobSpec,
   KeyPairSummary,
   Contact,
+  ContactCard,
+  ContactGroup,
+  DecoyHealth,
+  ShareInspection,
+  ShareLogEntry,
+  TrustStatus,
   LanFetchResult,
   LanHostStatus,
   HeirPlan,
@@ -184,6 +190,8 @@ export const api = {
     days: number;
     packagePath: string;
     heartbeatPath: string;
+    signingKeyId: string | null;
+    signingPassphrase: string | null;
   }) => invoke<HeirPlanCreated>("create_heir_plan", params),
   updateHeirDays: (days: number) => invoke<HeirPlan>("update_heir_days", { days }),
   syncHeirHeartbeat: () => invoke<HeirPlan>("sync_heir_heartbeat"),
@@ -193,25 +201,48 @@ export const api = {
   decryptHeirPackage: (packagePath: string, heartbeatPath: string, keyPassphrase: string | null) =>
     invoke<HeirStatus>("decrypt_heir_package", { packagePath, heartbeatPath, keyPassphrase }),
   listContacts: () => invoke<Contact[]>("list_contacts"),
-  getContactCard: (keyId: string, name: string) =>
-    invoke<string>("get_contact_card", { keyId, name }),
+  getContactCard: (keyId: string, name: string, signingKeyId: string | null) =>
+    invoke<ContactCard>("get_contact_card", { keyId, name, signingKeyId }),
   addContact: (card: string, name: string | null) =>
     invoke<Contact>("add_contact", { card, name }),
   setContactVerified: (id: string, verified: boolean) =>
     invoke<Contact>("set_contact_verified", { id, verified }),
+  setContactSigningKey: (id: string, signingPublicKeyB64: string) =>
+    invoke<Contact>("set_contact_signing_key", { id, signingPublicKeyB64 }),
   deleteContact: (id: string) => invoke<void>("delete_contact", { id }),
+  listContactGroups: () => invoke<ContactGroup[]>("list_contact_groups"),
+  saveContactGroup: (id: string | null, name: string, memberIds: string[]) =>
+    invoke<ContactGroup>("save_contact_group", { id, name, memberIds }),
+  deleteContactGroup: (id: string) => invoke<void>("delete_contact_group", { id }),
+  listShareLog: () => invoke<ShareLogEntry[]>("list_share_log"),
+  setShareRotated: (id: string, rotated: boolean) =>
+    invoke<void>("set_share_rotated", { id, rotated }),
   exportSharedItem: (params: {
-    contactId: string;
+    contactIds: string[];
     fromName: string;
     kind: ShareKind;
     label: string;
+    itemId: string | null;
     data: Record<string, string>;
     destPath: string;
+    signingKeyId: string | null;
+    signingPassphrase: string | null;
   }) => invoke<void>("export_shared_item", params),
   inspectShareFile: (srcPath: string) =>
-    invoke<KeyPairSummary | null>("inspect_share_file", { srcPath }),
+    invoke<ShareInspection>("inspect_share_file", { srcPath }),
   decryptSharedItem: (srcPath: string, keyPassphrase: string | null) =>
     invoke<SharedItem>("decrypt_shared_item", { srcPath, keyPassphrase }),
+  getDecoyHealth: () => invoke<DecoyHealth | null>("get_decoy_health"),
+  testDecoyVault: (passphrase: string) => invoke<DecoyHealth>("test_decoy_vault", { passphrase }),
+  refreshDecoyVault: (passphrase: string) => invoke<DecoyHealth>("refresh_decoy_vault", { passphrase }),
+  getLanTrustStatus: () => invoke<TrustStatus>("get_lan_trust_status"),
+  trustLanPeer: (name: string, pairingSecret: string) =>
+    invoke<TrustStatus>("trust_lan_peer", { name, pairingSecret }),
+  trustLanHostPeer: (name: string) => invoke<TrustStatus>("trust_lan_host_peer", { name }),
+  forgetLanPeer: (id: string) => invoke<TrustStatus>("forget_lan_peer", { id }),
+  setLanTrustListening: (enabled: boolean) =>
+    invoke<TrustStatus>("set_lan_trust_listening", { enabled }),
+  syncWithLanPeer: (id: string) => invoke<LanFetchResult>("sync_with_lan_peer", { id }),
   generateKey: (label: string, passphrase: string | null) =>
     tracked<KeyPairSummary>("Generating a PQC key", "/keys", "generate_key", { label, passphrase }),
   deleteKey: (keyId: string) => invoke<void>("delete_key", { keyId }),
