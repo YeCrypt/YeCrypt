@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -34,7 +34,6 @@ import {
   Split,
   StickyNote,
   Unlock,
-  X,
 } from "lucide-react";
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
@@ -118,7 +117,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarQuery, setSidebarQuery] = useState("");
+  const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
@@ -137,6 +136,12 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   });
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  const showTip = (label: string) => (e: React.SyntheticEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ label, top: r.top + r.height / 2, left: r.right + 10 });
+  };
+  const hideTip = () => setTip(null);
+
   const toggleSidebar = () => {
     setSidebarHidden((prev) => {
       try {
@@ -147,6 +152,10 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
       return !prev;
     });
   };
+
+  useEffect(() => {
+    if (!sidebarHidden) setTip(null);
+  }, [sidebarHidden]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -260,21 +269,7 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
     ActiveIcon = Info;
   }
 
-  const normalizedQuery = sidebarQuery.trim().toLowerCase();
-  const visibleSections = normalizedQuery
-    ? navSections
-        .map((section) => {
-          const sectionMatches =
-            section.title?.toLowerCase().includes(normalizedQuery) ?? false;
-          const items = sectionMatches
-            ? section.items
-            : section.items.filter((item) =>
-                item.label.toLowerCase().includes(normalizedQuery)
-              );
-          return { ...section, items };
-        })
-        .filter((section) => section.items.length > 0)
-    : navSections;
+  const visibleSections = navSections;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-zinc-100">
@@ -283,10 +278,18 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           onClose={() => setSearchOpen(false)}
           onSelect={(to) => {
             setSearchOpen(false);
-            setSidebarQuery("");
             navigate(to);
           }}
         />
+      )}
+      {tip && sidebarHidden && (
+        <div
+          role="tooltip"
+          style={{ top: tip.top, left: tip.left }}
+          className="pointer-events-none fixed z-160 -translate-y-1/2 whitespace-pre rounded-lg border border-zinc-800 bg-[#09090d] px-2.5 py-1.5 text-xs font-medium text-zinc-100 shadow-xl shadow-black/60 ring-1 ring-cyan-500/20"
+        >
+          {tip.label}
+        </div>
       )}
       {/* Sidebar */}
       <aside
@@ -304,50 +307,39 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           />
         </div>
 
-        {sidebarHidden ? (
-          <div className="px-3 pb-2">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              title="Search tools (Ctrl+K)"
-              aria-label="Search tools"
-              className="flex w-full items-center justify-center rounded-xl border border-zinc-800/80 bg-black/70 py-1.5 text-zinc-500 transition hover:text-zinc-200"
-            >
-              <Search className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ) : (
         <div className="px-3 pb-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-            <input
-              type="text"
-              value={sidebarQuery}
-              onChange={(e) => setSidebarQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setSidebarQuery("");
-              }}
-              placeholder="Search tools..."
-              className="w-full rounded-xl border border-zinc-800/80 bg-black/70 py-1.5 pl-8 pr-7 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none"
-            />
-            {sidebarQuery && (
-              <button
-                type="button"
-                onClick={() => setSidebarQuery("")}
-                aria-label="Clear sidebar search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
-              >
-                <X className="h-3 w-3" />
-              </button>
+          <button
+            type="button"
+            onClick={() => {
+              hideTip();
+              setSearchOpen(true);
+            }}
+            onMouseEnter={sidebarHidden ? showTip("Search tools  Ctrl+K") : undefined}
+            onMouseLeave={hideTip}
+            onFocus={sidebarHidden ? showTip("Search tools  Ctrl+K") : undefined}
+            onBlur={hideTip}
+            aria-label="Search tools"
+            className={`flex w-full items-center rounded-xl border border-zinc-800/80 bg-black/70 py-1.5 text-xs text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-200 focus:border-cyan-500/60 focus:outline-none ${
+              sidebarHidden ? "justify-center" : "gap-2 px-3"
+            }`}
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            {!sidebarHidden && (
+              <>
+                <span className="flex-1 text-left">Search tools...</span>
+                <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                  Ctrl K
+                </kbd>
+              </>
             )}
-          </div>
+          </button>
         </div>
-        )}
 
         <nav
           className={`flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2 ${
-            sidebarHidden ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : ""
+            sidebarHidden ? "scrollbar-none [&::-webkit-scrollbar]:hidden" : ""
           }`}
+          onScroll={hideTip}
         >
           {visibleSections.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-zinc-500">
@@ -356,8 +348,6 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
           ) : (
             visibleSections.map((section, idx) => {
               const isCollapsed = sidebarHidden
-                ? false
-                : normalizedQuery
                 ? false
                 : Boolean(section.title && collapsedSections[section.title]);
             return (
@@ -393,7 +383,11 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                           key={item.to}
                           to={item.to}
                           end={item.end}
-                          title={sidebarHidden ? item.label : undefined}
+                          onMouseEnter={sidebarHidden ? showTip(item.label) : undefined}
+                          onFocus={sidebarHidden ? showTip(item.label) : undefined}
+                          onMouseLeave={hideTip}
+                          onBlur={hideTip}
+                          onClick={hideTip}
                           aria-label={sidebarHidden ? item.label : undefined}
                           className={({ isActive }) =>
                             `flex items-center rounded-xl py-2 text-sm font-medium transition-all ${
@@ -577,7 +571,9 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
 
         <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,var(--tw-gradient-stops))] from-indigo-950/15 via-black to-black p-6 lg:p-8">
           <div className="mx-auto max-w-5xl">
-            <Outlet />
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>
@@ -657,7 +653,7 @@ function ToolSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-[150] flex items-start justify-center bg-black/70 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-150 flex items-start justify-center bg-black/70 px-4 pt-[12vh] backdrop-blur-sm"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
