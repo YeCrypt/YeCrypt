@@ -17,6 +17,7 @@ import {
   UserPlus,
   Users,
   UsersRound,
+  X,
 } from "lucide-react";
 import Select from "../components/Select";
 import { useMasterConfirm } from "../components/MasterConfirm";
@@ -43,6 +44,24 @@ function groupFingerprint(hex: string) {
 
 const inputCls =
   "w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none";
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <button type="button" onClick={onClose} aria-label="Close" className="float-right text-zinc-500 hover:text-white">
+          <X className="h-4 w-4" />
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 const cardCls = "space-y-4 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-5";
 
 export function ContactsPage() {
@@ -113,6 +132,8 @@ export function ContactsPage() {
   }, [card]);
 
   // ───── add contact ─────
+  const [showCard, setShowCard] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
   const [pasted, setPasted] = useState("");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,6 +146,7 @@ export function ContactsPage() {
       const c = await api.addContact(cardText.trim(), newName.trim() || null);
       setPasted("");
       setNewName("");
+      setShowAdd(false);
       setNotice(`${c.name} added. Compare the fingerprint words with them before sharing anything.`);
       await reload();
     } catch (e) {
@@ -358,8 +380,18 @@ export function ContactsPage() {
       {error && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
       {notice && <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{notice}</p>}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className={cardCls}>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setShowCard(true)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25">
+          <QrCode className="h-3.5 w-3.5" /> My contact card
+        </button>
+        <button type="button" onClick={() => setShowAdd(true)} className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 hover:border-indigo-500/40">
+          <UserPlus className="h-3.5 w-3.5" /> Add a contact
+        </button>
+      </div>
+
+      {showCard && (
+        <Modal title="My contact card" onClose={() => setShowCard(false)}>
+        <section className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <QrCode className="h-4 w-4 text-indigo-300" /> My contact card
           </div>
@@ -421,8 +453,12 @@ export function ContactsPage() {
             </>
           )}
         </section>
+        </Modal>
+      )}
 
-        <section className={cardCls}>
+      {showAdd && (
+        <Modal title="Add a contact" onClose={() => setShowAdd(false)}>
+        <section className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <UserPlus className="h-4 w-4 text-indigo-300" /> Add a contact
           </div>
@@ -467,7 +503,8 @@ export function ContactsPage() {
             />
           </div>
         </section>
-      </div>
+        </Modal>
+      )}
 
       <section className={cardCls}>
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
