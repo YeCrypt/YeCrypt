@@ -49,6 +49,7 @@ export function LockScreen({
   const [capsOn, setCapsOn] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const [vaultReady, setVaultReady] = useState(true);
+  const [vaultFido, setVaultFido] = useState(0);
 
   useAutoDismiss(error, () => setError(null), 6000);
 
@@ -59,8 +60,12 @@ export function LockScreen({
       .catch(() => {});
     api
       .getAtRestStatus()
-      .then((st) => setVaultReady(st.ready))
+      .then((st) => {
+        setVaultReady(st.ready);
+        setVaultFido(st.fidoKeyIds.length);
+      })
       .catch(() => {});
+    // Not readable while the vault is still encrypted; then the envelope's key list is used.
     api
       .listHardwareKeys()
       .then((list) => setHasHwUnlock(list.some((k) => k.unlockMasterLock)))
@@ -291,9 +296,10 @@ export function LockScreen({
   }
 
   const remainingAttempts = Math.max(0, maxAttempts - failedCount);
-  // Always offered. A hardware key can't open a vault that is encrypted at rest and not loaded
-  // yet (it carries no secret), so then the button is disabled and says why.
-  const hwBlocked = !vaultReady;
+  // Always offered. While the vault is encrypted at rest and not loaded, only keys that were
+  // explicitly allowed to open it (hmac-secret) work.
+  const hwBlocked = !vaultReady && vaultFido === 0;
+  const hwEnabled = vaultReady ? hasHwUnlock : vaultFido > 0;
   const hasAlt = true;
 
   return (
@@ -445,8 +451,8 @@ export function LockScreen({
                   onClick={() => void handleHardwareUnlock()}
                   title={
                     hwBlocked
-                      ? "The vault is encrypted at rest: enter the passphrase once after starting the app."
-                      : hasHwUnlock
+                      ? "No security key is allowed to open the encrypted vault. Use the passphrase once, then add one in Settings."
+                      : hwEnabled
                         ? "Tap your FIDO2 security key"
                         : "No security key is enabled for unlock yet (Settings → Hardware Keys)"
                   }
@@ -458,11 +464,11 @@ export function LockScreen({
               </div>
               {hwBlocked && (
                 <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
-                  Security keys can't open a vault encrypted at rest. Use the passphrase
-                  {hasHello ? " or Windows Hello" : ""}.
+                  No security key is set up for the encrypted vault yet. Use the passphrase
+                  {hasHello ? " or Windows Hello" : ""}, then allow a key in Settings.
                 </p>
               )}
-              {!hwBlocked && !hasHwUnlock && (
+              {!hwBlocked && !hwEnabled && (
                 <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
                   No key is enabled for unlock yet. Register one in Settings first.
                 </p>

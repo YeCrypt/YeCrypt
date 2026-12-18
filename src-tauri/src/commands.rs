@@ -1848,8 +1848,77 @@ pub fn set_hardware_key_unlock(
 }
 
 #[tauri::command]
-pub fn delete_hardware_key(hw: State<'_, HardwareKeyVault>, key_id: String) -> Result<()> {
+pub fn delete_hardware_key(
+    hw: State<'_, HardwareKeyVault>,
+    paths: State<'_, ActiveVaultPaths>,
+    key_id: String,
+) -> Result<()> {
+    // A removed key must stop opening the encrypted vault too.
+    crate::at_rest::remove_fido_wrap(&paths.active_dir, &key_id)?;
     hw.delete(&key_id)
+}
+
+/// Lets a FIDO2 key open the vault that is encrypted at rest (hmac-secret). Needs two taps: the
+/// first creates the wrap, the second proves the key returns the same secret again, so a broken
+/// wrap is never left behind.
+#[tauri::command]
+pub async fn enable_hardware_key_vault_unlock(
+    hw: State<'_, HardwareKeyVault>,
+    paths: State<'_, ActiveVaultPaths>,
+    lock: State<'_, MasterLockState>,
+    key_id: String,
+    passphrase: String,
+) -> Result<crate::at_rest::AtRestStatus> {
+    let dir = paths.active_dir.clone();
+    if !crate::at_rest::is_enabled(&dir) || !crate::at_rest::is_unlocked(&dir) {
+        return Err(YeCryptError::InvalidKey(
+            "Turn on encryption at rest first, with the vault unlocked.".into(),
+        ));
+    }
+    lock.check_passphrase(&passphrase)?;
+    let rec = hw.get(&key_id)?;
+
+    let rec1 = rec.clone();
+    let first = tokio::task::spawn_blocking(move || verify_hardware_key_native(&[rec1], true))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    let secret = first.1.ok_or_else(|| {
+        YeCryptError::InvalidKey(
+            "This key or Windows version did not return an hmac-secret, so it can't open the vault.".into(),
+        )
+    })?;
+    let meta = crate::at_rest::FidoMeta {
+        key_id: rec.id.clone(),
+        label: rec.label.clone(),
+        credential_id_b64: rec.credential_id_b64.clone(),
+        rp_id: rec.rp_id.clone(),
+        hmac_salt_b64: rec.hmac_salt_b64.clone(),
+    };
+
+    let rec2 = rec.clone();
+    let again = tokio::task::spawn_blocking(move || verify_hardware_key_native(&[rec2], true))
+        .await
+        .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    match again.1 {
+        Some(s2) if *s2 == *secret => {}
+        _ => {
+            return Err(YeCryptError::InvalidKey(
+                "The key returned a different secret the second time, so it was not added.".into(),
+            ))
+        }
+    }
+    crate::at_rest::add_fido_wrap(&dir, meta, &*secret)?;
+    let state = crate::at_rest::status_for(&dir, true);
+    Ok(state)
+}
+
+#[tauri::command]
+pub fn disable_hardware_key_vault_unlock(
+    paths: State<'_, ActiveVaultPaths>,
+    key_id: String,
+) -> Result<crate::at_rest::AtRestStatus> {
+    crate::at_rest::remove_fido_wrap(&paths.active_dir, &key_id)?;
+    Ok(crate::at_rest::status_for(&paths.active_dir, true))
 }
 
 #[tauri::command]
@@ -1857,11 +1926,33 @@ pub async fn unlock_with_hardware_key(
     app: AppHandle,
     lock: State<'_, MasterLockState>,
 ) -> Result<VerifyLockResult> {
-    // The hardware key does not carry the vault key, so it can't open an encrypted vault.
+    let dir = app.state::<ActiveVaultPaths>().active_dir.clone();
+    // Encrypted at rest and not opened yet: the key's hmac-secret opens the vault key.
+    if let Some(state) = app.try_state::<crate::at_rest::AtRestState>() {
+        if !state.is_ready() {
+            let candidates = crate::at_rest::fido_candidates(&dir);
+            if candidates.is_empty() {
+                return Err(YeCryptError::InvalidKey(
+                    "No security key is set up to open the encrypted vault. Use your passphrase, then add one in Settings.".into(),
+                ));
+            }
+            let (matched, secret) =
+                tokio::task::spawn_blocking(move || verify_hardware_key_native(&candidates, true))
+                    .await
+                    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+            let secret = secret.ok_or_else(|| {
+                YeCryptError::InvalidKey(
+                    "The key did not return an hmac-secret. Use your passphrase instead.".into(),
+                )
+            })?;
+            crate::at_rest::unlock(&dir, &format!("{}{matched}", crate::at_rest::FIDO_PREFIX), &*secret)?;
+            crate::build_vault_state(&app, &dir).map_err(YeCryptError::InvalidKey)?;
+            state.mark_ready();
+            return lock.reset_failed_attempts();
+        }
+    }
     let Some(hw) = app.try_state::<HardwareKeyVault>() else {
-        return Err(YeCryptError::InvalidKey(
-            "This vault is encrypted at rest: unlock it with your passphrase first.".into(),
-        ));
+        return Err(YeCryptError::InvalidKey("The vault is not loaded yet.".into()));
     };
     let candidates = hw.unlock_candidates()?;
     if candidates.is_empty() {

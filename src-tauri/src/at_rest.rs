@@ -6,6 +6,9 @@
 //! * `passphrase`: Argon2id of the Master Lock passphrase
 //! * `recovery`: Argon2id of the recovery key (so the recovery key still works)
 //! * `hello`: the random Windows Hello token kept in Credential Manager
+//! * `fido:<id>`: the hmac-secret output of an enrolled FIDO2 security key. The credential id and
+//!   salt needed to ask the key for it are stored (not secret) next to the wrap, because the
+//!   hardware key list itself is encrypted and unreadable until the vault is open.
 //!
 //! While the vault is unlocked the VEK lives in memory (per vault directory) and is wiped on
 //! `lock_memory`. Files written while a key is loaded are encrypted; files without the `YECV`
@@ -219,6 +222,26 @@ struct Wrap {
     p_cost: u32,
     nonce_b64: String,
     ct_b64: String,
+    /// Only for `fido:` wraps.
+    #[serde(default)]
+    fido: Option<FidoMeta>,
+}
+
+/// What is needed to ask a FIDO2 key for its hmac-secret before the vault is readable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FidoMeta {
+    pub key_id: String,
+    pub label: String,
+    pub credential_id_b64: String,
+    pub rp_id: String,
+    pub hmac_salt_b64: String,
+}
+
+pub const FIDO_PREFIX: &str = "fido:";
+
+/// Wraps whose secret is a random 32-byte token rather than a passphrase to stretch.
+fn is_token_kind(kind: &str) -> bool {
+    kind == "hello" || kind.starts_with(FIDO_PREFIX)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,9 +279,9 @@ pub fn has_wrap(dir: &Path, kind: &str) -> bool {
 
 /// Turns the secret for a wrap into the key-encryption key.
 fn derive_kek(kind: &str, secret: &[u8], wrap: &Wrap) -> Result<Key> {
-    let base: Key = if kind == "hello" {
+    let base: Key = if is_token_kind(kind) {
         if secret.len() != 32 {
-            return Err(YeCryptError::InvalidKey("Invalid Windows Hello token".into()));
+            return Err(YeCryptError::InvalidKey("Invalid unlock token".into()));
         }
         let mut k = Zeroizing::new([0u8; 32]);
         k.copy_from_slice(secret);
@@ -296,8 +319,9 @@ fn make_wrap(kind: &str, secret: &[u8], vek: &Key) -> Result<Wrap> {
         p_cost: 0,
         nonce_b64: String::new(),
         ct_b64: String::new(),
+        fido: None,
     };
-    if kind != "hello" {
+    if !is_token_kind(kind) {
         let mut salt = [0u8; 32];
         UnwrapErr(SysRng).fill_bytes(&mut salt);
         wrap.salt_b64 = Some(B64.encode(salt));
@@ -425,6 +449,32 @@ pub fn add_wrap(dir: &Path, kind: &str, secret: &[u8]) -> Result<()> {
     })
 }
 
+/// Adds the unlock wrap for a FIDO2 key from its hmac-secret output. Needs the vault unlocked.
+pub fn add_fido_wrap(dir: &Path, meta: FidoMeta, secret: &[u8]) -> Result<()> {
+    let kind = format!("{FIDO_PREFIX}{}", meta.key_id);
+    with_key(dir, |vek, mut env| {
+        env.wraps.retain(|w| w.kind != kind);
+        let mut wrap = make_wrap(&kind, secret, vek)?;
+        wrap.fido = Some(meta);
+        env.wraps.push(wrap);
+        save_envelope(dir, &env)
+    })
+}
+
+/// FIDO2 keys that can open this vault. Readable while locked (no secrets in it).
+pub fn fido_keys(dir: &Path) -> Vec<FidoMeta> {
+    load_envelope(dir)
+        .map(|e| e.wraps.into_iter().filter_map(|w| w.fido).collect())
+        .unwrap_or_default()
+}
+
+pub fn remove_fido_wrap(dir: &Path, key_id: &str) -> Result<()> {
+    if is_enabled(dir) {
+        remove_wrap(dir, &format!("{FIDO_PREFIX}{key_id}"))?;
+    }
+    Ok(())
+}
+
 pub fn remove_wrap(dir: &Path, kind: &str) -> Result<()> {
     if kind == "passphrase" {
         return Err(YeCryptError::InvalidKey("The passphrase unlock cannot be removed.".into()));
@@ -489,17 +539,44 @@ pub struct AtRestStatus {
     pub ready: bool,
     pub has_hello: bool,
     pub has_recovery: bool,
+    /// Ids of the hardware keys that can open the vault.
+    pub fido_key_ids: Vec<String>,
     pub file_count: usize,
 }
 
 pub fn status(state: &AtRestState) -> AtRestStatus {
-    let dir = &state.dir;
+    status_for(&state.dir, state.is_ready())
+}
+
+/// FIDO2 keys as assertion candidates, built from the (unencrypted) envelope.
+pub fn fido_candidates(dir: &Path) -> Vec<crate::hardware_key::HardwareKeyRecord> {
+    fido_keys(dir)
+        .into_iter()
+        .map(|m| crate::hardware_key::HardwareKeyRecord {
+            id: m.key_id,
+            label: m.label,
+            credential_id_b64: m.credential_id_b64,
+            rp_id: m.rp_id,
+            created_at: String::new(),
+            unlock_master_lock: true,
+            prf_supported: true,
+            hmac_salt_b64: m.hmac_salt_b64,
+        })
+        .collect()
+}
+
+pub fn status_for(dir: &Path, ready: bool) -> AtRestStatus {
     let enabled = is_enabled(dir);
     AtRestStatus {
         enabled,
-        ready: state.is_ready(),
+        ready,
         has_hello: enabled && has_wrap(dir, "hello"),
         has_recovery: enabled && has_wrap(dir, "recovery"),
+        fido_key_ids: if enabled {
+            fido_keys(dir).into_iter().map(|m| m.key_id).collect()
+        } else {
+            Vec::new()
+        },
         file_count: PROTECTED_FILES.iter().filter(|f| dir.join(f).is_file()).count(),
     }
 }
@@ -682,6 +759,50 @@ mod tests {
         assert!(!has_wrap(&dir, "hello"));
         assert!(remove_wrap(&dir, "passphrase").is_err());
         assert!(rewrap_passphrase(&dir, "short").is_err(), "minimum length applies");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fido_wraps_open_a_locked_vault_and_are_listed_without_the_key() {
+        let dir = temp_dir("fido");
+        let f = dir.join("vault_keys.json");
+        write(&f, b"keys").unwrap();
+        enroll(&dir, "correct horse battery").unwrap();
+
+        let secret = [9u8; 32];
+        let meta = FidoMeta {
+            key_id: "k1".into(),
+            label: "YubiKey".into(),
+            credential_id_b64: "Y3JlZA==".into(),
+            rp_id: "yecrypt.local".into(),
+            hmac_salt_b64: "c2FsdA==".into(),
+        };
+        add_fido_wrap(&dir, meta.clone(), &secret).unwrap();
+        add_fido_wrap(&dir, FidoMeta { key_id: "k2".into(), ..meta.clone() }, &[3u8; 32]).unwrap();
+
+        // The envelope is readable while locked, so the lock screen knows which keys to ask.
+        lock_memory(&dir);
+        let listed = fido_keys(&dir);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].credential_id_b64, "Y3JlZA==");
+
+        assert!(unlock(&dir, "fido:k1", &[1u8; 32]).is_err(), "wrong secret");
+        assert!(unlock(&dir, "fido:k1", b"short").is_err());
+        assert!(!is_unlocked(&dir));
+        unlock(&dir, "fido:k1", &secret).unwrap();
+        assert_eq!(read_to_string(&f).unwrap(), "keys");
+        // k2's secret must not open k1's wrap.
+        lock_memory(&dir);
+        assert!(unlock(&dir, "fido:k1", &[3u8; 32]).is_err());
+        unlock(&dir, "fido:k2", &[3u8; 32]).unwrap();
+
+        // Re-enrolling replaces; removing one key leaves the other and the passphrase working.
+        remove_fido_wrap(&dir, "k1").unwrap();
+        assert_eq!(fido_keys(&dir).len(), 1);
+        rewrap_passphrase(&dir, "another passphrase").unwrap();
+        lock_memory(&dir);
+        assert!(unlock(&dir, "fido:k1", &secret).is_err());
+        unlock(&dir, "fido:k2", &[3u8; 32]).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

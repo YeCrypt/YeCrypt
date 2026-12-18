@@ -33,6 +33,7 @@ import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
+  AtRestStatus,
   HardwareKeySummary,
   LicenseStatus,
   LockConfigPublic,
@@ -84,6 +85,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [newProfileName, setNewProfileName] = useState("");
   const [hwKeys, setHwKeys] = useState<HardwareKeySummary[]>([]);
   const [hwLabel, setHwLabel] = useState("");
+  const [atRest, setAtRest] = useState<AtRestStatus | null>(null);
+  const [fidoPass, setFidoPass] = useState("");
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [licenseInput, setLicenseInput] = useState("");
   const [checkPwInput, setCheckPwInput] = useState("");
@@ -119,6 +122,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     api.getPortableStatus().then(setPortable).catch(() => {});
     api.listVaultProfiles().then(setProfiles).catch(() => {});
     api.listHardwareKeys().then(setHwKeys).catch(() => {});
+    api.getAtRestStatus().then(setAtRest).catch(() => {});
     api.getLicenseStatus().then(setLicenseStatus).catch(() => {});
     refreshVaultCounts();
   }, []);
@@ -794,6 +798,24 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
 
+        {atRest?.enabled && hwKeys.length > 0 && (
+          <div className="space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3.5">
+            <p className="text-xs font-semibold text-indigo-200">Open the encrypted vault with a key</p>
+            <p className="text-[11px] leading-relaxed text-zinc-400">
+              Your vault files are encrypted at rest. A key marked below can open them at startup with
+              a tap (FIDO2 hmac-secret), no passphrase needed. Adding one takes two taps and your
+              Master Lock passphrase.
+            </p>
+            <input
+              type="password"
+              value={fidoPass}
+              onChange={(e) => setFidoPass(e.target.value)}
+              placeholder="Master Lock passphrase (to add a key)"
+              className="w-full rounded-lg border border-zinc-800/80 bg-black px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        )}
+
         {hwKeys.length > 0 && (
           <div className="space-y-2">
             {hwKeys.map((hk) => (
@@ -826,11 +848,44 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                     />
                     <span>Unlock Master Lock</span>
                   </label>
+                  {atRest?.enabled && (
+                    <button
+                      type="button"
+                      disabled={busy || (!atRest.fidoKeyIds.includes(hk.id) && fidoPass.length < 8)}
+                      onClick={async () => {
+                        setError(null);
+                        setBusy(true);
+                        try {
+                          if (atRest.fidoKeyIds.includes(hk.id)) {
+                            setAtRest(await api.disableHardwareKeyVaultUnlock(hk.id));
+                            setMessage(`"${hk.label}" no longer opens the vault.`);
+                          } else {
+                            setMessage("Tap your key now, then tap it again to confirm.");
+                            setAtRest(await api.enableHardwareKeyVaultUnlock(hk.id, fidoPass));
+                            setFidoPass("");
+                            setMessage(`"${hk.label}" can now open the encrypted vault.`);
+                          }
+                        } catch (err) {
+                          setError(String(err));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-40 ${
+                        atRest.fidoKeyIds.includes(hk.id)
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-indigo-500/40 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20"
+                      }`}
+                    >
+                      {atRest.fidoKeyIds.includes(hk.id) ? "Opens vault ✓" : "Allow to open vault"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={async () => {
                       await api.deleteHardwareKey(hk.id);
                       setHwKeys((prev) => prev.filter((x) => x.id !== hk.id));
+                      api.getAtRestStatus().then(setAtRest).catch(() => {});
                     }}
                     className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
                     title="Remove hardware key"

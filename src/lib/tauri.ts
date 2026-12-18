@@ -402,6 +402,10 @@ export const api = {
     invoke<void>("set_hardware_key_unlock", { keyId, enabled }),
   deleteHardwareKey: (keyId: string) =>
     invoke<void>("delete_hardware_key", { keyId }),
+  enableHardwareKeyVaultUnlock: (keyId: string, passphrase: string) =>
+    invoke<AtRestStatus>("enable_hardware_key_vault_unlock", { keyId, passphrase }),
+  disableHardwareKeyVaultUnlock: (keyId: string) =>
+    invoke<AtRestStatus>("disable_hardware_key_vault_unlock", { keyId }),
   getAtRestStatus: () => invoke<AtRestStatus>("get_at_rest_status"),
   enableAtRest: (passphrase: string) =>
     invoke<EnableAtRestResult>("enable_at_rest", { passphrase }),

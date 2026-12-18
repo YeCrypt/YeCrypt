@@ -363,6 +363,8 @@ pub fn run() {
             commands::set_hardware_key_unlock,
             commands::delete_hardware_key,
             commands::unlock_with_hardware_key,
+            commands::enable_hardware_key_vault_unlock,
+            commands::disable_hardware_key_vault_unlock,
             commands::get_license_status,
             commands::activate_license,
             commands::clear_license,

@@ -181,6 +181,7 @@ export interface AtRestStatus {
   ready: boolean;
   hasHello: boolean;
   hasRecovery: boolean;
+  fidoKeyIds: string[];
   fileCount: number;
 }
 
