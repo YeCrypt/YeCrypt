@@ -169,6 +169,31 @@ export function CloudSyncPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!activeStatus?.connected) return;
+    const id = window.setInterval(() => {
+      if (busy) return;
+      api
+        .listCloudFiles(activeProvider)
+        .then(setFiles)
+        .catch(() => {});
+      api
+        .getAutoSyncStatus()
+        .then(setAutoSync)
+        .catch(() => {});
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, [activeProvider, activeStatus?.connected, busy]);
+
+  useEffect(() => {
+    if (!activeStatus?.connected || !autoSync?.lastAutoSyncUnix) return;
+    api
+      .listCloudFiles(activeProvider)
+      .then(setFiles)
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSync?.lastAutoSyncUnix]);
+
   const handleSelectProvider = async (p: CloudProvider) => {
     setActiveProvider(p);
     setFiles([]);
