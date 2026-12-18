@@ -55,6 +55,7 @@ import type {
   PasswordEntryMetadata,
   PasswordExportFormat,
   PasswordExportResult,
+  RotationStatus,
   PasswordHealthReport,
   PathInfo,
   PortableStatus,
@@ -493,6 +494,21 @@ export const api = {
       format,
       destPath,
     }),
+  getRotationStatus: () => invoke<RotationStatus>("get_rotation_status"),
+  setRotationPolicy: (
+    enabled: boolean,
+    passwordMaxAgeDays: number,
+    keyMaxAgeDays: number,
+    warnBeforeDays: number
+  ) =>
+    invoke<RotationStatus>("set_rotation_policy", {
+      enabled,
+      passwordMaxAgeDays,
+      keyMaxAgeDays,
+      warnBeforeDays,
+    }),
+  snoozeRotation: (id: string, days: number) =>
+    invoke<RotationStatus>("snooze_rotation", { id, days }),
   exportOtpUris: (destPath: string) => invoke<number>("export_otp_uris", { destPath }),
   exportOtpMigration: (accountsPerQr: number) =>
     invoke<MigrationExport>("export_otp_migration", { accountsPerQr }),

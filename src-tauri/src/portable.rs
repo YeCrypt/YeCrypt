@@ -19,6 +19,7 @@ const VAULT_FILES: &[&str] = &[
     "authenticator_vault.key",
     "master_lock.json",
     "operation_history.json",
+    "rotation_policy.json",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

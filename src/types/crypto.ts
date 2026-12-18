@@ -831,3 +831,41 @@ export interface MigrationExport {
   batches: MigrationBatch[];
   warnings: string[];
 }
+
+export type RotationState = "ok" | "soon" | "overdue" | "snoozed";
+
+export interface RotationPolicy {
+  enabled: boolean;
+  passwordMaxAgeDays: number;
+  keyMaxAgeDays: number;
+  warnBeforeDays: number;
+  snoozedUntil: Record<string, string>;
+}
+
+export interface KeyRotationItem {
+  id: string;
+  kind: "pqc" | "signing";
+  label: string;
+  algorithm: string;
+  createdAt: string;
+  ageDays: number;
+  dueInDays: number;
+  state: RotationState;
+  snoozedUntil: string | null;
+  passwordsUsing: number;
+}
+
+export interface RotationStatus {
+  policy: RotationPolicy;
+  keys: KeyRotationItem[];
+  passwords: {
+    total: number;
+    overdue: number;
+    soon: number;
+    oldestAgeDays: number;
+    state: RotationState;
+    snoozedUntil: string | null;
+  };
+  attention: number;
+  overdue: number;
+}

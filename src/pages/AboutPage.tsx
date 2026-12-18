@@ -59,6 +59,10 @@ const cryptoStack = [
     value: "Weak · Reused · Stale Detection · 2FA Backup Coverage · Analyzed Locally",
   },
   {
+    label: "Rotation Reminders",
+    value: "Password & PQC/Signing Key Age Policy · Snooze · Sidebar Badge · No Decryption Needed",
+  },
+  {
     label: "Automation & Task Queue",
     value: "yec CLI (hash · notes · passwords · env run · totp) · Cancellable Encrypt / Shred / Upload Queue",
   },

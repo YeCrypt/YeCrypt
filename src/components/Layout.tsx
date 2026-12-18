@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   ArrowLeftRight,
+  CalendarClock,
   Binary,
   BrushCleaning,
   ChevronDown,
@@ -76,6 +77,7 @@ const navSections: NavSection[] = [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/health", label: "Password Health", icon: HeartPulse },
+      { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/env", label: "Env Variables", icon: FileCode2 },
@@ -121,6 +123,10 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [rotation, setRotation] = useState<{ attention: number; overdue: number }>({
+    attention: 0,
+    overdue: 0,
+  });
   const [searchOpen, setSearchOpen] = useState(false);
   const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [vaultCounts, setVaultCounts] = useState({ passwords: 0, envs: 0, totp: 0 });
@@ -161,6 +167,20 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
   useEffect(() => {
     if (!sidebarHidden) setTip(null);
   }, [sidebarHidden]);
+
+  // Refresh the rotation badge on every navigation (the reminder page edits it too).
+  useEffect(() => {
+    let alive = true;
+    api
+      .getRotationStatus()
+      .then((s) => {
+        if (alive) setRotation({ attention: s.attention, overdue: s.overdue });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -405,8 +425,28 @@ export function Layout({ lockEnabled, onLockNow }: LayoutProps) {
                             }`
                           }
                         >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          {!sidebarHidden && <span>{item.label}</span>}
+                          <span className="relative flex shrink-0">
+                            <Icon className="h-4 w-4" />
+                            {item.to === "/rotation" && rotation.attention > 0 && sidebarHidden && (
+                              <span
+                                className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ${
+                                  rotation.overdue > 0 ? "bg-rose-500" : "bg-amber-400"
+                                }`}
+                              />
+                            )}
+                          </span>
+                          {!sidebarHidden && <span className="flex-1">{item.label}</span>}
+                          {!sidebarHidden && item.to === "/rotation" && rotation.attention > 0 && (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                                rotation.overdue > 0
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-amber-400/20 text-amber-300"
+                              }`}
+                            >
+                              {rotation.attention}
+                            </span>
+                          )}
                         </NavLink>
                       );
                     })}

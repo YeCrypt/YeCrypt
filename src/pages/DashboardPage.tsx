@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowLeftRight,
   Binary,
+  CalendarClock,
   BrushCleaning,
   Cloud,
   Eraser,
@@ -33,7 +34,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import type { LockConfigPublic, WindowsIntegrationStatus } from "../types/crypto";
+import type { LockConfigPublic, RotationStatus, WindowsIntegrationStatus } from "../types/crypto";
 
 const quickActionGroups = [
   {
@@ -106,6 +107,13 @@ const quickActionGroups = [
         desc: "Weak, reused, stale & 2FA backup",
         icon: HeartPulse,
         accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/rotation",
+        title: "Rotation Reminders",
+        desc: "Old passwords & keys to replace",
+        icon: CalendarClock,
+        accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/authenticator",
@@ -260,6 +268,7 @@ export function DashboardPage() {
   const [noteCount, setNoteCount] = useState(0);
   const [lockCfg, setLockCfg] = useState<LockConfigPublic | null>(null);
   const [winStatus, setWinStatus] = useState<WindowsIntegrationStatus | null>(null);
+  const [rotation, setRotation] = useState<RotationStatus | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -269,7 +278,9 @@ export function DashboardPage() {
       api.listNotesMetadata().catch(() => []),
       api.getLockStatus().catch(() => null),
       api.getWindowsIntegrationStatus().catch(() => null),
-    ]).then(([keys, sigs, otps, notes, lock, win]) => {
+      api.getRotationStatus().catch(() => null),
+    ]).then(([keys, sigs, otps, notes, lock, win, rot]) => {
+      setRotation(rot);
       setPqcCount(keys.length);
       setProtectedPqcCount(keys.filter((k) => k.hasPassphrase).length);
       setSigCount(sigs.length);
@@ -298,6 +309,26 @@ export function DashboardPage() {
           to search every tool.
         </p>
       </header>
+
+      {rotation && rotation.attention > 0 && (
+        <Link
+          to="/rotation"
+          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
+            rotation.overdue > 0
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-500/50"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-500/50"
+          }`}
+        >
+          <CalendarClock className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            {rotation.overdue > 0
+              ? `${rotation.overdue} item(s) are overdue for rotation`
+              : `${rotation.attention} item(s) are due for rotation soon`}
+            {" — passwords and keys that have aged past your policy."}
+          </span>
+          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+        </Link>
+      )}
 
       {/* Compact Vault Status Strip */}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
