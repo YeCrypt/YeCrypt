@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
   Activity,
+  ArrowLeftRight,
   Binary,
   BrushCleaning,
   Cloud,
@@ -140,6 +141,13 @@ const quickActionGroups = [
         desc: "Google Drive & Dropbox · batch upload",
         icon: Cloud,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/transfer",
+        title: "Import & Export",
+        desc: "Bitwarden, 1Password, KeePass, Google Auth",
+        icon: ArrowLeftRight,
+        accent: "text-indigo-400 bg-indigo-500/10",
       },
     ],
   },

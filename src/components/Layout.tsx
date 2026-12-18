@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  ArrowLeftRight,
   Binary,
   BrushCleaning,
   ChevronDown,
@@ -80,6 +81,7 @@ const navSections: NavSection[] = [
       { to: "/env", label: "Env Variables", icon: FileCode2 },
       { to: "/shamir", label: "Secret Sharing", icon: Split },
       { to: "/cloud", label: "Cloud Sync", icon: Cloud },
+      { to: "/transfer", label: "Import & Export", icon: ArrowLeftRight },
     ],
   },
   {

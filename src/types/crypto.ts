@@ -812,3 +812,22 @@ export interface PasswordHealthReport {
   old: OldEntry[];
   totp: TotpBackupStatus;
 }
+
+export type PasswordExportFormat = "bitwarden" | "onepassword" | "keepass" | "generic";
+
+export interface PasswordExportResult {
+  exported: number;
+  skipped: number;
+  path: string;
+  format: string;
+}
+
+export interface MigrationBatch {
+  uri: string;
+  accounts: string[];
+}
+
+export interface MigrationExport {
+  batches: MigrationBatch[];
+  warnings: string[];
+}

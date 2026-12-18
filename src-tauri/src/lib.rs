@@ -16,6 +16,7 @@ pub mod password_health;
 pub mod passwords;
 pub mod portable;
 pub mod trace_cleaner;
+pub mod transfer;
 pub mod vault;
 pub mod watcher;
 pub mod webdav_mount;
@@ -365,6 +366,9 @@ pub fn run() {
             commands::configure_auto_sync,
             commands::clear_auto_sync_session,
             password_health::analyze_password_health,
+            transfer::export_passwords,
+            transfer::export_otp_uris,
+            transfer::export_otp_migration,
             jobs::enqueue_job,
             jobs::list_jobs,
             jobs::cancel_job,

@@ -26,6 +26,7 @@ const KeyVaultPage = lazy(() => import("./pages/KeyVaultPage").then((m) => ({ de
 const MetadataPage = lazy(() => import("./pages/MetadataPage").then((m) => ({ default: m.MetadataPage })));
 const NotesPage = lazy(() => import("./pages/NotesPage").then((m) => ({ default: m.NotesPage })));
 const PasswordHealthPage = lazy(() => import("./pages/PasswordHealthPage").then((m) => ({ default: m.PasswordHealthPage })));
+const TransferPage = lazy(() => import("./pages/TransferPage").then((m) => ({ default: m.TransferPage })));
 const PasswordVaultPage = lazy(() => import("./pages/PasswordVaultPage").then((m) => ({ default: m.PasswordVaultPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const ShamirPage = lazy(() => import("./pages/ShamirPage").then((m) => ({ default: m.ShamirPage })));
@@ -168,6 +169,7 @@ function AppShell() {
           <Route path="watch" element={<WatchFolderPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="passwords" element={<PasswordVaultPage />} />
+          <Route path="transfer" element={<TransferPage />} />
           <Route path="health" element={<PasswordHealthPage />} />
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />

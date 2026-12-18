@@ -1,6 +1,5 @@
 import Select from "../components/Select";
 import { useEffect, useMemo, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
   Copy,
@@ -8,7 +7,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileUp,
   KeyRound,
   Loader2,
   Lock,
@@ -54,10 +52,9 @@ export function PasswordVaultPage() {
 
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("All");
-  const [shredCsvAfterImport, setShredCsvAfterImport] = useState(true);
   const [busy, setBusy] = useState(false);
   const [busyOp, setBusyOp] = useState<
-    "save" | "decrypt" | "unlockAll" | "import" | "clear" | null
+    "save" | "decrypt" | "unlockAll" | "clear" | null
   >(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -285,44 +282,6 @@ export function PasswordVaultPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleImportCsv = async () => {
-    setError(null);
-    if (!selectedKeyId) {
-      setError("Create or select an ML-KEM-1024 keypair in PQC Key Vault first.");
-      return;
-    }
-    const chosen = await open({
-      multiple: false,
-      title: "Import Passwords CSV (Chrome, Bitwarden, 1Password, Proton Pass)",
-      filters: [{ name: "CSV Passwords Export", extensions: ["csv"] }],
-    });
-    if (!chosen || Array.isArray(chosen)) return;
-
-    setBusy(true);
-    setBusyOp("import");
-    setBusyLabel("Importing & encrypting passwords from CSV...");
-    try {
-      const res = await api.importPasswordsCsv(
-        selectedKeyId,
-        entryPassphrase,
-        chosen,
-        shredCsvAfterImport
-      );
-      setNotice(
-        `Imported ${res.importedCount} login(s) from ${res.detectedFormat}${
-          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""
-        }${res.shredded ? " — original CSV shredded (3-pass)." : "."}`
-      );
-      await loadAll();
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusy(false);
-      setBusyOp(null);
-      setBusyLabel(null);
-    }
-  };
-
   const filteredMetadata = useMemo(() => {
     const q = search.trim().toLowerCase();
     return metadata.filter((m) => {
@@ -353,33 +312,6 @@ export function PasswordVaultPage() {
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2.5">
-          <label
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#09090d] px-3 py-2 text-xs text-zinc-300"
-            title="Irreversibly shred the source .csv file with 3-pass wipe after import"
-          >
-            <input
-              type="checkbox"
-              checked={shredCsvAfterImport}
-              onChange={(e) => setShredCsvAfterImport(e.target.checked)}
-              className="h-3.5 w-3.5 accent-rose-500"
-            />
-            <span>Shred CSV</span>
-          </label>
-          <button
-            type="button"
-            disabled={busy || !selectedKeyId}
-            onClick={() => void handleImportCsv()}
-            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
-          >
-            {busyOp === "import" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileUp className="h-3.5 w-3.5" />
-            )}
-            {busyOp === "import"
-              ? "Importing CSV..."
-              : "Import CSV (Chrome / Bitwarden / 1Password / Proton)"}
-          </button>
           {metadata.length > 0 && (
             <button
               type="button"

@@ -32,11 +32,11 @@ const cryptoStack = [
   },
   {
     label: "Password & Env Vaults",
-    value: "PQC Logins (Chrome/Bitwarden/1Password/Proton CSV) · .env & 200+ Lang Code Scanner",
+    value: "PQC Logins · Import/Export Bitwarden, 1Password, KeePass (CSV/XML), Chrome, Proton · .env & 200+ Lang Code Scanner",
   },
   {
     label: "2FA, Hardware Keys & Shamir",
-    value: "TOTP/HOTP · YubiKey / FIDO2 (WebAuthn PRF) · Shamir GF(2^8) · Air-Gap QR",
+    value: "TOTP/HOTP · Google Authenticator QR Import/Export · YubiKey / FIDO2 (WebAuthn PRF) · Shamir GF(2^8) · Air-Gap QR",
   },
   {
     label: "Steganography",

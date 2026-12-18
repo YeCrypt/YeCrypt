@@ -51,7 +51,10 @@ import type {
   OtpCodeView,
   PasswordCheckReport,
   PasswordCsvImportResult,
+  MigrationExport,
   PasswordEntryMetadata,
+  PasswordExportFormat,
+  PasswordExportResult,
   PasswordHealthReport,
   PathInfo,
   PortableStatus,
@@ -478,6 +481,23 @@ export const api = {
     }),
   onHealthProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
     listen<{ done: number; total: number }>("health://progress", (event) => cb(event.payload)),
+  exportPasswords: (
+    keyPassphrases: Record<string, string>,
+    entryPassphrase: string,
+    format: PasswordExportFormat,
+    destPath: string
+  ) =>
+    invoke<PasswordExportResult>("export_passwords", {
+      keyPassphrases,
+      entryPassphrase,
+      format,
+      destPath,
+    }),
+  exportOtpUris: (destPath: string) => invoke<number>("export_otp_uris", { destPath }),
+  exportOtpMigration: (accountsPerQr: number) =>
+    invoke<MigrationExport>("export_otp_migration", { accountsPerQr }),
+  onTransferProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
+    listen<{ done: number; total: number }>("transfer://progress", (event) => cb(event.payload)),
   enqueueJob: (spec: JobSpec) => invoke<JobInfo>("enqueue_job", { spec }),
   listJobs: () => invoke<JobInfo[]>("list_jobs"),
   cancelJob: (id: number) => invoke<void>("cancel_job", { id }),
