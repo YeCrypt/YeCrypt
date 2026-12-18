@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
-  FolderCog,
   FolderOpen,
   Play,
   ShieldAlert,
@@ -174,7 +173,6 @@ export function WatchFolderPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <FolderCog className="h-6 w-6 text-cyan-400" />
             <span>Watch Folder (Auto-Encrypt)</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

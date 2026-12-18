@@ -2,7 +2,6 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
-  Eraser,
   FilePlus2,
   FolderPlus,
   ShieldAlert,
@@ -124,7 +123,6 @@ export function MetadataPage() {
     <div className="space-y-6">
       <header>
         <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <Eraser className="h-6 w-6 text-cyan-400" />
           <span>Metadata Privacy Stripper</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">

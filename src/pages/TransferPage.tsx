@@ -3,7 +3,6 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
-  ArrowLeftRight,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -318,7 +317,6 @@ export function TransferPage() {
     <div className="space-y-6">
       <header>
         <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <ArrowLeftRight className="h-6 w-6 text-cyan-400" />
           <span>Import &amp; Export</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">

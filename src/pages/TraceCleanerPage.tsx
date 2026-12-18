@@ -1,7 +1,6 @@
 import Select from "../components/Select";
 import { useCallback, useEffect, useState } from "react";
 import {
-  BrushCleaning,
   CheckCircle2,
   ClipboardX,
   RefreshCw,
@@ -83,7 +82,6 @@ export function TraceCleanerPage() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <BrushCleaning className="h-6 w-6 text-cyan-400" />
             <span>OS Trace Cleaner</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

@@ -4,7 +4,6 @@ import {
   AlarmClockOff,
   AlertTriangle,
   BellOff,
-  CalendarClock,
   CheckCircle2,
   HeartPulse,
   KeyRound,
@@ -180,7 +179,6 @@ export function RotationPage() {
     <div className="space-y-6">
       <header>
         <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <CalendarClock className="h-6 w-6 text-cyan-400" />
           <span>Rotation Reminders</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">

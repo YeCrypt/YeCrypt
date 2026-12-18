@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  FileSearch,
   FolderOpen,
   Loader2,
   Lock,
@@ -100,9 +99,6 @@ export function IntegrityPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-300">
-            <FileSearch className="h-5 w-5" />
-          </div>
           <div>
             <h1 className="text-xl font-semibold text-white">Vault Integrity</h1>
             <p className="text-xs text-zinc-400">

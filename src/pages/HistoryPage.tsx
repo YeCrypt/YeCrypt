@@ -128,7 +128,6 @@ export function HistoryPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <History className="h-6 w-6 text-cyan-400" />
             <span>Operation History &amp; Quick Verify</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

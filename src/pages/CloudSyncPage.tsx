@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
-  Cloud,
   CloudDownload,
   CloudUpload,
   Download,
@@ -588,7 +587,6 @@ export function CloudSyncPage() {
       <header className="space-y-4">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <Cloud className="h-6 w-6 text-cyan-400" />
             <span>Zero-Knowledge Cloud Sync</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

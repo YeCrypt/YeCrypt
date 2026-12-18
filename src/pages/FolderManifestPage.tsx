@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   FileDiff,
   FilePlus2,
-  FolderCheck,
   FolderOpen,
   MinusCircle,
   ShieldAlert,
@@ -138,7 +137,6 @@ export function FolderManifestPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <FolderCheck className="h-6 w-6 text-cyan-400" />
             <span>Folder Snapshot &amp; Integrity (.yec-manifest)</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

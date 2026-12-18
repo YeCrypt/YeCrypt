@@ -6,7 +6,6 @@ import {
   Code2,
   Copy,
   Download,
-  FileCode2,
   FolderSearch,
   KeyRound,
   Loader2,
@@ -403,7 +402,6 @@ export function EnvVaultPage() {
       <header className="space-y-3">
         <div>
           <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <FileCode2 className="h-6 w-6 text-cyan-400" />
             <span>Env Variables Vault</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">

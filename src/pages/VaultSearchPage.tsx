@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
-  BookSearch,
   FileCode2,
   Loader2,
   LockKeyhole,
@@ -133,9 +132,6 @@ export function VaultSearchPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex items-start gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
-          <BookSearch className="h-5 w-5" />
-        </div>
         <div>
           <h1 className="text-xl font-semibold text-white">Vault Search</h1>
           <p className="text-xs text-zinc-400">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, Info, Keyboard, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { Cpu, Keyboard, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "react-router";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { api } from "../lib/tauri";
@@ -121,7 +121,6 @@ export function AboutPage() {
     <div className="space-y-6">
       <header>
         <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <Info className="h-6 w-6 text-cyan-400" />
           <span>About YeCrypt</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">

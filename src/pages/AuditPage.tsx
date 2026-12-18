@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { api } from "../lib/tauri";
@@ -53,7 +52,6 @@ export function AuditPage() {
     <div className="space-y-6">
       <header>
         <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <ShieldCheck className="h-6 w-6 text-cyan-400" />
           <span>Security Posture Audit</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
