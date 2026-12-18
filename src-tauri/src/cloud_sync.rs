@@ -702,6 +702,18 @@ fn ensure_drive_yecrypt_folder(client: &Client, token: &str) -> Result<String> {
         .ok_or_else(|| YeCryptError::PqcError("Drive did not return folder ID".into()))
 }
 
+fn is_yecrypt_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".yec")
+        || lower.ends_with(".yec-backup")
+        || lower.ends_with(".yec-manifest")
+        || lower.ends_with(".yecrypt-key")
+        || lower.ends_with(".yecsig")
+        || lower.ends_with(".yesig")
+        || lower.contains(".yec.part")
+        || lower.ends_with(".part001")
+}
+
 pub fn list_remote_files(store: &CloudSyncStore, provider: CloudProvider) -> Result<Vec<CloudFileItem>> {
     let token = ensure_access_token(store, provider)?;
     let client = http_client()?;
@@ -732,6 +744,12 @@ pub fn list_remote_files(store: &CloudSyncStore, provider: CloudProvider) -> Res
             let files = v["files"].as_array().cloned().unwrap_or_default();
             Ok(files
                 .into_iter()
+                .filter(|f| {
+                    f["name"]
+                        .as_str()
+                        .map(is_yecrypt_file)
+                        .unwrap_or(false)
+                })
                 .map(|f| {
                     let web_url = f["webViewLink"]
                         .as_str()
@@ -768,7 +786,10 @@ pub fn list_remote_files(store: &CloudSyncStore, provider: CloudProvider) -> Res
             let entries = v["entries"].as_array().cloned().unwrap_or_default();
             Ok(entries
                 .into_iter()
-                .filter(|e| e[".tag"].as_str() == Some("file"))
+                .filter(|e| {
+                    e[".tag"].as_str() == Some("file")
+                        && e["name"].as_str().map(is_yecrypt_file).unwrap_or(false)
+                })
                 .map(|e| {
                     let name = e["name"].as_str().unwrap_or("").to_string();
                     let web_url = Some(format!(

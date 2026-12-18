@@ -49,7 +49,7 @@ const PROVIDER_META: Record<
     consoleUrl: "https://www.dropbox.com/developers/apps",
     consoleLabel: "Dropbox App Console",
     scopeNote:
-      "Create a Scoped Access App (App folder). Add http://127.0.0.1/oauth/callback or enable PKCE loopback redirect.",
+      "Create a Scoped Access App (App folder). In the Permissions tab, enable: account_info.read, files.metadata.read, files.content.read, and files.content.write (then click Submit). Add http://127.0.0.1/oauth/callback or enable PKCE.",
   },
 };
 
@@ -253,7 +253,21 @@ export function CloudSyncPage() {
   const handleUploadFile = async () => {
     const src = await open({
       multiple: false,
-      title: `Upload Encrypted File to ${PROVIDER_META[activeProvider].name}`,
+      title: `Upload YeCrypt File to ${PROVIDER_META[activeProvider].name}`,
+      filters: [
+        {
+          name: "YeCrypt Files",
+          extensions: [
+            "yec",
+            "yec-backup",
+            "yec-manifest",
+            "yecrypt-key",
+            "yecsig",
+            "yesig",
+            "part001",
+          ],
+        },
+      ],
     });
     if (!src || Array.isArray(src)) return;
     setError(null);
@@ -561,7 +575,7 @@ export function CloudSyncPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  Upload .yec / File
+                  Upload YeCrypt File
                 </button>
                 <button
                   type="button"
