@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Modal } from "../components/Modal";
 import { QrCodeModal } from "../components/QrCodeModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { MasterPassField, useMasterGate } from "../components/MasterConfirm";
@@ -264,12 +265,12 @@ export function AuthenticatorPage() {
             type="button"
             onClick={() => {
               setError(null);
-              setShowAdd((v) => !v);
+              setShowAdd(true);
             }}
             className="flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
           >
             <Plus className="h-4 w-4" />
-            {showAdd ? "Close Form" : "Add 2FA Account"}
+            Add 2FA Account
           </button>
           <button
             type="button"
@@ -306,7 +307,15 @@ export function AuthenticatorPage() {
 
       {/* Add 2FA Panel */}
       {showAdd && (
-        <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <Modal
+          title="Add 2FA Account"
+          wide
+          onClose={() => {
+            resetForm();
+            setShowAdd(false);
+          }}
+        >
+        <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/60 pb-3">
             <div className="flex items-center gap-2">
               <button
@@ -335,7 +344,7 @@ export function AuthenticatorPage() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="mr-3 flex items-center gap-2">
               <span className="text-xs text-zinc-400">Category:</span>
               <Select
                 value={category}
@@ -520,6 +529,7 @@ export function AuthenticatorPage() {
             </button>
           </div>
         </section>
+        </Modal>
       )}
 
       {/* Search & Category Filter */}
