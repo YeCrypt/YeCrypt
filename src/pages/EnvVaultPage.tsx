@@ -293,6 +293,7 @@ export function EnvVaultPage() {
   };
 
   const handleUnlockAll = async () => {
+    let done = 0;
     setError(null);
     setBusy(true);
     try {
@@ -308,17 +309,20 @@ export function EnvVaultPage() {
           m.id,
           key.id,
           effectiveKeyPass,
-          entryPassphrase
+          entryPassphrase,
+          true
         );
         if (key.hasPassphrase && effectiveKeyPass) {
           rememberKeyPassphrase(key.id, effectiveKeyPass);
         }
         next[m.id] = dec;
+        done += 1;
       }
       setUnlocked(next);
     } catch (err) {
       setError(String(err));
     } finally {
+      if (done > 0) void api.logBulkReveal("env", done);
       setBusy(false);
     }
   };

@@ -322,6 +322,15 @@ pub fn log_secret_copy(log: State<'_, AccessLog>, kind: String, item_id: String,
     }
 }
 
+/// One event for an "Unlock all": the entries were decrypted quietly, so a bulk unlock shows up
+/// once instead of looking like thousands of separate reads.
+#[tauri::command]
+pub fn log_bulk_reveal(log: State<'_, AccessLog>, kind: String, count: usize) {
+    if matches!(kind.as_str(), "password" | "note" | "env" | "otp") && count > 0 {
+        log.record(&kind, "*bulk*", &format!("Unlock all ({count} entries)"), "reveal");
+    }
+}
+
 /// "Mark as resolved": the user reviewed the alerts, so only newer activity raises new ones.
 #[tauri::command]
 pub fn resolve_access_alerts(log: State<'_, AccessLog>) {
@@ -446,6 +455,18 @@ mod tests {
         // The previous format was a bare list.
         std::fs::write(dir.join(FILE), r#"[{"at":"2026-01-01T00:00:00Z","kind":"note","itemId":"n","label":"L","action":"copy"}]"#).unwrap();
         assert_eq!(AccessLog::load(dir.clone()).unwrap().report(3650).total_events, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_bulk_unlock_is_one_quiet_event() {
+        let dir = std::env::temp_dir().join(format!("yec-access-bulk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = AccessLog::load(dir.clone()).unwrap();
+        log.record("password", "*bulk*", "Unlock all (2310 entries)", "reveal");
+        let r = log.report(7);
+        assert_eq!(r.total_events, 1);
+        assert!(r.alerts.is_empty(), "no volume alert for one bulk event");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

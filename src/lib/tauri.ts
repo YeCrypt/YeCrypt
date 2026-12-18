@@ -225,13 +225,15 @@ export const api = {
     entryId: string,
     keyId: string,
     keyPassphrase: string | null,
-    entryPassphrase: string
+    entryPassphrase: string,
+    quiet?: boolean
   ) =>
     invoke<DecryptedPasswordEntry>("decrypt_password_entry", {
       entryId,
       keyId,
       keyPassphrase,
       entryPassphrase,
+      quiet,
     }),
   deletePasswordEntry: (entryId: string) =>
     invoke<void>("delete_password_entry", { entryId }),
@@ -391,13 +393,15 @@ export const api = {
     entryId: string,
     keyId: string,
     keyPassphrase: string | null,
-    entryPassphrase: string
+    entryPassphrase: string,
+    quiet?: boolean
   ) =>
     invoke<DecryptedEnvEntry>("decrypt_env_entry", {
       entryId,
       keyId,
       keyPassphrase,
       entryPassphrase,
+      quiet,
     }),
   deleteEnvEntry: (entryId: string) =>
     invoke<void>("delete_env_entry", { entryId }),
@@ -433,6 +437,8 @@ export const api = {
   getAccessReport: (days?: number) => invoke<AccessReport>("get_access_report", { days }),
   logSecretCopy: (kind: string, itemId: string, label: string) =>
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
+  logBulkReveal: (kind: string, count: number) =>
+    invoke<void>("log_bulk_reveal", { kind, count }).catch(() => {}),
   resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),
   clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
   verifyVaultIntegrity: () => invoke<IntegrityReport>("verify_vault_integrity"),

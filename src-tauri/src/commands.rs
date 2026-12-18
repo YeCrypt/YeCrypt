@@ -607,6 +607,7 @@ pub async fn decrypt_password_entry(
     key_id: String,
     key_passphrase: Option<String>,
     entry_passphrase: String,
+    quiet: Option<bool>,
 ) -> Result<DecryptedPasswordEntry> {
     let key_record = vault.get(&key_id)?;
     let pw_vault = (*passwords).clone();
@@ -620,7 +621,10 @@ pub async fn decrypt_password_entry(
     })
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
-    access.record("password", &entry.id, &entry.service, "reveal");
+    // "Unlock all" decrypts quietly and logs one bulk event instead (see `log_bulk_reveal`).
+    if !quiet.unwrap_or(false) {
+        access.record("password", &entry.id, &entry.service, "reveal");
+    }
     Ok(entry)
 }
 
@@ -1887,6 +1891,7 @@ pub async fn decrypt_env_entry(
     key_id: String,
     key_passphrase: Option<String>,
     entry_passphrase: String,
+    quiet: Option<bool>,
 ) -> Result<DecryptedEnvEntry> {
     let key_record = vault.get(&key_id)?;
     let env_vault = (*envs).clone();
@@ -1905,7 +1910,9 @@ pub async fn decrypt_env_entry(
     } else {
         format!("{} ({})", entry.project_name, entry.environment)
     };
-    access.record("env", &entry.id, &label, "reveal");
+    if !quiet.unwrap_or(false) {
+        access.record("env", &entry.id, &label, "reveal");
+    }
     Ok(entry)
 }
 

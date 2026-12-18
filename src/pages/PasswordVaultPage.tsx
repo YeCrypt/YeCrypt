@@ -204,10 +204,10 @@ export function PasswordVaultPage() {
     setBusy(true);
     setBusyOp("unlockAll");
     const toUnlock = metadata.filter((m) => !unlocked[m.id]);
+    let done = 0;
     setBusyLabel(`Unlocking ${toUnlock.length} entries...`);
     try {
       const next: Record<string, DecryptedPasswordEntry> = { ...unlocked };
-      let done = 0;
       for (const m of toUnlock) {
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
         if (!key) continue;
@@ -218,7 +218,8 @@ export function PasswordVaultPage() {
           m.id,
           key.id,
           effectiveKeyPass,
-          entryPassphrase
+          entryPassphrase,
+          true
         );
         if (key.hasPassphrase && effectiveKeyPass) {
           rememberKeyPassphrase(key.id, effectiveKeyPass);
@@ -233,6 +234,7 @@ export function PasswordVaultPage() {
     } catch (err) {
       setError(String(err));
     } finally {
+      if (done > 0) void api.logBulkReveal("password", done);
       setBusy(false);
       setBusyOp(null);
       setBusyLabel(null);
