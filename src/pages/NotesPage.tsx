@@ -36,7 +36,7 @@ export function NotesPage() {
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("note");
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
     useVaultSession();
 
@@ -350,7 +350,7 @@ export function NotesPage() {
                       {copiedId === dec.id ? (
                         <>
                           <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          Copied ({remaining}s)
+                          {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                         </>
                       ) : (
                         <>

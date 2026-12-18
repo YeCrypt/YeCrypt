@@ -61,7 +61,7 @@ export function AuthenticatorPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining: clipRemaining, copy } = useClipboardAutoClear("totp");
   const { privacyBlur } = useVaultSession();
 
   useAutoDismiss(error, () => setError(null), 6000);
@@ -276,7 +276,7 @@ export function AuthenticatorPage() {
         <div className="flex w-full flex-wrap items-center gap-2">
           {copiedId && (
             <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
-              Clipboard clears in {clipRemaining}s
+              {clipRemaining > 0 ? `Clipboard clears in ${clipRemaining}s` : "Copied (not auto-cleared)"}
             </span>
           )}
           <button

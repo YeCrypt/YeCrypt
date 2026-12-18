@@ -52,7 +52,7 @@ const layers = [
     icon: KeyRound,
     title: "7. SysRng Secret Generator & Clipboard Guard",
     subtitle: "Unbiased Rejection Sampling + 30s Auto-Clear",
-    desc: "Generates Diceware passphrases and random passwords directly from OS CSPRNG (SysRng) with live bit-entropy estimation. Copied keys and secrets are automatically wiped from the clipboard after 30 seconds.",
+    desc: "Generates Diceware passphrases and random passwords directly from OS CSPRNG (SysRng) with live bit-entropy estimation. Copied keys and secrets are automatically wiped from the clipboard after a delay you set per kind of item (Settings → Security & Lock).",
   },
   {
     icon: ShieldAlert,

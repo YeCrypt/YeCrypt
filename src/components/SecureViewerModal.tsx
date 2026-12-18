@@ -11,7 +11,7 @@ interface SecureViewerModalProps {
 }
 
 export function SecureViewerModal({ preview, onClose }: SecureViewerModalProps) {
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("note");
   const { privacyBlur } = useVaultSession();
 
   useEffect(() => {
@@ -82,7 +82,7 @@ export function SecureViewerModal({ preview, onClose }: SecureViewerModalProps) 
                 {copiedId === "preview-text" ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Copied ({remaining}s)</span>
+                    <span>{remaining > 0 ? `Copied (${remaining}s)` : "Copied"}</span>
                   </>
                 ) : (
                   <>

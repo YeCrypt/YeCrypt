@@ -29,7 +29,7 @@ export function PasswordGeneratorModal({
   const [symbols, setSymbols] = useState(true);
 
   const [generated, setGenerated] = useState<GeneratedSecret | null>(null);
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("password");
   const copied = copiedId === "secret";
 
   const regenerate = useCallback(async () => {
@@ -271,7 +271,7 @@ export function PasswordGeneratorModal({
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
-                Copied ({remaining}s)
+                {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
               </>
             ) : (
               <>

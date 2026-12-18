@@ -64,7 +64,7 @@ export function PasswordVaultPage() {
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(notice, () => setNotice(null), 4000);
 
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("password");
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
     useVaultSession();
 
@@ -693,7 +693,7 @@ export function PasswordVaultPage() {
                           {copiedId === `pw-${dec.id}` ? (
                             <>
                               <Check className="h-3.5 w-3.5 text-emerald-400" />
-                              <span>{remaining}s</span>
+                              <span>{remaining > 0 ? `${remaining}s` : "Copied"}</span>
                             </>
                           ) : (
                             <>

@@ -29,7 +29,7 @@ export function TextCryptoPage() {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
     useVaultSession();
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("note");
 
   // Encrypt state
   const [plaintext, setPlaintext] = useState("");
@@ -176,7 +176,7 @@ export function TextCryptoPage() {
         <div className="flex items-center gap-2.5">
           {copiedId && (
             <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
-              Clipboard clears in {remaining}s
+              {remaining > 0 ? `Clipboard clears in ${remaining}s` : "Copied (not auto-cleared)"}
             </span>
           )}
           <div className="flex rounded-xl border border-zinc-800 bg-[#09090d] p-1">

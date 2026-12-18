@@ -35,7 +35,7 @@ export function ShamirPage() {
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(exportedPath, () => setExportedPath(null), 5000);
 
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("key");
 
   const handleSplit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +201,7 @@ export function ShamirPage() {
                   {copiedId === `share-${idx}` ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      Copied ({remaining}s)
+                      {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                     </>
                   ) : (
                     <>
@@ -277,7 +277,7 @@ export function ShamirPage() {
                 {copiedId === "recovered" ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    Copied ({remaining}s)
+                    {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                   </>
                 ) : (
                   <>

@@ -76,7 +76,7 @@ export function EnvVaultPage() {
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(notice, () => setNotice(null), 5000);
 
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("env");
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase, privacyBlur } =
     useVaultSession();
 
@@ -863,7 +863,7 @@ export function EnvVaultPage() {
                         {copiedId === `full-${dec.id}` ? (
                           <>
                             <Check className="h-3.5 w-3.5 text-emerald-400" />
-                            Copied ({remaining}s)
+                            {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                           </>
                         ) : (
                           <>

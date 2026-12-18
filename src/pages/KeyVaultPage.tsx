@@ -33,7 +33,7 @@ export function KeyVaultPage() {
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("other");
   const [keyToDelete, setKeyToDelete] = useState<KeyPairSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
@@ -340,7 +340,7 @@ export function KeyVaultPage() {
                     {copiedId === k.id ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Copied ({remaining}s)
+                        {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                       </>
                     ) : (
                       <>

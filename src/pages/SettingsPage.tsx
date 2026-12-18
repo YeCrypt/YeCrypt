@@ -23,6 +23,7 @@ import {
   Upload,
   Usb,
 } from "lucide-react";
+import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { api, formatBytes } from "../lib/tauri";
@@ -461,6 +462,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       {activeTab === "security" && (
         <>
+          <ClipboardSettingsCard />
           {/* Master Lock Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center justify-between">

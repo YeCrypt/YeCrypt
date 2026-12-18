@@ -30,7 +30,7 @@ export function HistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("other");
 
   useAutoDismiss(error, () => setError(null), 6000);
   useAutoDismiss(notice, () => setNotice(null), 5000);
@@ -135,7 +135,7 @@ export function HistoryPage() {
         <div className="flex items-center gap-2.5">
           {copiedId && (
             <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
-              Clipboard clears in {remaining}s
+              {remaining > 0 ? `Clipboard clears in ${remaining}s` : "Copied (not auto-cleared)"}
             </span>
           )}
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-zinc-800 bg-[#09090d] px-3.5 py-2 text-xs font-medium text-zinc-200">

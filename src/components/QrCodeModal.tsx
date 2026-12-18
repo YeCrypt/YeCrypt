@@ -25,7 +25,7 @@ export function QrCodeModal({
   const [revealText, setRevealText] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { copiedId, remaining, copy } = useClipboardAutoClear(30);
+  const { copiedId, remaining, copy } = useClipboardAutoClear("key");
 
   useEffect(() => {
     if (!open) {
@@ -197,7 +197,7 @@ export function QrCodeModal({
               {copiedId === "qr-val" ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  Copied ({remaining}s)
+                  {remaining > 0 ? `Copied (${remaining}s)` : "Copied"}
                 </>
               ) : (
                 <>
