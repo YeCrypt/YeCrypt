@@ -122,6 +122,26 @@ fn run_search(
     hits.into_iter().take(limit.max(1)).map(|(d, _)| d.hit.clone()).collect()
 }
 
+/// Runs `f` over `items` on a few threads, keeping the order. Each entry costs an Argon2 (64 MiB),
+/// so the thread count is capped to keep memory reasonable.
+fn par_map<M: Sync, T: Send>(items: &[M], f: impl Fn(&M) -> Option<T> + Sync) -> Vec<Option<T>> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 6);
+    if threads == 1 || items.len() < 4 {
+        return items.iter().map(&f).collect();
+    }
+    let chunk = items.len().div_ceil(threads);
+    std::thread::scope(|sc| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .map(|part| {
+                let f = &f;
+                sc.spawn(move || part.iter().map(f).collect::<Vec<_>>())
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build(
     keys: &HashMap<String, StoredKeyRecord>,
@@ -134,84 +154,94 @@ fn build(
 ) -> Result<IndexData> {
     let mut docs = Vec::new();
     let mut skipped = 0usize;
-    let key_pass = |id: &str| key_passphrases.get(id).map(String::as_str);
 
-    if let Some(pass) = passphrases.get("password").filter(|p| !p.is_empty()) {
-        for m in passwords.list_metadata()? {
-            let Some(key) = keys.get(&m.key_id) else { skipped += 1; continue };
-            match passwords.decrypt_entry(&m.id, key, key_pass(&m.key_id), pass) {
-                Ok(e) => {
-                    let subtitle = [e.username.as_str(), e.url.as_str()]
-                        .iter()
-                        .filter(|s| !s.is_empty())
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    docs.push(doc(
-                        SearchHit {
-                            kind: "password".into(),
-                            id: e.id,
-                            title: e.service,
-                            subtitle,
-                            category: e.category,
-                            created_at: e.created_at,
-                            updated_at: e.updated_at,
-                        },
-                        &[],
-                    ));
+    // Unwrap each key once: its Argon2 is the same for every entry that uses it.
+    let mut ready: HashMap<String, StoredKeyRecord> = HashMap::new();
+    for (id, rec) in keys {
+        if let Ok(r) = crate::crypto::pqc::unwrapped_copy(rec, key_passphrases.get(id).map(String::as_str)) {
+            ready.insert(id.clone(), r);
+        }
+    }
+
+    let joined = |a: &str, b: &str| {
+        [a, b].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ")
+    };
+
+    let result = (|| -> Result<()> {
+        if let Some(pass) = passphrases.get("password").filter(|p| !p.is_empty()) {
+            let metas = passwords.list_metadata()?;
+            let out = par_map(&metas, |m| {
+                let key = ready.get(&m.key_id)?;
+                let e = passwords.decrypt_entry(&m.id, key, None, pass).ok()?;
+                Some(SearchHit {
+                    kind: "password".into(),
+                    subtitle: joined(&e.username, &e.url),
+                    id: e.id,
+                    title: e.service,
+                    category: e.category,
+                    created_at: e.created_at,
+                    updated_at: e.updated_at,
+                })
+            });
+            for h in out {
+                match h {
+                    Some(h) => docs.push(doc(h, &[])),
+                    None => skipped += 1,
                 }
-                Err(_) => skipped += 1,
             }
         }
-    }
-    if let Some(pass) = passphrases.get("note").filter(|p| !p.is_empty()) {
-        for m in notes.list_metadata()? {
-            let Some(key) = keys.get(&m.key_id) else { skipped += 1; continue };
-            match notes.decrypt_note(&m.id, key, key_pass(&m.key_id), pass) {
-                Ok(n) => docs.push(doc(
-                    SearchHit {
-                        kind: "note".into(),
-                        id: n.id,
-                        title: n.title,
-                        subtitle: String::new(),
-                        category: n.category,
-                        created_at: n.created_at,
-                        updated_at: n.updated_at,
-                    },
-                    &[],
-                )),
-                Err(_) => skipped += 1,
-            }
-        }
-    }
-    if let Some(pass) = passphrases.get("env").filter(|p| !p.is_empty()) {
-        for m in envs.list_metadata()? {
-            let Some(key) = keys.get(&m.key_id) else { skipped += 1; continue };
-            match envs.decrypt_entry(&m.id, key, key_pass(&m.key_id), pass) {
-                Ok(e) => {
-                    let subtitle = [e.environment.as_str(), e.source_path.as_str()]
-                        .iter()
-                        .filter(|s| !s.is_empty())
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    docs.push(doc(
-                        SearchHit {
-                            kind: "env".into(),
-                            id: e.id,
-                            title: e.project_name,
-                            subtitle,
-                            category: String::new(),
-                            created_at: e.created_at,
-                            updated_at: e.updated_at,
-                        },
-                        &[],
-                    ));
+        if let Some(pass) = passphrases.get("note").filter(|p| !p.is_empty()) {
+            let metas = notes.list_metadata()?;
+            let out = par_map(&metas, |m| {
+                let key = ready.get(&m.key_id)?;
+                let n = notes.decrypt_note(&m.id, key, None, pass).ok()?;
+                Some(SearchHit {
+                    kind: "note".into(),
+                    id: n.id,
+                    title: n.title,
+                    subtitle: String::new(),
+                    category: n.category,
+                    created_at: n.created_at,
+                    updated_at: n.updated_at,
+                })
+            });
+            for h in out {
+                match h {
+                    Some(h) => docs.push(doc(h, &[])),
+                    None => skipped += 1,
                 }
-                Err(_) => skipped += 1,
             }
         }
+        if let Some(pass) = passphrases.get("env").filter(|p| !p.is_empty()) {
+            let metas = envs.list_metadata()?;
+            let out = par_map(&metas, |m| {
+                let key = ready.get(&m.key_id)?;
+                let e = envs.decrypt_entry(&m.id, key, None, pass).ok()?;
+                Some(SearchHit {
+                    kind: "env".into(),
+                    subtitle: joined(&e.environment, &e.source_path),
+                    id: e.id,
+                    title: e.project_name,
+                    category: String::new(),
+                    created_at: e.created_at,
+                    updated_at: e.updated_at,
+                })
+            });
+            for h in out {
+                match h {
+                    Some(h) => docs.push(doc(h, &[])),
+                    None => skipped += 1,
+                }
+            }
+        }
+        Ok(())
+    })();
+
+    // The unwrapped private keys only lived for this build.
+    for (_, mut r) in ready {
+        zeroize::Zeroize::zeroize(&mut r.encrypted_private_b64);
     }
+    result?;
     // 2FA names are not encrypted, so they are always searchable.
     for c in otp {
         docs.push(doc(
