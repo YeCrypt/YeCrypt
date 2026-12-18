@@ -34,16 +34,42 @@ use crate::vault::KeyVault;
 pub enum CloudProvider {
     GoogleDrive,
     Dropbox,
+    OneDrive,
+    S3,
+    R2,
+    Sftp,
 }
 
 impl CloudProvider {
+    pub const ALL: [CloudProvider; 6] = [
+        Self::GoogleDrive,
+        Self::Dropbox,
+        Self::OneDrive,
+        Self::S3,
+        Self::R2,
+        Self::Sftp,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::GoogleDrive => "Google Drive",
             Self::Dropbox => "Dropbox",
+            Self::OneDrive => "OneDrive",
+            Self::S3 => "Amazon S3",
+            Self::R2 => "Cloudflare R2",
+            Self::Sftp => "SFTP",
         }
     }
+
+    /// Providers configured with keys or a password instead of an OAuth browser sign-in.
+    pub fn is_key_based(self) -> bool {
+        matches!(self, Self::S3 | Self::R2 | Self::Sftp)
+    }
 }
+
+const ONEDRIVE_SCOPE: &str = "Files.ReadWrite.AppFolder offline_access User.Read";
+const ONEDRIVE_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const GRAPH_ROOT: &str = "https://graph.microsoft.com/v1.0/me/drive";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +81,9 @@ pub struct CloudProviderStatus {
     pub connected: bool,
     pub account_label: Option<String>,
     pub last_sync_unix: Option<u64>,
+    /// Non-secret connection settings (bucket, endpoint, host, ...). Secrets are never returned.
+    #[serde(default)]
+    pub settings: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +112,9 @@ struct StoredProviderRecord {
     account_label: Option<String>,
     #[serde(default)]
     last_sync_unix: Option<u64>,
+    /// Connection settings of key-based providers; keys starting with `secret_` stay private.
+    #[serde(default)]
+    settings: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,6 +180,10 @@ fn provider_key(p: CloudProvider) -> &'static str {
     match p {
         CloudProvider::GoogleDrive => "googleDrive",
         CloudProvider::Dropbox => "dropbox",
+        CloudProvider::OneDrive => "oneDrive",
+        CloudProvider::S3 => "s3",
+        CloudProvider::R2 => "r2",
+        CloudProvider::Sftp => "sftp",
     }
 }
 
@@ -260,22 +296,49 @@ impl CloudSyncStore {
             .lock()
             .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
         let mut out = Vec::new();
-        for p in [CloudProvider::GoogleDrive, CloudProvider::Dropbox] {
+        for p in CloudProvider::ALL {
             let rec = guard.providers.get(provider_key(p));
+            let has_secret = rec
+                .and_then(|r| r.client_secret.as_deref())
+                .map(|s| !s.is_empty())
+                .unwrap_or(false);
+            let setting = |k: &str| {
+                rec.and_then(|r| r.settings.get(k))
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+            };
+            let has_id = rec.map(|r| !r.client_id.trim().is_empty()).unwrap_or(false);
+            // Key-based providers have no sign-in step: complete settings mean "connected".
+            let key_ready = match p {
+                CloudProvider::S3 | CloudProvider::R2 => {
+                    has_id && has_secret && setting("bucket") && (setting("region") || setting("endpoint"))
+                }
+                CloudProvider::Sftp => has_secret && setting("host") && setting("username"),
+                _ => false,
+            };
             out.push(CloudProviderStatus {
                 provider: p,
-                configured: rec.map(|r| !r.client_id.trim().is_empty()).unwrap_or(false),
+                configured: if p.is_key_based() { key_ready } else { has_id },
                 client_id: rec.map(|r| r.client_id.clone()).unwrap_or_default(),
-                has_client_secret: rec
-                    .and_then(|r| r.client_secret.as_deref())
-                    .map(|s| !s.is_empty())
-                    .unwrap_or(false),
-                connected: rec
-                    .and_then(|r| r.access_token.as_deref())
-                    .map(|s| !s.is_empty())
-                    .unwrap_or(false),
+                has_client_secret: has_secret,
+                connected: if p.is_key_based() {
+                    key_ready
+                } else {
+                    rec.and_then(|r| r.access_token.as_deref())
+                        .map(|s| !s.is_empty())
+                        .unwrap_or(false)
+                },
                 account_label: rec.and_then(|r| r.account_label.clone()),
                 last_sync_unix: rec.and_then(|r| r.last_sync_unix),
+                settings: rec
+                    .map(|r| {
+                        r.settings
+                            .iter()
+                            .filter(|(k, _)| !k.starts_with("secret_"))
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         Ok(out)
@@ -300,6 +363,7 @@ impl CloudSyncStore {
             expires_at_unix: None,
             account_label: None,
             last_sync_unix: None,
+            settings: HashMap::new(),
         });
         entry.client_id = client_id.trim().to_string();
         if let Some(sec) = client_secret {
@@ -309,6 +373,77 @@ impl CloudSyncStore {
             } else {
                 Some(trimmed.to_string())
             };
+        }
+        self.persist(&guard)
+    }
+
+    /// Saves the connection settings of a key-based provider (S3, R2, SFTP). An empty secret or an
+    /// empty `secret_*` setting keeps the stored value, so the UI never has to echo secrets back.
+    pub fn save_provider_settings(
+        &self,
+        provider: CloudProvider,
+        client_id: &str,
+        client_secret: Option<&str>,
+        settings: HashMap<String, String>,
+    ) -> Result<()> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
+        let entry = guard
+            .providers
+            .entry(provider_key(provider).to_string())
+            .or_insert(StoredProviderRecord {
+                client_id: String::new(),
+                client_secret: None,
+                access_token: None,
+                refresh_token: None,
+                expires_at_unix: None,
+                account_label: None,
+                last_sync_unix: None,
+                settings: HashMap::new(),
+            });
+        entry.client_id = client_id.trim().to_string();
+        if let Some(sec) = client_secret.map(str::trim).filter(|s| !s.is_empty()) {
+            entry.client_secret = Some(sec.to_string());
+        }
+        for (k, v) in settings {
+            let v = v.trim().to_string();
+            if k.starts_with("secret_") && v.is_empty() {
+                continue;
+            }
+            // Changing where we connect to invalidates the pinned SFTP host key.
+            if k == "host" && entry.settings.get("host").map(|h| h != &v).unwrap_or(false) {
+                entry.settings.remove("hostKey");
+            }
+            if v.is_empty() {
+                entry.settings.remove(&k);
+            } else {
+                entry.settings.insert(k, v);
+            }
+        }
+        entry.account_label = None;
+        self.persist(&guard)
+    }
+
+    fn set_setting(&self, provider: CloudProvider, key: &str, value: &str) -> Result<()> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
+        if let Some(rec) = guard.providers.get_mut(provider_key(provider)) {
+            rec.settings.insert(key.to_string(), value.to_string());
+        }
+        self.persist(&guard)
+    }
+
+    fn set_account_label(&self, provider: CloudProvider, label: String) -> Result<()> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Cloud sync lock poisoned".into()))?;
+        if let Some(rec) = guard.providers.get_mut(provider_key(provider)) {
+            rec.account_label = Some(label);
         }
         self.persist(&guard)
     }
@@ -323,6 +458,11 @@ impl CloudSyncStore {
             rec.refresh_token = None;
             rec.expires_at_unix = None;
             rec.account_label = None;
+            if provider.is_key_based() {
+                rec.client_id.clear();
+                rec.client_secret = None;
+                rec.settings.clear();
+            }
         }
         self.persist(&guard)
     }
@@ -485,7 +625,7 @@ impl AutoSyncManager {
             ));
             let tmp_str = tmp.display().to_string();
 
-            let export_res = (|| -> Result<()> {
+            let export_res = (|| -> Result<crate::backup::VaultBackupPayload> {
                 let vault = KeyVault::load(active_dir.clone())?;
                 let signing = SigningVault::load(active_dir.clone())?;
                 let notes = NotesVault::load(active_dir.clone())?;
@@ -504,10 +644,12 @@ impl AutoSyncManager {
                     &tmp_str,
                     &pass,
                 )?;
-                Ok(())
+                crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs)
             })();
+            let mut synced_payload = None;
             let res: Result<CloudFileItem> = match export_res {
-                Ok(_) => {
+                Ok(payload) => {
+                    synced_payload = Some(payload);
                     record_backup_timestamp(&active_dir);
                     let bytes_res = fs::read(&tmp);
                     let _ = shred_path(&tmp, 1);
@@ -529,6 +671,10 @@ impl AutoSyncManager {
 
             match res {
                 Ok(item) => {
+                    if let Some(payload) = &synced_payload {
+                        // This state is now in the cloud: it is the base for the next merge.
+                        crate::vault_diff::record_synced_state(&active_dir, payload);
+                    }
                     if let Ok(mut g) = bg.last_auto_sync_unix.lock() {
                         *g = Some(now_unix());
                     }
@@ -690,6 +836,9 @@ fn http_client() -> Result<Client> {
 }
 
 pub fn connect_provider_oauth(store: &CloudSyncStore, provider: CloudProvider) -> Result<()> {
+    if provider.is_key_based() {
+        return test_key_provider(store, provider);
+    }
     let rec = store.get_record(provider)?;
     if rec.client_id.trim().is_empty() {
         return Err(YeCryptError::InvalidKey(format!(
@@ -701,7 +850,9 @@ pub fn connect_provider_oauth(store: &CloudSyncStore, provider: CloudProvider) -
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/oauth/callback");
+    // Microsoft registers loopback redirects as "localhost"; the others use the literal IP.
+    let loopback_host = if provider == CloudProvider::OneDrive { "localhost" } else { "127.0.0.1" };
+    let redirect_uri = format!("http://{loopback_host}:{port}/oauth/callback");
 
     let (verifier, challenge) = generate_pkce_pair();
     let mut state_bytes = [0u8; 16];
@@ -724,6 +875,15 @@ pub fn connect_provider_oauth(store: &CloudSyncStore, provider: CloudProvider) -
             url_encode(&challenge),
             url_encode(&state),
         ),
+        CloudProvider::OneDrive => format!(
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&response_mode=query",
+            url_encode(&rec.client_id),
+            url_encode(&redirect_uri),
+            url_encode(ONEDRIVE_SCOPE),
+            url_encode(&challenge),
+            url_encode(&state),
+        ),
+        _ => unreachable!("key-based providers return earlier"),
     };
 
     open_browser(&auth_url)?;
@@ -780,6 +940,7 @@ pub fn connect_provider_oauth(store: &CloudSyncStore, provider: CloudProvider) -
     let token_url = match provider {
         CloudProvider::GoogleDrive => "https://oauth2.googleapis.com/token",
         CloudProvider::Dropbox => "https://api.dropboxapi.com/oauth2/token",
+        _ => ONEDRIVE_TOKEN_URL,
     };
 
     let mut form: Vec<(&str, &str)> = vec![
@@ -852,6 +1013,21 @@ fn fetch_account_label(client: &Client, provider: CloudProvider, token: &str) ->
                 .or_else(|| v["name"]["display_name"].as_str())
                 .map(|s| s.to_string())
         }
+        CloudProvider::OneDrive => {
+            let v: serde_json::Value = client
+                .get("https://graph.microsoft.com/v1.0/me")
+                .bearer_auth(token)
+                .send()
+                .ok()?
+                .json()
+                .ok()?;
+            v["mail"]
+                .as_str()
+                .or_else(|| v["userPrincipalName"].as_str())
+                .or_else(|| v["displayName"].as_str())
+                .map(|s| s.to_string())
+        }
+        _ => None,
     }
 }
 
@@ -879,12 +1055,16 @@ fn ensure_access_token(store: &CloudSyncStore, provider: CloudProvider) -> Resul
     let token_url = match provider {
         CloudProvider::GoogleDrive => "https://oauth2.googleapis.com/token",
         CloudProvider::Dropbox => "https://api.dropboxapi.com/oauth2/token",
+        _ => ONEDRIVE_TOKEN_URL,
     };
     let mut form: Vec<(&str, &str)> = vec![
         ("client_id", rec.client_id.as_str()),
         ("refresh_token", rt.as_str()),
         ("grant_type", "refresh_token"),
     ];
+    if provider == CloudProvider::OneDrive {
+        form.push(("scope", ONEDRIVE_SCOPE));
+    }
     if let Some(sec) = rec.client_secret.as_deref() {
         form.push(("client_secret", sec));
     }
@@ -979,6 +1159,9 @@ fn is_yecrypt_file(name: &str) -> bool {
 }
 
 pub fn list_remote_files(store: &CloudSyncStore, provider: CloudProvider) -> Result<Vec<CloudFileItem>> {
+    if provider.is_key_based() {
+        return key_list(store, provider);
+    }
     let token = ensure_access_token(store, provider)?;
     let client = http_client()?;
 
@@ -1071,6 +1254,8 @@ pub fn list_remote_files(store: &CloudSyncStore, provider: CloudProvider) -> Res
                 })
                 .collect())
         }
+        CloudProvider::OneDrive => onedrive_list(&client, &token),
+        _ => unsupported(),
     }
 }
 
@@ -1080,6 +1265,9 @@ pub fn upload_bytes_to_cloud(
     remote_name: &str,
     data: Vec<u8>,
 ) -> Result<CloudFileItem> {
+    if provider.is_key_based() {
+        return key_upload(store, provider, remote_name, data);
+    }
     let token = ensure_access_token(store, provider)?;
     let client = http_client()?;
 
@@ -1191,6 +1379,8 @@ pub fn upload_bytes_to_cloud(
                 )),
             })
         }
+        CloudProvider::OneDrive => onedrive_upload(&client, &token, remote_name, data, store),
+        _ => unsupported(),
     }
 }
 
@@ -1199,6 +1389,9 @@ pub fn download_bytes_from_cloud(
     provider: CloudProvider,
     remote_id: &str,
 ) -> Result<Vec<u8>> {
+    if provider.is_key_based() {
+        return key_download(store, provider, remote_id);
+    }
     let token = ensure_access_token(store, provider)?;
     let client = http_client()?;
 
@@ -1235,6 +1428,21 @@ pub fn download_bytes_from_cloud(
                 .map(|b| b.to_vec())
                 .map_err(|e| YeCryptError::PqcError(e.to_string()))
         }
+        CloudProvider::OneDrive => {
+            let resp = client
+                .get(format!("{GRAPH_ROOT}/items/{remote_id}/content"))
+                .bearer_auth(&token)
+                .send()
+                .map_err(|e| YeCryptError::PqcError(format!("OneDrive download failed: {e}")))?;
+            if !resp.status().is_success() {
+                let txt = resp.text().unwrap_or_default();
+                return Err(YeCryptError::PqcError(format!("OneDrive download error: {txt}")));
+            }
+            resp.bytes()
+                .map(|b| b.to_vec())
+                .map_err(|e| YeCryptError::PqcError(e.to_string()))
+        }
+        _ => unsupported(),
     }
 }
 
@@ -1243,6 +1451,9 @@ pub fn delete_remote_file(
     provider: CloudProvider,
     remote_id: &str,
 ) -> Result<()> {
+    if provider.is_key_based() {
+        return key_delete(store, provider, remote_id);
+    }
     let token = ensure_access_token(store, provider)?;
     let client = http_client()?;
 
@@ -1274,6 +1485,265 @@ pub fn delete_remote_file(
             }
             Ok(())
         }
+        CloudProvider::OneDrive => {
+            let resp = client
+                .delete(format!("{GRAPH_ROOT}/items/{remote_id}"))
+                .bearer_auth(&token)
+                .send()
+                .map_err(|e| YeCryptError::PqcError(format!("OneDrive delete failed: {e}")))?;
+            if !resp.status().is_success() {
+                let txt = resp.text().unwrap_or_default();
+                return Err(YeCryptError::PqcError(format!("OneDrive delete error: {txt}")));
+            }
+            Ok(())
+        }
+        _ => unsupported(),
+    }
+}
+
+fn unsupported<T>() -> Result<T> {
+    Err(YeCryptError::InvalidKey("This operation is not available for that provider.".into()))
+}
+
+fn onedrive_item(f: &serde_json::Value, fallback_name: &str, size: Option<u64>) -> CloudFileItem {
+    CloudFileItem {
+        id: f["id"].as_str().unwrap_or("").to_string(),
+        name: f["name"].as_str().unwrap_or(fallback_name).to_string(),
+        size: size.or_else(|| f["size"].as_u64()).unwrap_or(0),
+        modified_at: f["lastModifiedDateTime"].as_str().unwrap_or("").to_string(),
+        provider: CloudProvider::OneDrive,
+        web_url: f["webUrl"].as_str().map(|s| s.to_string()),
+    }
+}
+
+fn onedrive_list(client: &Client, token: &str) -> Result<Vec<CloudFileItem>> {
+    let mut url = format!("{GRAPH_ROOT}/special/approot/children?$top=200");
+    let mut out = Vec::new();
+    for _ in 0..20 {
+        let resp = client
+            .get(&url)
+            .bearer_auth(token)
+            .send()
+            .map_err(|e| YeCryptError::PqcError(format!("OneDrive list failed: {e}")))?;
+        if !resp.status().is_success() {
+            let txt = resp.text().unwrap_or_default();
+            return Err(YeCryptError::PqcError(format!("OneDrive API error: {txt}")));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        for f in v["value"].as_array().cloned().unwrap_or_default() {
+            let is_file = f.get("file").is_some();
+            if is_file && f["name"].as_str().map(is_yecrypt_file).unwrap_or(false) {
+                out.push(onedrive_item(&f, "", None));
+            }
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => url = next.to_string(),
+            None => break,
+        }
+    }
+    out.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(out)
+}
+
+/// Files up to 4 MB use a single PUT; larger ones go through a resumable upload session.
+fn onedrive_upload(
+    client: &Client,
+    token: &str,
+    name: &str,
+    data: Vec<u8>,
+    store: &CloudSyncStore,
+) -> Result<CloudFileItem> {
+    const SIMPLE_LIMIT: usize = 4 * 1000 * 1000;
+    const CHUNK: usize = 10 * 327_680; // must be a multiple of 320 KiB
+    let encoded = url_encode(name);
+    let total = data.len();
+
+    let item_json: serde_json::Value = if total <= SIMPLE_LIMIT {
+        let resp = client
+            .put(format!("{GRAPH_ROOT}/special/approot:/{encoded}:/content"))
+            .bearer_auth(token)
+            .header("Content-Type", "application/octet-stream")
+            .body(crate::jobs::tracked_body(data))
+            .send()
+            .map_err(|e| YeCryptError::PqcError(format!("OneDrive upload failed: {e}")))?;
+        if !resp.status().is_success() {
+            let txt = resp.text().unwrap_or_default();
+            return Err(YeCryptError::PqcError(format!("OneDrive upload error: {txt}")));
+        }
+        resp.json().map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+    } else {
+        let session = client
+            .post(format!("{GRAPH_ROOT}/special/approot:/{encoded}:/createUploadSession"))
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "item": { "@microsoft.graph.conflictBehavior": "replace" } }))
+            .send()
+            .map_err(|e| YeCryptError::PqcError(format!("OneDrive session failed: {e}")))?;
+        if !session.status().is_success() {
+            let txt = session.text().unwrap_or_default();
+            return Err(YeCryptError::PqcError(format!("OneDrive session error: {txt}")));
+        }
+        let session: serde_json::Value = session
+            .json()
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let upload_url = session["uploadUrl"]
+            .as_str()
+            .ok_or_else(|| YeCryptError::PqcError("OneDrive did not return an upload URL".into()))?
+            .to_string();
+
+        let mut sent = 0usize;
+        let mut last: Option<serde_json::Value> = None;
+        while sent < total {
+            crate::jobs::check_cancelled()?;
+            let end = (sent + CHUNK).min(total);
+            let resp = client
+                .put(&upload_url) // the session URL is pre-authorised: no bearer token
+                .header("Content-Range", format!("bytes {sent}-{}/{total}", end - 1))
+                .body(data[sent..end].to_vec())
+                .send()
+                .map_err(|e| YeCryptError::PqcError(format!("OneDrive chunk failed: {e}")))?;
+            if !resp.status().is_success() {
+                let txt = resp.text().unwrap_or_default();
+                let _ = client.delete(&upload_url).send();
+                return Err(YeCryptError::PqcError(format!("OneDrive chunk error: {txt}")));
+            }
+            sent = end;
+            crate::jobs::report("Uploading to OneDrive", sent as u64, total as u64);
+            if sent == total {
+                last = resp.json().ok();
+            }
+        }
+        last.ok_or_else(|| YeCryptError::PqcError("OneDrive did not confirm the upload".into()))?
+    };
+    store.mark_synced(CloudProvider::OneDrive)?;
+    Ok(onedrive_item(&item_json, name, Some(total as u64)))
+}
+
+// ───────────────────── key-based providers (S3, R2, SFTP) ─────────────────────
+
+fn rfc3339_from_unix(secs: u64) -> String {
+    chrono::DateTime::from_timestamp(secs as i64, 0)
+        .map(|d| d.to_rfc3339())
+        .unwrap_or_default()
+}
+
+fn s3_config(store: &CloudSyncStore, provider: CloudProvider) -> Result<crate::cloud_s3::S3Config> {
+    let rec = store.get_record(provider)?;
+    crate::cloud_s3::S3Config::from_settings(
+        &rec.client_id,
+        rec.client_secret.as_deref().unwrap_or(""),
+        &rec.settings,
+    )
+}
+
+/// Connects over SSH, pinning the server's host key the first time.
+fn sftp_connect(store: &CloudSyncStore) -> Result<crate::cloud_sftp::SftpConnection> {
+    let rec = store.get_record(CloudProvider::Sftp)?;
+    let cfg = crate::cloud_sftp::SftpConfig::from_settings(
+        rec.client_secret.as_deref().unwrap_or(""),
+        &rec.settings,
+    )?;
+    let conn = cfg.connect()?;
+    if cfg.known_host_key.is_none() {
+        store.set_setting(CloudProvider::Sftp, "hostKey", &conn.host_key)?;
+    }
+    Ok(conn)
+}
+
+fn s3_item(provider: CloudProvider, prefix: &str, key: &str, size: u64, modified: String) -> CloudFileItem {
+    CloudFileItem {
+        id: key.to_string(),
+        name: key.strip_prefix(prefix).unwrap_or(key).to_string(),
+        size,
+        modified_at: modified,
+        provider,
+        web_url: None,
+    }
+}
+
+fn sftp_item(e: crate::cloud_sftp::SftpEntry) -> CloudFileItem {
+    CloudFileItem {
+        id: e.path,
+        name: e.name,
+        size: e.size,
+        modified_at: rfc3339_from_unix(e.modified_unix),
+        provider: CloudProvider::Sftp,
+        web_url: None,
+    }
+}
+
+/// "Connect" for key-based providers: verifies the settings by talking to the server.
+fn test_key_provider(store: &CloudSyncStore, provider: CloudProvider) -> Result<()> {
+    let label = match provider {
+        CloudProvider::S3 | CloudProvider::R2 => {
+            let cfg = s3_config(store, provider)?;
+            cfg.list()?;
+            format!("{} · {}", cfg.bucket, cfg.endpoint.trim_start_matches("https://"))
+        }
+        _ => {
+            let rec = store.get_record(provider)?;
+            let user = rec.settings.get("username").cloned().unwrap_or_default();
+            let host = rec.settings.get("host").cloned().unwrap_or_default();
+            let conn = sftp_connect(store)?;
+            conn.list()?;
+            format!("{user}@{host}")
+        }
+    };
+    store.set_account_label(provider, label)
+}
+
+fn key_list(store: &CloudSyncStore, provider: CloudProvider) -> Result<Vec<CloudFileItem>> {
+    let mut items: Vec<CloudFileItem> = match provider {
+        CloudProvider::S3 | CloudProvider::R2 => {
+            let cfg = s3_config(store, provider)?;
+            cfg.list()?
+                .into_iter()
+                .map(|o| s3_item(provider, &cfg.prefix, &o.key, o.size, o.last_modified))
+                .collect()
+        }
+        CloudProvider::Sftp => sftp_connect(store)?.list()?.into_iter().map(sftp_item).collect(),
+        _ => return unsupported(),
+    };
+    items.retain(|f| !f.name.contains('/') && is_yecrypt_file(&f.name));
+    items.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(items)
+}
+
+fn key_upload(
+    store: &CloudSyncStore,
+    provider: CloudProvider,
+    name: &str,
+    data: Vec<u8>,
+) -> Result<CloudFileItem> {
+    let size = data.len() as u64;
+    let item = match provider {
+        CloudProvider::S3 | CloudProvider::R2 => {
+            let cfg = s3_config(store, provider)?;
+            cfg.put(name, data)?;
+            let key = format!("{}{}", cfg.prefix, name);
+            s3_item(provider, &cfg.prefix, &key, size, chrono::Utc::now().to_rfc3339())
+        }
+        CloudProvider::Sftp => sftp_item(sftp_connect(store)?.put(name, &data)?),
+        _ => return unsupported(),
+    };
+    store.mark_synced(provider)?;
+    Ok(item)
+}
+
+fn key_download(store: &CloudSyncStore, provider: CloudProvider, id: &str) -> Result<Vec<u8>> {
+    match provider {
+        CloudProvider::S3 | CloudProvider::R2 => s3_config(store, provider)?.get(id),
+        CloudProvider::Sftp => sftp_connect(store)?.get(id),
+        _ => unsupported(),
+    }
+}
+
+fn key_delete(store: &CloudSyncStore, provider: CloudProvider, id: &str) -> Result<()> {
+    match provider {
+        CloudProvider::S3 | CloudProvider::R2 => s3_config(store, provider)?.delete(id),
+        CloudProvider::Sftp => sftp_connect(store)?.delete(id),
+        _ => unsupported(),
     }
 }
 

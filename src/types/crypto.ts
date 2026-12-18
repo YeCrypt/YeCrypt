@@ -716,7 +716,7 @@ export interface MountedDiskInfo {
   expiresAtUnix: number | null;
 }
 
-export type CloudProvider = "googleDrive" | "dropbox";
+export type CloudProvider = "googleDrive" | "dropbox" | "oneDrive" | "s3" | "r2" | "sftp";
 
 export interface CloudProviderStatus {
   provider: CloudProvider;
@@ -726,6 +726,7 @@ export interface CloudProviderStatus {
   connected: boolean;
   accountLabel: string | null;
   lastSyncUnix: number | null;
+  settings: Record<string, string>;
 }
 
 export interface CloudFileItem {
@@ -879,4 +880,84 @@ export interface RecoveryBundle {
   threshold: number;
   createdAt: string;
   lock: LockConfigPublic;
+}
+
+export type BackupSource =
+  | { kind: "current" }
+  | { kind: "file"; path: string }
+  | { kind: "cloud"; provider: CloudProvider; remoteId: string };
+
+export interface FieldChange {
+  field: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface DiffItemRef {
+  id: string;
+  label: string;
+  updatedAt: string | null;
+}
+
+export interface DiffChangedItem {
+  id: string;
+  label: string;
+  changes: FieldChange[];
+  aUpdatedAt: string | null;
+  bUpdatedAt: string | null;
+}
+
+export interface CategoryDiff {
+  key: string;
+  label: string;
+  added: DiffItemRef[];
+  removed: DiffItemRef[];
+  changed: DiffChangedItem[];
+  unchanged: number;
+}
+
+export interface VaultDiff {
+  categories: CategoryDiff[];
+  totalAdded: number;
+  totalRemoved: number;
+  totalChanged: number;
+  aLabel: string;
+  bLabel: string;
+  aExportedAt: string;
+  bExportedAt: string;
+}
+
+export interface SyncSide {
+  label: string;
+  updatedAt: string | null;
+  fields: FieldChange[];
+}
+
+export interface SyncItem {
+  key: string;
+  category: string;
+  categoryLabel: string;
+  id: string;
+  label: string;
+  kind: "conflict" | "remote" | "local";
+  local: SyncSide | null;
+  remote: SyncSide | null;
+  differences: FieldChange[];
+  defaultChoice: "local" | "remote" | null;
+  newer: "local" | "remote" | null;
+}
+
+export interface SyncPreview {
+  items: SyncItem[];
+  conflicts: number;
+  remoteChanges: number;
+  localChanges: number;
+  hasBase: boolean;
+  remoteExportedAt: string;
+}
+
+export interface SyncApplyResult {
+  keptLocal: number;
+  tookRemote: number;
+  safetyBackup: string;
 }

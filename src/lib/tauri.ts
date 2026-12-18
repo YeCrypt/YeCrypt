@@ -7,7 +7,11 @@ import type {
   CipherSuite,
   CloudFileItem,
   CloudProvider,
+  BackupSource,
   CloudProviderStatus,
+  SyncApplyResult,
+  SyncPreview,
+  VaultDiff,
   DiskEntryInfo,
   HiddenDiskCreateResult,
   MountedDiskInfo,
@@ -442,6 +446,25 @@ export const api = {
     clientId: string;
     clientSecret: string | null;
   }) => invoke<CloudProviderStatus[]>("set_cloud_client_config", params),
+  saveCloudProviderSettings: (params: {
+    provider: CloudProvider;
+    clientId: string;
+    clientSecret: string | null;
+    settings: Record<string, string>;
+  }) => invoke<CloudProviderStatus[]>("save_cloud_provider_settings", params),
+  compareVaultVersions: (
+    a: BackupSource,
+    passphraseA: string,
+    b: BackupSource,
+    passphraseB: string
+  ) => invoke<VaultDiff>("compare_vault_versions", { a, passphraseA, b, passphraseB }),
+  previewSyncConflicts: (remote: BackupSource, passphrase: string) =>
+    invoke<SyncPreview>("preview_sync_conflicts", { remote, passphrase }),
+  applySyncResolution: (
+    remote: BackupSource,
+    passphrase: string,
+    choices: Record<string, "local" | "remote">
+  ) => invoke<SyncApplyResult>("apply_sync_resolution", { remote, passphrase, choices }),
   connectCloudProvider: (provider: CloudProvider) =>
     invoke<CloudProviderStatus[]>("connect_cloud_provider", { provider }),
   disconnectCloudProvider: (provider: CloudProvider) =>

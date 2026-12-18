@@ -26,18 +26,69 @@ const BACKUP_MAGIC: &[u8; 4] = b"YECB";
 const BACKUP_VERSION: u16 = 1;
 
 #[derive(Debug, Serialize, Deserialize)]
-struct VaultBackupPayload {
-    version: u16,
-    exported_at: String,
-    pqc_keys: Vec<StoredKeyRecord>,
-    signing_keys: Vec<StoredSigningKeyRecord>,
-    secure_notes: Vec<EncryptedNoteRecord>,
+pub struct VaultBackupPayload {
+    pub version: u16,
+    pub exported_at: String,
+    pub pqc_keys: Vec<StoredKeyRecord>,
+    pub signing_keys: Vec<StoredSigningKeyRecord>,
+    pub secure_notes: Vec<EncryptedNoteRecord>,
     #[serde(default)]
-    otp_entries: Vec<OtpEntry>,
+    pub otp_entries: Vec<OtpEntry>,
     #[serde(default)]
-    password_entries: Vec<EncryptedPasswordRecord>,
+    pub password_entries: Vec<EncryptedPasswordRecord>,
     #[serde(default)]
-    env_entries: Vec<EncryptedEnvRecord>,
+    pub env_entries: Vec<EncryptedEnvRecord>,
+}
+
+/// Snapshot of everything the vaults currently hold, in backup form.
+pub fn build_payload(
+    vault: &KeyVault,
+    signing: &SigningVault,
+    notes: &NotesVault,
+    auth: &AuthenticatorVault,
+    passwords: &PasswordVault,
+    envs: &EnvVault,
+) -> Result<VaultBackupPayload> {
+    Ok(VaultBackupPayload {
+        version: BACKUP_VERSION,
+        exported_at: chrono::Utc::now().to_rfc3339(),
+        pqc_keys: vault.snapshot()?,
+        signing_keys: signing.snapshot()?,
+        secure_notes: notes.snapshot()?,
+        otp_entries: auth.snapshot()?,
+        password_entries: passwords.snapshot()?,
+        env_entries: envs.snapshot()?,
+    })
+}
+
+/// Decrypts the bytes of a `.yec-backup` file without touching any vault.
+pub fn decrypt_backup_bytes(raw: &[u8], passphrase: &str) -> Result<VaultBackupPayload> {
+    let header_len = 4 + 2 + 32 + 24;
+    if raw.len() < header_len + 16 || &raw[..4] != BACKUP_MAGIC {
+        return Err(YeCryptError::InvalidFormat("Invalid .yec-backup file".into()));
+    }
+    let version = u16::from_le_bytes([raw[4], raw[5]]);
+    if version != BACKUP_VERSION {
+        return Err(YeCryptError::InvalidFormat(format!(
+            "Unsupported backup version: {version}"
+        )));
+    }
+    let mut salt = [0u8; 32];
+    salt.copy_from_slice(&raw[6..38]);
+    let nonce_bytes = &raw[38..62];
+    let aad = &raw[..header_len];
+    let ct = &raw[header_len..];
+
+    let key = derive_backup_key(passphrase, &salt)?;
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let nonce = XNonce::try_from(nonce_bytes)
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(&nonce, Payload { msg: ct, aad })
+            .map_err(|_| YeCryptError::AuthenticationFailed)?,
+    );
+    serde_json::from_slice(&plain).map_err(|e| YeCryptError::Serialization(e.to_string()))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -174,39 +225,7 @@ pub fn import_full_backup(
     merge: bool,
 ) -> Result<BackupImportResult> {
     let raw = fs::read(Path::new(src_path))?;
-    let header_len = 4 + 2 + 32 + 24;
-    if raw.len() < header_len + 16 || &raw[..4] != BACKUP_MAGIC {
-        return Err(YeCryptError::InvalidFormat(
-            "Invalid .yec-backup file".into(),
-        ));
-    }
-
-    let version = u16::from_le_bytes([raw[4], raw[5]]);
-    if version != BACKUP_VERSION {
-        return Err(YeCryptError::InvalidFormat(format!(
-            "Unsupported backup version: {version}"
-        )));
-    }
-
-    let mut salt = [0u8; 32];
-    salt.copy_from_slice(&raw[6..38]);
-    let nonce_bytes = &raw[38..62];
-    let aad = &raw[..header_len];
-    let ct = &raw[header_len..];
-
-    let key = derive_backup_key(passphrase, &salt)?;
-    let cipher = XChaCha20Poly1305::new((&*key).into());
-    let nonce = XNonce::try_from(nonce_bytes)
-        .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
-
-    let plain = Zeroizing::new(
-        cipher
-            .decrypt(&nonce, Payload { msg: ct, aad })
-            .map_err(|_| YeCryptError::AuthenticationFailed)?,
-    );
-
-    let payload: VaultBackupPayload = serde_json::from_slice(&plain)
-        .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+    let payload = decrypt_backup_bytes(&raw, passphrase)?;
 
     let pqc_key_count = payload.pqc_keys.len();
     let signing_key_count = payload.signing_keys.len();

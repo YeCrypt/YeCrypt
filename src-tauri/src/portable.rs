@@ -20,6 +20,7 @@ const VAULT_FILES: &[&str] = &[
     "master_lock.json",
     "operation_history.json",
     "rotation_policy.json",
+    "sync_base.json",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

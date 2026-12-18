@@ -2035,6 +2035,26 @@ pub fn set_cloud_client_config(
     cloud.statuses()
 }
 
+/// Saves the connection settings of an S3 / R2 / SFTP destination. Secrets left empty keep their
+/// stored value, so the UI never needs to read them back.
+#[tauri::command]
+pub fn save_cloud_provider_settings(
+    cloud: State<'_, CloudSyncStore>,
+    provider: CloudProvider,
+    client_id: String,
+    client_secret: Option<String>,
+    settings: std::collections::HashMap<String, String>,
+) -> Result<Vec<CloudProviderStatus>> {
+    if !provider.is_key_based() {
+        return Err(YeCryptError::InvalidKey(format!(
+            "{} signs in with OAuth; use its Client ID instead.",
+            provider.label()
+        )));
+    }
+    cloud.save_provider_settings(provider, &client_id, client_secret.as_deref(), settings)?;
+    cloud.statuses()
+}
+
 #[tauri::command]
 pub async fn connect_cloud_provider(
     cloud: State<'_, CloudSyncStore>,
@@ -2109,6 +2129,9 @@ pub async fn sync_backup_to_cloud(
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
 
+    if let Ok(payload) = crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs) {
+        crate::vault_diff::record_synced_state(&paths.active_dir, &payload);
+    }
     history.record(
         "Cloud Backup Sync",
         &item.name,

@@ -15,10 +15,13 @@ pub mod notes;
 pub mod password_health;
 pub mod passwords;
 pub mod portable;
+pub mod cloud_s3;
+pub mod cloud_sftp;
 pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
+pub mod vault_diff;
 pub mod vault;
 pub mod watcher;
 pub mod webdav_mount;
@@ -356,6 +359,7 @@ pub fn run() {
             commands::disk_import_folder,
             commands::get_cloud_status,
             commands::set_cloud_client_config,
+            commands::save_cloud_provider_settings,
             commands::connect_cloud_provider,
             commands::disconnect_cloud_provider,
             commands::list_cloud_files,
@@ -371,6 +375,9 @@ pub fn run() {
             recovery::generate_recovery_key,
             recovery::recover_master_lock,
             recovery::revoke_recovery_key,
+            vault_diff::compare_vault_versions,
+            vault_diff::preview_sync_conflicts,
+            vault_diff::apply_sync_resolution,
             rotation::get_rotation_status,
             rotation::set_rotation_policy,
             rotation::snooze_rotation,

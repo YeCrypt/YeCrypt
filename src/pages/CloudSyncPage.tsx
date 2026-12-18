@@ -6,18 +6,22 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
+  Database,
   Download,
   ExternalLink,
   KeyRound,
   Link2,
   Loader2,
   RefreshCw,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   Unlink,
   Upload,
 } from "lucide-react";
+import { CloudKeyForm } from "../components/CloudKeyForm";
+import { VaultDiffPanel } from "../components/VaultDiffPanel";
 import { api, formatBytes } from "../lib/tauri";
 import { useJobs } from "../lib/jobs";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -54,7 +58,47 @@ const PROVIDER_META: Record<
     scopeNote:
       "Create a Scoped Access App (App folder). In the Permissions tab, enable: account_info.read, files.metadata.read, files.content.read, and files.content.write (then click Submit). Add http://127.0.0.1/oauth/callback or enable PKCE.",
   },
+  oneDrive: {
+    name: "OneDrive",
+    subtitle: "App folder (Apps/YeCrypt) via Microsoft identity platform, PKCE with offline refresh",
+    consoleUrl: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+    consoleLabel: "Microsoft Entra app registrations",
+    scopeNote:
+      "Register an app for personal and work accounts, choose the platform \"Mobile and desktop applications\" and add the redirect URI http://localhost. Under API permissions add Files.ReadWrite.AppFolder, offline_access and User.Read. Copy the Application (client) ID; no secret is needed.",
+  },
+  s3: {
+    name: "Amazon S3",
+    subtitle: "Any S3-compatible bucket, signed requests (SigV4), no SDK",
+    consoleUrl: "https://console.aws.amazon.com/iam/home#/security_credentials",
+    consoleLabel: "AWS IAM",
+    scopeNote: "",
+  },
+  r2: {
+    name: "Cloudflare R2",
+    subtitle: "R2 bucket through its S3-compatible API, no egress fees",
+    consoleUrl: "https://dash.cloudflare.com/?to=/:account/r2/api-tokens",
+    consoleLabel: "Cloudflare R2 API tokens",
+    scopeNote: "",
+  },
+  sftp: {
+    name: "SFTP",
+    subtitle: "Your own server over SSH, with host-key pinning",
+    consoleUrl: "https://www.openssh.com/manual.html",
+    consoleLabel: "OpenSSH",
+    scopeNote: "",
+  },
 };
+
+const ALL_PROVIDERS: CloudProvider[] = ["googleDrive", "dropbox", "oneDrive", "s3", "r2", "sftp"];
+const isKeyBased = (p: CloudProvider): p is "s3" | "r2" | "sftp" =>
+  p === "s3" || p === "r2" || p === "sftp";
+
+function remoteUrl(provider: CloudProvider, name: string): string | null {
+  if (provider === "googleDrive") return "https://drive.google.com/drive/my-drive";
+  if (provider === "dropbox") return `https://www.dropbox.com/home?preview=${encodeURIComponent(name)}`;
+  if (provider === "oneDrive") return "https://onedrive.live.com/";
+  return null;
+}
 
 function ProviderIcon({
   provider,
@@ -93,6 +137,25 @@ function ProviderIcon({
       </svg>
     );
   }
+  if (provider === "oneDrive") {
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        <path
+          d="M10 7a5 5 0 0 1 4.6 3A4 4 0 0 1 19 14a4 4 0 0 1-4 4H6a4 4 0 0 1-.7-7.9A5 5 0 0 1 10 7z"
+          fill="#0f6cbd"
+        />
+      </svg>
+    );
+  }
+  if (provider === "sftp") return <Server className={`${className} text-emerald-300`} aria-hidden="true" />;
+  if (provider === "s3" || provider === "r2") {
+    return (
+      <Database
+        className={`${className} ${provider === "s3" ? "text-amber-400" : "text-orange-400"}`}
+        aria-hidden="true"
+      />
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
       <path
@@ -115,6 +178,7 @@ export function CloudSyncPage() {
   const [backupPass, setBackupPass] = useState("");
   const [restoreMerge, setRestoreMerge] = useState(true);
   const [files, setFiles] = useState<CloudFileItem[]>([]);
+  const [reviewId, setReviewId] = useState<string | null>(null);
 
   const [autoSync, setAutoSync] = useState<AutoSyncStatus | null>(null);
   const [autoEnabled, setAutoEnabled] = useState(false);
@@ -238,6 +302,35 @@ export function CloudSyncPage() {
       setShowSetup(false);
       setNotice(`${PROVIDER_META[activeProvider].name} OAuth Client ID saved.`);
     } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleSaveKeySettings = async (
+    clientId: string,
+    clientSecret: string | null,
+    settings: Record<string, string>
+  ) => {
+    setError(null);
+    setBusy(true);
+    setBusyLabel(`Saving and testing ${PROVIDER_META[activeProvider].name}...`);
+    try {
+      await api.saveCloudProviderSettings({
+        provider: activeProvider,
+        clientId,
+        clientSecret,
+        settings,
+      });
+      const next = await api.connectCloudProvider(activeProvider);
+      setStatuses(next);
+      setFiles(await api.listCloudFiles(activeProvider));
+      setShowSetup(false);
+      setNotice(`Connected to ${PROVIDER_META[activeProvider].name}.`);
+    } catch (err) {
+      setStatuses(await api.getCloudStatus().catch(() => statuses));
       setError(String(err));
     } finally {
       setBusy(false);
@@ -484,13 +577,13 @@ export function CloudSyncPage() {
             <span>Zero-Knowledge Cloud Sync</span>
           </h2>
           <p className="mt-1 text-sm text-zinc-400">
-            Sync encrypted <code className="text-cyan-400">.yec-backup</code> archives and <code className="text-cyan-400">.yec</code> containers to Google Drive or Dropbox via OAuth 2.0 PKCE. Plaintext keys never leave your device.
+            Sync encrypted <code className="text-cyan-400">.yec-backup</code> archives and <code className="text-cyan-400">.yec</code> containers to Google Drive, Dropbox, OneDrive, Amazon S3, Cloudflare R2 or your own SFTP server. Plaintext keys never leave your device.
           </p>
         </div>
 
         {/* Provider Switcher */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(["googleDrive", "dropbox"] as const).map((p) => {
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {ALL_PROVIDERS.map((p) => {
             const st = statuses.find((s) => s.provider === p);
             const active = activeProvider === p;
             return (
@@ -517,7 +610,9 @@ export function CloudSyncPage() {
                         ? st.accountLabel || "Connected"
                         : st?.configured
                           ? "Configured (not connected)"
-                          : "OAuth setup required"}
+                          : isKeyBased(p)
+                            ? "Connection settings required"
+                            : "OAuth setup required"}
                     </p>
                   </div>
                 </div>
@@ -579,7 +674,11 @@ export function CloudSyncPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:border-cyan-400/50"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              {showSetup ? "Hide OAuth Setup" : "OAuth App Config"}
+              {showSetup
+                ? "Hide setup"
+                : isKeyBased(activeProvider)
+                  ? "Connection settings"
+                  : "OAuth App Config"}
             </button>
 
             {activeStatus?.connected ? (
@@ -592,7 +691,7 @@ export function CloudSyncPage() {
                 <Unlink className="h-3.5 w-3.5" />
                 Disconnect
               </button>
-            ) : (
+            ) : isKeyBased(activeProvider) ? null : (
               <button
                 type="button"
                 disabled={busy || !activeStatus?.configured}
@@ -606,7 +705,17 @@ export function CloudSyncPage() {
           </div>
         </div>
 
-        {showSetup && (
+        {showSetup && isKeyBased(activeProvider) && (
+          <CloudKeyForm
+            key={`${activeProvider}-${activeStatus?.accountLabel ?? ""}-${activeStatus?.settings?.hostKey ?? ""}`}
+            provider={activeProvider}
+            status={activeStatus}
+            busy={busy}
+            onSave={handleSaveKeySettings}
+          />
+        )}
+
+        {showSetup && !isKeyBased(activeProvider) && (
           <form
             onSubmit={handleSaveConfig}
             className="space-y-3 border-t border-zinc-800/80 pt-4"
@@ -850,6 +959,19 @@ export function CloudSyncPage() {
             </div>
           </section>
 
+          <VaultDiffPanel
+            provider={activeProvider}
+            files={files}
+            passphrase={backupPass}
+            focusId={reviewId}
+            onError={(m) => setError(m)}
+            onApplied={(res) => {
+              setNotice(
+                `Merged: kept ${res.keptLocal} local, took ${res.tookRemote} from the backup. Safety copy: ${res.safetyBackup}`
+              );
+            }}
+          />
+
           {/* Remote Files */}
           <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -895,11 +1017,8 @@ export function CloudSyncPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            const url =
-                              item.webUrl ||
-                              (activeProvider === "googleDrive"
-                                ? "https://drive.google.com/drive/my-drive"
-                                : `https://www.dropbox.com/home?preview=${encodeURIComponent(item.name)}`);
+                            const url = item.webUrl || remoteUrl(activeProvider, item.name);
+                            if (!url) return;
                             void api
                               .openExternalUrl(url)
                               .catch((err) => setError(String(err)));
@@ -908,7 +1027,9 @@ export function CloudSyncPage() {
                           className="inline-flex max-w-full cursor-pointer items-center gap-1.5 truncate font-mono font-semibold text-zinc-200 transition hover:text-cyan-300 hover:underline"
                         >
                           <span className="truncate">{item.name}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0 text-cyan-400" />
+                          {(item.webUrl || remoteUrl(activeProvider, item.name)) && (
+                            <ExternalLink className="h-3 w-3 shrink-0 text-cyan-400" />
+                          )}
                         </button>
                         <p className="mt-0.5 text-[11px] text-zinc-500">
                           {formatBytes(item.size)}
@@ -917,6 +1038,19 @@ export function CloudSyncPage() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">
+                        {isBackup && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setReviewId(item.id);
+                              setNotice("Pick Compare or Review & merge in the panel above.");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-40"
+                          >
+                            Review changes
+                          </button>
+                        )}
                         {isBackup && (
                           <button
                             type="button"
