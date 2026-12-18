@@ -60,7 +60,7 @@ const cryptoStack = [
   },
   {
     label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications · Trash (30 days) · Sensitive Items · Monthly Restore Test · Incremental Backups · Encrypted Files · SSH Keys · Decoy Items · yec env run · Item Sharing with Verified Contacts · Emergency Heir Access · Duress Passphrase (Decoy Vault with Fake Data, also with Encryption at Rest) · Direct PC-to-PC Sync over LAN",
+    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications · Trash (30 days) · Sensitive Items · Monthly Restore Test · Incremental Backups · Encrypted Files · SSH Keys · Decoy Items · yec env run · Signed Item Sharing to Contacts & Groups (10-Word Fingerprint Check, Share Ledger) · Emergency Heir Access (Authenticated Heartbeat, Expiry Warnings) · Duress Passphrase (Decoy Vault, Health Check & Refresh, also with Encryption at Rest) · Direct PC-to-PC Sync over LAN (One-Time Code or Trusted Computers)",
   },
   {
     label: "Backups",
