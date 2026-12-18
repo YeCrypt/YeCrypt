@@ -433,6 +433,7 @@ export const api = {
   getAccessReport: (days?: number) => invoke<AccessReport>("get_access_report", { days }),
   logSecretCopy: (kind: string, itemId: string, label: string) =>
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
+  resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),
   clearAccessLog: (passphrase?: string) => invoke<number>("clear_access_log", { passphrase }),
   verifyVaultIntegrity: () => invoke<IntegrityReport>("verify_vault_integrity"),
   compareBackupWithVault: (srcPath: string, passphrase: string) =>

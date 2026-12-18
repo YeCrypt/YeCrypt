@@ -141,7 +141,25 @@ export function AccessReportPage() {
           </div>
 
           <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-white">Unusual activity</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-white">Unusual activity</h2>
+              {report.alerts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await api.resolveAccessAlerts();
+                      await load();
+                    } catch (err) {
+                      setError(String(err));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Mark as OK, resolved
+                </button>
+              )}
+            </div>
             {report.alerts.length === 0 ? (
               <p className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-3 text-xs text-emerald-200">
                 <ShieldCheck className="h-4 w-4" /> Nothing unusual in the last{" "}

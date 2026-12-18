@@ -70,28 +70,60 @@ pub struct AccessReport {
     pub logged_since: Option<String>,
 }
 
+/// What is stored in `access_log.json`. Older files were a bare list of events.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored {
+    events: Vec<AccessEvent>,
+    /// Alerts only consider events after this time (the user marked earlier ones as resolved).
+    #[serde(default)]
+    resolved_at: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct AccessLog {
     path: PathBuf,
     events: Arc<Mutex<Vec<AccessEvent>>>,
+    resolved_at: Arc<Mutex<Option<String>>>,
 }
 
 impl AccessLog {
     pub fn load(dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(FILE);
-        let events = if path.exists() {
+        let stored = if path.exists() {
             let raw = crate::at_rest::read_to_string(&path)?;
-            serde_json::from_str(&raw).unwrap_or_default()
+            serde_json::from_str::<Stored>(&raw)
+                .or_else(|_| {
+                    serde_json::from_str::<Vec<AccessEvent>>(&raw)
+                        .map(|events| Stored { events, resolved_at: None })
+                })
+                .unwrap_or_default()
         } else {
-            Vec::new()
+            Stored::default()
         };
-        Ok(Self { path, events: Arc::new(Mutex::new(events)) })
+        Ok(Self {
+            path,
+            events: Arc::new(Mutex::new(stored.events)),
+            resolved_at: Arc::new(Mutex::new(stored.resolved_at)),
+        })
     }
 
     fn persist(&self, events: &[AccessEvent]) {
-        if let Ok(json) = serde_json::to_string(events) {
+        let resolved_at = self.resolved_at.lock().map(|g| g.clone()).unwrap_or_default();
+        let stored = Stored { events: events.to_vec(), resolved_at };
+        if let Ok(json) = serde_json::to_string(&stored) {
             let _ = crate::at_rest::write(&self.path, json);
+        }
+    }
+
+    /// Marks everything logged so far as reviewed: the alerts start again from now.
+    pub fn resolve_alerts(&self) {
+        if let Ok(mut r) = self.resolved_at.lock() {
+            *r = Some(Utc::now().to_rfc3339());
+        }
+        if let Ok(g) = self.events.lock() {
+            self.persist(&g);
         }
     }
 
@@ -120,7 +152,19 @@ impl AccessLog {
 
     pub fn report(&self, window_days: u32) -> AccessReport {
         let events = self.events.lock().map(|g| g.clone()).unwrap_or_default();
-        build_report(&events, window_days, Utc::now(), &|t| t.with_timezone(&Local).hour())
+        let hour = |t: &DateTime<Utc>| t.with_timezone(&Local).hour();
+        let mut report = build_report(&events, window_days, Utc::now(), &hour);
+        let resolved = self.resolved_at.lock().ok().and_then(|g| g.clone());
+        if let Some(cut) = resolved.as_deref().and_then(parse) {
+            // Totals keep showing everything; alerts only look at what happened after the review.
+            let fresh: Vec<AccessEvent> = events
+                .iter()
+                .filter(|e| parse(&e.at).is_some_and(|t| t > cut))
+                .cloned()
+                .collect();
+            report.alerts = build_report(&fresh, window_days, Utc::now(), &hour).alerts;
+        }
+        report
     }
 }
 
@@ -278,6 +322,12 @@ pub fn log_secret_copy(log: State<'_, AccessLog>, kind: String, item_id: String,
     }
 }
 
+/// "Mark as resolved": the user reviewed the alerts, so only newer activity raises new ones.
+#[tauri::command]
+pub fn resolve_access_alerts(log: State<'_, AccessLog>) {
+    log.resolve_alerts();
+}
+
 /// Wiping the log would hide evidence, so it needs the Master Lock passphrase.
 #[tauri::command]
 pub fn clear_access_log(
@@ -376,5 +426,26 @@ mod tests {
         assert_eq!(again.clear(), 2);
         assert_eq!(AccessLog::load(dir.clone()).unwrap().report(30).total_events, 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolving_alerts_keeps_totals_and_loads_old_files() {
+        let dir = std::env::temp_dir().join(format!("yec-access-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = AccessLog::load(dir.clone()).unwrap();
+        for _ in 0..50 {
+            log.record("password", "a", "Bulk", "reveal");
+        }
+        assert!(!log.report(7).alerts.is_empty());
+        log.resolve_alerts();
+        let r = log.report(7);
+        assert!(r.alerts.is_empty(), "resolved alerts are gone");
+        assert_eq!(r.total_events, 50, "totals are untouched");
+        let again = AccessLog::load(dir.clone()).unwrap();
+        assert!(again.report(7).alerts.is_empty(), "resolution survives a restart");
+        // The previous format was a bare list.
+        std::fs::write(dir.join(FILE), r#"[{"at":"2026-01-01T00:00:00Z","kind":"note","itemId":"n","label":"L","action":"copy"}]"#).unwrap();
+        assert_eq!(AccessLog::load(dir.clone()).unwrap().report(3650).total_events, 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
