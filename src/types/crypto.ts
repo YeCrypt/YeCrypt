@@ -176,6 +176,13 @@ export interface LockConfigPublic {
   hasBiometric: boolean;
 }
 
+export interface ContextLockStatus {
+  onSleep: boolean;
+  onSessionLock: boolean;
+  onNetworkLoss: boolean;
+  supported: boolean;
+}
+
 export interface HelloAvailability {
   available: boolean;
   reason: string | null;

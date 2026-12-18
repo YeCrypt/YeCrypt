@@ -141,6 +141,21 @@ function AppShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [triggerPanicLock]);
 
+  // Sleep, Windows session lock or network loss (configured in Settings > Security).
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen("context-lock", () => {
+      triggerPanicLock();
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [triggerPanicLock]);
+
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     listen("tray://lock-vault", () => {

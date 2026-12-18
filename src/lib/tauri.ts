@@ -35,6 +35,7 @@ import type {
   GeneratedSecret,
   HardcodedSecretFinding,
   HardwareKeySummary,
+  ContextLockStatus,
   HelloAvailability,
   HistorySnapshot,
   HistoryVerifyResult,
@@ -399,6 +400,9 @@ export const api = {
     invoke<void>("set_hardware_key_unlock", { keyId, enabled }),
   deleteHardwareKey: (keyId: string) =>
     invoke<void>("delete_hardware_key", { keyId }),
+  getContextLock: () => invoke<ContextLockStatus>("get_context_lock"),
+  setContextLock: (cfg: { onSleep: boolean; onSessionLock: boolean; onNetworkLoss: boolean }) =>
+    invoke<ContextLockStatus>("set_context_lock", cfg),
   biometricAvailability: () => invoke<HelloAvailability>("biometric_availability"),
   enableBiometricUnlock: (passphrase: string) =>
     invoke<LockConfigPublic>("enable_biometric_unlock", { passphrase }),

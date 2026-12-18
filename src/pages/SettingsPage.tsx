@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { RecoveryKeyCard } from "../components/RecoveryKeyCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
+import { ContextLockCard } from "../components/ContextLockCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
@@ -634,6 +635,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+
+      <ContextLockCard lockCfg={lockCfg} />
 
       <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
 

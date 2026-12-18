@@ -1833,6 +1833,27 @@ pub async fn unlock_with_hardware_key(
 }
 
 #[tauri::command]
+pub fn get_context_lock(
+    state: State<'_, crate::context_lock::ContextLockState>,
+) -> crate::context_lock::ContextLockStatus {
+    state.status()
+}
+
+#[tauri::command]
+pub fn set_context_lock(
+    state: State<'_, crate::context_lock::ContextLockState>,
+    on_sleep: bool,
+    on_session_lock: bool,
+    on_network_loss: bool,
+) -> Result<crate::context_lock::ContextLockStatus> {
+    state.set(crate::context_lock::ContextLockConfig {
+        on_sleep,
+        on_session_lock,
+        on_network_loss,
+    })
+}
+
+#[tauri::command]
 pub async fn biometric_availability() -> Result<crate::hello::HelloAvailability> {
     tokio::task::spawn_blocking(crate::hello::availability)
         .await

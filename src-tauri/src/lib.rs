@@ -21,6 +21,7 @@ pub mod recovery;
 pub mod rotation;
 pub mod trace_cleaner;
 pub mod transfer;
+pub mod context_lock;
 pub mod hello;
 pub mod vault_diff;
 pub mod vault;
@@ -143,6 +144,15 @@ pub fn run() {
                 op_history.clone(),
             );
 
+            // Machine-level setting, so it lives next to the app data and not in a vault profile.
+            let context_lock = context_lock::ContextLockState::load(app_data_dir.clone());
+            {
+                let handle = app.handle().clone();
+                context_lock::start_monitor(context_lock.clone(), move |reason| {
+                    let _ = handle.emit("context-lock", reason);
+                });
+            }
+            app.manage(context_lock);
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -361,6 +371,8 @@ pub fn run() {
             commands::get_cloud_status,
             commands::set_cloud_client_config,
             commands::biometric_availability,
+            commands::get_context_lock,
+            commands::set_context_lock,
             commands::enable_biometric_unlock,
             commands::disable_biometric_unlock,
             commands::unlock_with_biometric,
