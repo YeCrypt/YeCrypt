@@ -78,11 +78,8 @@ import type {
   PasswordExportResult,
   RecoveryBundle,
   RotationStatus,
-  IndexStatus,
   NotifyConfig,
-  PerformanceConfig,
   PasswordHealthReport,
-  SearchHit,
   RepairOutcome,
   RepairPreview,
   RollbackInfo,
@@ -454,18 +451,9 @@ export const api = {
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
   logBulkReveal: (kind: string, count: number) =>
     invoke<void>("log_bulk_reveal", { kind, count }).catch(() => {}),
-  getPerformanceConfig: () => invoke<PerformanceConfig>("get_performance_config"),
-  setPerformanceConfig: (threads: number) =>
-    invoke<PerformanceConfig>("set_performance_config", { threads }),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),
-  buildSearchIndex: (passphrases: Record<string, string>, keyPassphrases: Record<string, string>) =>
-    invoke<IndexStatus>("build_search_index", { passphrases, keyPassphrases }),
-  getSearchIndexStatus: () => invoke<IndexStatus>("get_search_index_status"),
-  searchVault: (query: string, kinds?: string[], from?: string, to?: string, limit?: number) =>
-    invoke<SearchHit[]>("search_vault", { query, kinds, from, to, limit }),
-  clearSearchIndex: () => invoke<void>("clear_search_index"),
   exportAccessLog: (dest: string, days?: number) =>
     invoke<number>("export_access_log", { dest, days }),
   resolveAccessAlerts: () => invoke<void>("resolve_access_alerts"),

@@ -30,7 +30,6 @@ import { GuestModeCard } from "../components/GuestModeCard";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { BackupScheduleCard } from "../components/BackupScheduleCard";
 import { NotificationsCard } from "../components/NotificationsCard";
-import { PerformanceCard } from "../components/PerformanceCard";
 import { AtRestCard } from "../components/AtRestCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
@@ -916,7 +915,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       {activeTab === "desktop" && (
         <>
           <NotificationsCard />
-          <PerformanceCard />
           {/* Windows Explorer Integration */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">

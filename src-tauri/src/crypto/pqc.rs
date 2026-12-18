@@ -192,37 +192,6 @@ pub fn hybrid_encapsulate(recipient_public_key_b64: &str) -> Result<HybridEncaps
 }
 
 /// Decapsulates shared secrets using a stored hybrid keypair record.
-/// A copy of `record` whose private key is already unwrapped (`has_passphrase == false`), so
-/// opening many entries pays the key's Argon2 once instead of once per entry. The caller must
-/// zeroize `encrypted_private_b64` when it is done.
-pub fn unwrapped_copy(record: &StoredKeyRecord, key_passphrase: Option<&str>) -> Result<StoredKeyRecord> {
-    if !record.has_passphrase {
-        return Ok(record.clone());
-    }
-    let pw = key_passphrase
-        .ok_or_else(|| YeCryptError::InvalidKey("This private key requires an unlock passphrase".into()))?;
-    let raw = B64
-        .decode(&record.encrypted_private_b64)
-        .map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
-    let salt_vec = B64.decode(&record.salt_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
-    let nonce_vec = B64.decode(&record.nonce_b64).map_err(|e| YeCryptError::InvalidKey(e.to_string()))?;
-    let salt: [u8; 32] = salt_vec
-        .as_slice()
-        .try_into()
-        .map_err(|_| YeCryptError::InvalidKey("Corrupted key salt".into()))?;
-    let wrap_key = derive_argon2id(pw, &salt, 65_536, 3, 4)?;
-    let cipher = XChaCha20Poly1305::new((&*wrap_key).into());
-    let nonce = XNonce::try_from(nonce_vec.as_slice())
-        .map_err(|_| YeCryptError::InvalidKey("Invalid nonce".into()))?;
-    let plain = Zeroizing::new(
-        cipher.decrypt(&nonce, raw.as_slice()).map_err(|_| YeCryptError::AuthenticationFailed)?,
-    );
-    let mut out = record.clone();
-    out.has_passphrase = false;
-    out.encrypted_private_b64 = B64.encode(plain.as_slice());
-    Ok(out)
-}
-
 pub fn hybrid_decapsulate(
     record: &StoredKeyRecord,
     key_passphrase: Option<&str>,

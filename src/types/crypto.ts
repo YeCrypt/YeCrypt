@@ -242,39 +242,12 @@ export interface AccessReport {
   failedUnlocks: AccessEvent[];
 }
 
-export interface PerformanceConfig {
-  threads: number;
-  available: number;
-  auto: number;
-}
-
 export interface NotifyConfig {
   backupFailed: boolean;
   unusualAccess: boolean;
   rotationDue: boolean;
   failedUnlocks: boolean;
   jobsFinished: boolean;
-}
-
-export interface SearchHit {
-  kind: "password" | "note" | "env" | "otp";
-  id: string;
-  title: string;
-  subtitle: string;
-  category: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface IndexStatus {
-  built: boolean;
-  builtAt: string | null;
-  entries: number;
-  skipped: number;
-  passwords: number;
-  notes: number;
-  envs: number;
-  otp: number;
 }
 
 export interface IntegrityFile {

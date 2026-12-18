@@ -77,13 +77,21 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
+/** One look for every select in the app. Callers only choose the layout (width, margins) and
+ *  whether it is compact; colors, borders, padding and text size are not theirs to change. */
+const TRIGGER_BASE =
+  "rounded-xl border border-zinc-800/80 bg-black text-zinc-200 hover:border-zinc-700 focus:border-cyan-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40";
+const TRIGGER_NORMAL = `${TRIGGER_BASE} px-3.5 py-2.5 text-xs`;
+const TRIGGER_COMPACT = `${TRIGGER_BASE} px-3 py-1.5 text-xs`;
+
 function splitClasses(className: string) {
   const layout: string[] = [];
   const rest: string[] = [];
   for (const token of className.split(/\s+/).filter(Boolean)) {
     (LAYOUT_TOKEN.test(token) ? layout : rest).push(token);
   }
-  return { layout: layout.join(" "), rest: rest.join(" ") };
+  const compact = rest.some((t) => t === "py-1.5" || t === "py-1");
+  return { layout: layout.join(" "), rest: compact ? TRIGGER_COMPACT : TRIGGER_NORMAL };
 }
 
 export default function Select({
