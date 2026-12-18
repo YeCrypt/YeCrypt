@@ -542,19 +542,122 @@ fn handle_webdav_conn(
         }
     }
 
-    let content_len: usize = headers
-        .get("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    let mut body = vec![0u8; content_len.min(64 * 1024 * 1024)];
-    if !body.is_empty() {
-        reader.read_exact(&mut body)?;
+    let expects_continue = headers
+        .get("expect")
+        .map(|v| v.to_ascii_lowercase().contains("100-continue"))
+        .unwrap_or(false);
+    if expects_continue {
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        stream.flush()?;
+    }
+
+    let is_chunked = headers
+        .get("transfer-encoding")
+        .map(|v| v.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false);
+    const MAX_BODY: usize = 1024 * 1024 * 1024;
+    let mut body: Vec<u8> = Vec::new();
+    if is_chunked {
+        loop {
+            let mut size_line = String::new();
+            if reader.read_line(&mut size_line)? == 0 {
+                break;
+            }
+            let size_hex = size_line.trim().split(';').next().unwrap_or("0");
+            let chunk_size = usize::from_str_radix(size_hex, 16).unwrap_or(0);
+            if chunk_size == 0 {
+                // consume trailing headers until blank line
+                loop {
+                    let mut trailer = String::new();
+                    if reader.read_line(&mut trailer)? == 0 || trailer.trim().is_empty() {
+                        break;
+                    }
+                }
+                break;
+            }
+            if body.len() + chunk_size > MAX_BODY {
+                break;
+            }
+            let mut chunk = vec![0u8; chunk_size];
+            reader.read_exact(&mut chunk)?;
+            body.extend_from_slice(&chunk);
+            let mut crlf = [0u8; 2];
+            let _ = reader.read_exact(&mut crlf);
+        }
+    } else {
+        let content_len: usize = headers
+            .get("content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if content_len > 0 {
+            body = vec![0u8; content_len.min(MAX_BODY)];
+            reader.read_exact(&mut body)?;
+        }
     }
 
     match method.as_str() {
         "OPTIONS" => {
-            let resp = "HTTP/1.1 200 OK\r\nAllow: OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, MKCOL, MOVE\r\nDAV: 1, 2\r\nMS-Author-Via: DAV\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let resp = "HTTP/1.1 200 OK\r\nAllow: OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, MOVE, COPY, LOCK, UNLOCK\r\nDAV: 1, 2\r\nMS-Author-Via: DAV\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             stream.write_all(resp.as_bytes())?;
+        }
+        "LOCK" => {
+            let token = format!("opaquelocktoken:yecrypt-{}", chrono::Utc::now().timestamp_millis());
+            let href = if disk_path == "/" {
+                format!("/{share_name}/")
+            } else {
+                format!("/{share_name}{disk_path}")
+            };
+            let doc = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:owner><D:href>YeCrypt</D:href></D:owner><D:timeout>Second-3600</D:timeout><D:locktoken><D:href>{token}</D:href></D:locktoken><D:lockroot><D:href>{}</D:href></D:lockroot></D:activelock></D:lockdiscovery></D:prop>",
+                xml_escape(&href)
+            );
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml; charset=utf-8\r\nLock-Token: <{token}>\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                doc.len()
+            );
+            stream.write_all(hdr.as_bytes())?;
+            stream.write_all(doc.as_bytes())?;
+        }
+        "UNLOCK" => {
+            stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+        }
+        "PROPPATCH" => {
+            let href = if disk_path == "/" {
+                format!("/{share_name}/")
+            } else {
+                format!("/{share_name}{disk_path}")
+            };
+            let doc = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>{}</D:href><D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>",
+                xml_escape(&href)
+            );
+            let hdr = format!(
+                "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                doc.len()
+            );
+            stream.write_all(hdr.as_bytes())?;
+            stream.write_all(doc.as_bytes())?;
+        }
+        "COPY" => {
+            let dest_hdr = headers.get("destination").cloned().unwrap_or_default();
+            let dest_path_raw = dest_hdr
+                .split("://")
+                .nth(1)
+                .and_then(|s| s.find('/').map(|idx| &s[idx..]))
+                .unwrap_or(&dest_hdr);
+            let dest_path = strip_share_prefix(&url_decode(dest_path_raw), share_name);
+            let mut guard = volume.lock().unwrap();
+            let existed = guard.exists(&dest_path);
+            let copy_res = guard
+                .read_file(&disk_path)
+                .and_then(|data| guard.write_file(&dest_path, data));
+            if copy_res.is_ok() {
+                let status = if existed { "204 No Content" } else { "201 Created" };
+                let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(resp.as_bytes())?;
+            } else {
+                stream.write_all(b"HTTP/1.1 507 Insufficient Storage\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
         }
         "PROPFIND" => {
             let depth = headers.get("depth").map(|s| s.as_str()).unwrap_or("1");
@@ -594,12 +697,20 @@ fn handle_webdav_conn(
         "PUT" => {
             let mut guard = volume.lock().unwrap();
             let existed = guard.exists(&disk_path);
-            if guard.write_file(&disk_path, body).is_ok() {
-                let status = if existed { "204 No Content" } else { "201 Created" };
-                let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                stream.write_all(resp.as_bytes())?;
-            } else {
-                stream.write_all(b"HTTP/1.1 507 Insufficient Storage\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            match guard.write_file(&disk_path, body) {
+                Ok(()) => {
+                    let status = if existed { "204 No Content" } else { "201 Created" };
+                    let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    stream.write_all(resp.as_bytes())?;
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 507 Insufficient Storage\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{msg}",
+                        msg.len()
+                    );
+                    stream.write_all(resp.as_bytes())?;
+                }
             }
         }
         "MKCOL" => {
@@ -678,10 +789,26 @@ fn build_propfind_xml(
         let len_tag = if item.is_dir {
             String::new()
         } else {
-            format!("<D:getcontentlength>{}</D:getcontentlength>", item.size)
+            format!(
+                "<D:getcontentlength>{}</D:getcontentlength><D:getcontenttype>application/octet-stream</D:getcontenttype>",
+                item.size
+            )
         };
+        let ts = chrono::DateTime::from_timestamp(item.modified_unix as i64, 0)
+            .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).unwrap());
+        let last_mod = ts.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let created = ts.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let display = xml_escape(if item.name == "/" { share_name } else { &item.name });
+        let mut extra = String::new();
+        if item.path == "/" {
+            let used = vol.used_bytes();
+            let avail = vol.writable_limit.saturating_sub(used);
+            extra.push_str(&format!(
+                "<D:quota-available-bytes>{avail}</D:quota-available-bytes><D:quota-used-bytes>{used}</D:quota-used-bytes>"
+            ));
+        }
         xml.push_str(&format!(
-            "<D:response><D:href>{href}</D:href><D:propstat><D:prop>{res_type}{len_tag}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+            "<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:displayname>{display}</D:displayname><D:creationdate>{created}</D:creationdate><D:getlastmodified>{last_mod}</D:getlastmodified>{res_type}{len_tag}{extra}<D:supportedlock><D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry></D:supportedlock></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
         ));
     }
     xml.push_str("</D:multistatus>");
