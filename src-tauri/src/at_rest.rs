@@ -74,6 +74,8 @@ pub const PROTECTED_FILES: &[&str] = &[
     "backup_schedule.json",
     "vault_trash.json",
     "protected_items.json",
+    "decoy_items.json",
+    "file_vault.json",
 ];
 
 // ───────────────────────────── in-memory key ring ─────────────────────────────

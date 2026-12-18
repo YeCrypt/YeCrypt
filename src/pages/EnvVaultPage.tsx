@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Check,
-  Code2,
   Copy,
   Download,
   FolderSearch,
@@ -22,13 +21,15 @@ import { trackTask } from "../lib/bgTasks";
 import { api, formatBytes } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
+import { takeEnvDraft } from "../lib/envDraft";
 import { useProtectedItems } from "../lib/protectedItems";
+import { useDecoys } from "../lib/decoys";
+import { DecoyToggle } from "../components/DecoyToggle";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedEnvEntry,
   EnvEntryMetadata,
   EnvScanItem,
-  HardcodedSecretFinding,
   KeyPairSummary,
 } from "../types/crypto";
 
@@ -59,8 +60,6 @@ export function EnvVaultPage() {
   const [metadata, setMetadata] = useState<EnvEntryMetadata[]>([]);
   const [unlocked, setUnlocked] = useState<Record<string, DecryptedEnvEntry>>({});
   const [scanResults, setScanResults] = useState<EnvScanItem[]>([]);
-  const [codeFindings, setCodeFindings] = useState<HardcodedSecretFinding[]>([]);
-  const [scannedCodeProject, setScannedCodeProject] = useState("");
   const [shredScannedOriginal, setShredScannedOriginal] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -74,6 +73,7 @@ export function EnvVaultPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
   const prot = useProtectedItems("env");
+  const decoys = useDecoys("env");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -102,6 +102,15 @@ export function EnvVaultPage() {
 
   useEffect(() => {
     void loadAll();
+  }, []);
+
+  // Secrets sent over by the Code Scanner arrive as a draft to review and encrypt.
+  useEffect(() => {
+    const draft = takeEnvDraft();
+    if (!draft) return;
+    setProjectName(draft.projectName);
+    setContent(draft.lines.join("\n"));
+    setNotice(`Loaded ${draft.lines.length} secret(s) from the Code Scanner into the draft. Review it, then Encrypt & Save.`);
   }, []);
 
   useEffect(() => {
@@ -144,51 +153,6 @@ export function EnvVaultPage() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleScanCode = async () => {
-    setError(null);
-    const chosen = await open({
-      directory: true,
-      multiple: false,
-      title: "Scan Source Code for Hardcoded Secrets & Env Variables",
-    });
-    if (!chosen || Array.isArray(chosen)) return;
-    setBusy(true);
-    try {
-      const findings = await api.scanHardcodedSecrets(chosen);
-      setCodeFindings(findings);
-      const proj = chosen.split(/[\\/]/).pop() || "Project";
-      setScannedCodeProject(proj);
-      if (findings.length === 0) {
-        setNotice("No hardcoded secrets detected in source code.");
-      }
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExtractFindingToDraft = (finding: HardcodedSecretFinding) => {
-    const line = `${finding.variableHint}=${finding.extractedValue}`;
-    if (!projectName.trim() && scannedCodeProject) {
-      setProjectName(scannedCodeProject);
-    }
-    setContent((prev) => (prev.trim() ? `${prev.trimEnd()}\n${line}` : line));
-    setNotice(`Added ${finding.variableHint} to draft below — review & click Encrypt & Save .env.`);
-  };
-
-  const handleExtractAllFindings = () => {
-    if (codeFindings.length === 0) return;
-    const lines = codeFindings.map((f) => `${f.variableHint}=${f.extractedValue}`);
-    if (!projectName.trim() && scannedCodeProject) {
-      setProjectName(scannedCodeProject);
-    }
-    setContent((prev) =>
-      prev.trim() ? `${prev.trimEnd()}\n${lines.join("\n")}` : lines.join("\n")
-    );
-    setNotice(`Loaded ${codeFindings.length} hardcoded secret(s) into draft below.`);
   };
 
   const handleImportScanned = async (item: EnvScanItem) => {
@@ -305,7 +269,7 @@ export function EnvVaultPage() {
       const next: Record<string, DecryptedEnvEntry> = { ...unlocked };
       await trackTask("Unlocking .env entries", "/env", async () => {
       for (const m of metadata) {
-        if (next[m.id] || prot.isProtected(m.id)) continue;
+        if (next[m.id] || prot.isProtected(m.id) || decoys.isDecoy(m.id)) continue;
         const key = keys.find((k) => k.id === m.keyId) ?? selectedKey;
         if (!key) continue;
         const effectiveKeyPass = key.hasPassphrase
@@ -425,15 +389,6 @@ export function EnvVaultPage() {
             <FolderSearch className="h-3.5 w-3.5" />
             Scan Folder for .env
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleScanCode()}
-            className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
-          >
-            <Code2 className="h-3.5 w-3.5" />
-            Scan Code (Hardcoded)
-          </button>
           {metadata.length > 0 && (
             <button
               type="button"
@@ -533,86 +488,6 @@ export function EnvVaultPage() {
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
           {notice}
         </div>
-      )}
-
-      {/* Hardcoded Code Secrets Results */}
-      {codeFindings.length > 0 && (
-        <section className="space-y-3 rounded-2xl border border-amber-500/30 bg-[#09090d] p-5 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-amber-300">
-                Hardcoded Secrets Found in Code ({codeFindings.length})
-              </h3>
-              <p className="text-xs text-zinc-400">
-                Extract hardcoded credentials into your encrypted Env Vault and replace them with env lookups.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExtractAllFindings}
-                className="rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-amber-300"
-              >
-                Extract All to Draft
-              </button>
-              <button
-                type="button"
-                onClick={() => setCodeFindings([])}
-                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-            {codeFindings.map((f, idx) => (
-              <div
-                key={`${f.filePath}:${f.lineNumber}:${idx}`}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/70 p-3.5"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        f.severity === "critical"
-                          ? "border border-rose-500/40 bg-rose-500/15 text-rose-300"
-                          : "border border-amber-500/40 bg-amber-500/15 text-amber-300"
-                      }`}
-                    >
-                      {f.severity}
-                    </span>
-                    <span className="text-xs font-semibold text-white">{f.rule}</span>
-                    <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
-                      {f.variableHint}
-                    </span>
-                  </div>
-                  <p className="truncate font-mono text-[11px] text-zinc-400">
-                    {f.relativePath}:{f.lineNumber}
-                  </p>
-                  <div
-                    className={`overflow-x-auto rounded-lg border border-zinc-800/80 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-rose-200/90 transition-[filter] duration-150 ${
-                      privacyBlur ? "blur-sm select-none" : ""
-                    }`}
-                  >
-                    <span className="mr-2 select-none text-zinc-500">
-                      L{f.lineNumber}
-                    </span>
-                    <span>{f.lineContent}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleExtractFindingToDraft(f)}
-                  className="shrink-0 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
-                >
-                  Extract to Draft
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
 
       {/* Scanner Results */}
@@ -916,6 +791,11 @@ export function EnvVaultPage() {
                       Unlock Env
                     </button>
                   )}
+                  <DecoyToggle
+                    controls={decoys.controls}
+                    isDecoy={decoys.isDecoy(m.id)}
+                    onToggle={() => void decoys.toggle(m.id).catch((err) => setError(String(err)))}
+                  />
                   <button
                     type="button"
                     onClick={() => void prot.toggle(m.id).catch((err) => setError(String(err)))}

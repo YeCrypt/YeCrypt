@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { FileCode2, Loader2, LockKeyhole, RotateCcw, ShieldCheck, StickyNote, Trash2 } from "lucide-react";
+import { FileCode2, FileKey, Loader2, LockKeyhole, RotateCcw, ShieldCheck, StickyNote, Terminal, Trash2 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import type { TrashItem } from "../types/crypto";
@@ -9,6 +9,8 @@ const KIND = {
   note: { label: "Note", icon: StickyNote },
   env: { label: ".env", icon: FileCode2 },
   otp: { label: "2FA", icon: ShieldCheck },
+  file: { label: "Attachment", icon: FileKey },
+  ssh: { label: "SSH key", icon: Terminal },
 } as const;
 
 /** Deleted logins, notes, .env projects and 2FA accounts, kept for 30 days. */

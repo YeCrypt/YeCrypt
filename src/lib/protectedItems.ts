@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./tauri";
 import { useMasterConfirm } from "../components/MasterConfirm";
 
-export type ProtectedKind = "password" | "note" | "env";
+export type ProtectedKind = "password" | "note" | "env" | "ssh" | "attachment";
 
 /**
  * Items marked as sensitive ask for the master passphrase again before they are revealed, even

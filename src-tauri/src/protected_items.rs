@@ -10,7 +10,7 @@ use tauri::State;
 use crate::error::{Result, YeCryptError};
 
 const FILE: &str = "protected_items.json";
-const KINDS: &[&str] = &["password", "note", "env"];
+const KINDS: &[&str] = &["password", "note", "env", "ssh", "attachment"];
 
 #[derive(Clone)]
 pub struct ProtectedItems {

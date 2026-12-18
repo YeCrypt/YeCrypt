@@ -207,10 +207,11 @@ export interface PasswordVersionView {
 
 export interface AccessEvent {
   at: string;
-  kind: "password" | "note" | "env" | "otp";
+  kind: "password" | "note" | "env" | "otp" | "ssh" | "attachment";
   itemId: string;
   label: string;
   action: "reveal" | "copy";
+  decoy?: boolean;
 }
 
 export interface ItemAccessStat {
@@ -221,6 +222,7 @@ export interface ItemAccessStat {
   copies: number;
   lastAt: string;
   lastAction: string;
+  decoy: boolean;
 }
 
 export interface AccessAlert {
@@ -583,6 +585,7 @@ export interface BackupExportResult {
   otpCount: number;
   passwordCount: number;
   envCount: number;
+  fileCount: number;
   fileSize: number;
 }
 
@@ -593,6 +596,7 @@ export interface BackupImportResult {
   otpCount: number;
   passwordCount: number;
   envCount: number;
+  fileCount: number;
 }
 
 export type OtpType = "totp" | "hotp";
@@ -1176,4 +1180,33 @@ export interface SyncApplyResult {
   keptLocal: number;
   tookRemote: number;
   safetyBackup: string;
+}
+
+export interface FileEntryMetadata {
+  id: string;
+  kind: "file" | "ssh";
+  label: string;
+  expiresAt: string | null;
+  size: number;
+  publicKey: string | null;
+  fingerprint: string | null;
+  algorithm: string | null;
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedFileEntry extends FileEntryMetadata {
+  name: string;
+  /** Raw bytes, base64. For an SSH key: the OpenSSH private key text. */
+  dataB64: string;
+}
+
+export interface ExpiringFile {
+  id: string;
+  kind: "file" | "ssh";
+  label: string;
+  expiresAt: string;
+  /** Negative when it has already expired. */
+  daysLeft: number;
 }

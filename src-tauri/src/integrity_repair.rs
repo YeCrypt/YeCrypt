@@ -44,11 +44,12 @@ pub struct Stores<'a> {
     pub auth: &'a AuthenticatorVault,
     pub passwords: &'a PasswordVault,
     pub envs: &'a EnvVault,
+    pub files: &'a crate::file_vault::FileVault,
 }
 
 impl Stores<'_> {
     fn snapshot(&self) -> Result<VaultBackupPayload> {
-        build_payload(self.vault, self.signing, self.notes, self.auth, self.passwords, self.envs)
+        build_payload(self.vault, self.signing, self.notes, self.auth, self.passwords, self.envs, self.files)
     }
 
     /// Writes one category back. `merge` keeps what the vault already has and only adds.
@@ -330,6 +331,7 @@ pub async fn preview_integrity_repair(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     cloud: State<'_, crate::cloud_sync::CloudSyncStore>,
     src_path: String,
     provider: Option<crate::cloud_sync::CloudProvider>,
@@ -337,7 +339,7 @@ pub async fn preview_integrity_repair(
     passphrase: String,
 ) -> Result<RepairPreview> {
     let backup = open_backup(&cloud, src_path, provider, remote_id, passphrase).await?;
-    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs };
+    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files };
     let current = stores.snapshot()?;
     preview(&paths.active_dir, &backup, &current)
 }
@@ -351,6 +353,7 @@ pub async fn apply_integrity_repair(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     auto_sync: State<'_, AutoSyncManager>,
     cloud: State<'_, crate::cloud_sync::CloudSyncStore>,
     src_path: String,
@@ -359,7 +362,7 @@ pub async fn apply_integrity_repair(
     passphrase: String,
 ) -> Result<RepairOutcome> {
     let backup = open_backup(&cloud, src_path, provider, remote_id, passphrase).await?;
-    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs };
+    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files };
     let outcome = apply(&paths.active_dir, &stores, backup)?;
     auto_sync.notify_vault_changed();
     Ok(outcome)
@@ -379,9 +382,10 @@ pub fn restore_integrity_rollback(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     auto_sync: State<'_, AutoSyncManager>,
 ) -> Result<Vec<String>> {
-    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs };
+    let stores = Stores { vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files };
     let done = rollback(&paths.active_dir, &stores)?;
     auto_sync.notify_vault_changed();
     Ok(done)
@@ -406,6 +410,7 @@ mod tests {
         auth: AuthenticatorVault,
         passwords: PasswordVault,
         envs: EnvVault,
+        files: crate::file_vault::FileVault,
     }
 
     impl Env {
@@ -420,6 +425,7 @@ mod tests {
                 auth: AuthenticatorVault::load_or_init(dir.join("authenticator_vault.json")).unwrap(),
                 passwords: PasswordVault::load(dir.clone()).unwrap(),
                 envs: EnvVault::load(dir.clone()).unwrap(),
+                files: crate::file_vault::FileVault::load(dir.clone()).unwrap(),
                 dir,
             }
         }
@@ -431,6 +437,7 @@ mod tests {
                 auth: &self.auth,
                 passwords: &self.passwords,
                 envs: &self.envs,
+                files: &self.files,
             }
         }
     }

@@ -80,6 +80,9 @@ import type {
   RotationStatus,
   NotifyConfig,
   ProtectedItemsMap,
+  FileEntryMetadata,
+  DecryptedFileEntry,
+  ExpiringFile,
   TrashItem,
   PasswordHealthReport,
   RepairOutcome,
@@ -460,6 +463,54 @@ export const api = {
   getProtectedItems: () => invoke<ProtectedItemsMap>("get_protected_items"),
   setItemProtected: (kind: string, id: string, protected_: boolean) =>
     invoke<void>("set_item_protected", { kind, id, protected: protected_ }),
+  getDecoyItems: () => invoke<ProtectedItemsMap>("get_decoy_items"),
+  setItemDecoy: (kind: string, id: string, decoy: boolean) =>
+    invoke<void>("set_item_decoy", { kind, id, decoy }),
+  listFileEntries: () => invoke<FileEntryMetadata[]>("list_file_entries"),
+  listExpiringFiles: (withinDays?: number) =>
+    invoke<ExpiringFile[]>("list_expiring_files", { withinDays }),
+  saveFileEntry: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    label: string;
+    expiresAt: string | null;
+    filePath: string;
+  }) => tracked<FileEntryMetadata>("Encrypting an attachment", "/files", "save_file_entry", params),
+  generateSshKey: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    label: string;
+    comment: string;
+    expiresAt: string | null;
+  }) => tracked<FileEntryMetadata>("Generating an SSH key", "/files", "generate_ssh_key", params),
+  importSshKey: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    label: string;
+    expiresAt: string | null;
+    filePath: string;
+  }) => tracked<FileEntryMetadata>("Importing an SSH key", "/files", "import_ssh_key", params),
+  decryptFileEntry: (entryId: string, keyId: string, keyPassphrase: string | null, entryPassphrase: string) =>
+    invoke<DecryptedFileEntry>("decrypt_file_entry", { entryId, keyId, keyPassphrase, entryPassphrase }),
+  exportFileEntry: (
+    entryId: string,
+    keyId: string,
+    keyPassphrase: string | null,
+    entryPassphrase: string,
+    destPath: string
+  ) =>
+    invoke<number>("export_file_entry", { entryId, keyId, keyPassphrase, entryPassphrase, destPath }),
+  updateFileEntry: (id: string, label: string, expiresAt: string | null) =>
+    invoke<FileEntryMetadata>("update_file_entry", { id, label, expiresAt }),
+  deleteFileEntry: (id: string) => invoke<void>("delete_file_entry", { id }),
+  runSshAgentAdd: (params: {
+    entryId: string;
+    keyId: string;
+    keyPassphrase: string | null;
+    entryPassphrase: string;
+    lifetimeMinutes: number | null;
+    confirmEachUse: boolean;
+  }) => invoke<string>("run_ssh_agent_add", params),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),

@@ -17,6 +17,8 @@ import { api } from "../lib/tauri";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { useProtectedItems } from "../lib/protectedItems";
+import { useDecoys } from "../lib/decoys";
+import { DecoyToggle } from "../components/DecoyToggle";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
@@ -40,6 +42,7 @@ export function NotesPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
   const prot = useProtectedItems("note");
+  const decoys = useDecoys("note");
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
@@ -392,6 +395,11 @@ export function NotesPage() {
                       Decrypt Note
                     </button>
                   )}
+                  <DecoyToggle
+                    controls={decoys.controls}
+                    isDecoy={decoys.isDecoy(m.id)}
+                    onToggle={() => void decoys.toggle(m.id).catch((err) => setError(String(err)))}
+                  />
                   <button
                     type="button"
                     onClick={() => void prot.toggle(m.id).catch((err) => setError(String(err)))}

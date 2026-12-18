@@ -24,6 +24,8 @@ const VAULT_FILES: &[&str] = &[
     "vault_envelope.json",
     "vault_trash.json",
     "protected_items.json",
+    "decoy_items.json",
+    "file_vault.json",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

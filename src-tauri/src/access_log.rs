@@ -41,6 +41,9 @@ pub struct AccessEvent {
     pub label: String,
     /// "reveal" or "copy".
     pub action: String,
+    /// The item was flagged as a decoy when it was read.
+    #[serde(default)]
+    pub decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +56,7 @@ pub struct ItemAccessStat {
     pub copies: usize,
     pub last_at: String,
     pub last_action: String,
+    pub decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,9 +99,15 @@ pub struct AccessLog {
     path: PathBuf,
     events: Arc<Mutex<Vec<AccessEvent>>>,
     resolved_at: Arc<Mutex<Option<String>>>,
+    /// Set once the vault state is built: lets `record` recognise decoys and warn at once.
+    decoys: Arc<std::sync::OnceLock<(crate::decoys::DecoyStore, AppHandle)>>,
 }
 
 impl AccessLog {
+    pub fn attach_decoys(&self, store: crate::decoys::DecoyStore, app: AppHandle) {
+        let _ = self.decoys.set((store, app));
+    }
+
     pub fn load(dir: PathBuf) -> Result<Self> {
         Self::load_inner(dir, true)
     }
@@ -130,6 +140,7 @@ impl AccessLog {
             path,
             events: Arc::new(Mutex::new(events)),
             resolved_at: Arc::new(Mutex::new(stored.resolved_at)),
+            decoys: Arc::new(std::sync::OnceLock::new()),
         };
         if had_pending {
             if let Ok(g) = log.events.lock() {
@@ -159,6 +170,7 @@ impl AccessLog {
 
     /// Records one access. Never fails the caller: a log problem must not block opening a secret.
     pub fn record(&self, kind: &str, item_id: &str, label: &str, action: &str) {
+        let decoy = self.decoys.get().is_some_and(|(s, _)| s.contains(kind, item_id));
         let Ok(mut g) = self.events.lock() else { return };
         g.push(AccessEvent {
             at: Utc::now().to_rfc3339(),
@@ -166,10 +178,17 @@ impl AccessLog {
             item_id: item_id.to_string(),
             label: label.chars().take(120).collect(),
             action: action.to_string(),
+            decoy,
         });
         let excess = g.len().saturating_sub(MAX_EVENTS);
         g.drain(..excess);
         self.persist(&g);
+        drop(g);
+        if decoy {
+            if let Some((_, app)) = self.decoys.get() {
+                crate::notify::decoy_opened(app, label);
+            }
+        }
     }
 
     /// Events inside the window, oldest first.
@@ -240,6 +259,7 @@ pub fn build_report(
                 copies: 0,
                 last_at: e.at.clone(),
                 last_action: e.action.clone(),
+                decoy: e.decoy,
             });
         if e.action == "copy" {
             s.copies += 1;
@@ -259,6 +279,15 @@ pub fn build_report(
     });
 
     let mut alerts = Vec::new();
+
+    // Decoys come first: nobody has a reason to open them.
+    for item in items.iter().filter(|i| i.decoy) {
+        alerts.push(AccessAlert {
+            severity: "warn".into(),
+            title: format!("Decoy \"{}\" was opened", item.label),
+            detail: "This item exists only to catch snooping. If it wasn't you, assume the vault was open to someone else: change the Master Lock passphrase and rotate what they could have seen.".into(),
+        });
+    }
 
     // Burst: many reads of one item in a short window.
     let mut by_item: HashMap<(&str, &str), Vec<DateTime<Utc>>> = HashMap::new();
@@ -394,6 +423,7 @@ pub fn record_failed_unlock(app: &AppHandle, method: &str) {
             item_id: String::new(),
             label: method.to_string(),
             action: "failed".into(),
+            decoy: false,
         });
     }
     crate::notify::failed_unlock(app);
@@ -492,7 +522,21 @@ mod tests {
             item_id: id.into(),
             label: label.into(),
             action: action.into(),
+            decoy: false,
         }
+    }
+
+    #[test]
+    fn opening_a_decoy_raises_a_warning_first() {
+        let now = noon();
+        let mut e = ev(now - Duration::hours(1), "password", "d", "Binance", "reveal");
+        e.decoy = true;
+        let events = vec![ev(now - Duration::hours(2), "note", "n", "Wifi", "reveal"), e];
+        let r = build_report(&events, 7, now, &|_| 12);
+        assert_eq!(r.alerts[0].severity, "warn");
+        assert!(r.alerts[0].title.contains("Binance"));
+        assert!(r.items.iter().any(|i| i.decoy && i.label == "Binance"));
+        assert!(r.items.iter().all(|i| i.label == "Binance" || !i.decoy));
     }
 
     fn noon() -> DateTime<Utc> {

@@ -639,6 +639,7 @@ impl AutoSyncManager {
                 )?;
                 let passwords = PasswordVault::load(active_dir.clone())?;
                 let envs = EnvVault::load(active_dir.clone())?;
+                let files = crate::file_vault::FileVault::load(active_dir.clone())?;
                 export_full_backup(
                     &vault,
                     &signing,
@@ -646,10 +647,11 @@ impl AutoSyncManager {
                     &auth,
                     &passwords,
                     &envs,
+                    &files,
                     &tmp_str,
                     &pass,
                 )?;
-                crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs)
+                crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs, &files)
             })();
             let mut synced_payload = None;
             let res: Result<CloudFileItem> = match export_res {

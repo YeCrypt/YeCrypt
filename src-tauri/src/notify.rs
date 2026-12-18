@@ -177,6 +177,19 @@ pub fn failed_unlock(app: &AppHandle) {
     }
 }
 
+/// A decoy item was read. Shown even with the window in front: this is the whole point of a decoy.
+pub fn decoy_opened(app: &AppHandle, label: &str) {
+    let Some(state) = app.try_state::<NotifyState>() else { return };
+    if !state.config().allows(Category::UnusualAccess) {
+        return;
+    }
+    show(
+        app,
+        "Decoy item opened",
+        &format!("\"{label}\" is a decoy and was just read. If it wasn't you, review the Access Report."),
+    );
+}
+
 /// Background checks that need no event to trigger them.
 pub fn spawn_checker(app: AppHandle) {
     std::thread::spawn(move || {
@@ -214,6 +227,24 @@ fn check_once(app: &AppHandle) {
                     &format!("rotation:{}", chrono::Local::now().format("%Y-%m-%d")),
                     "Passwords or keys are due for rotation",
                     "Open Rotation Reminders to see what to replace.",
+                );
+            }
+        }
+    }
+    if let Some(files) = app.try_state::<crate::file_vault::FileVault>() {
+        if let Ok(list) = files.expiring(14, chrono::Utc::now().date_naive()) {
+            if !list.is_empty() {
+                let expired = list.iter().filter(|e| e.days_left < 0).count();
+                notify(
+                    app,
+                    Category::RotationDue,
+                    &format!("expiring-files:{}", chrono::Local::now().format("%Y-%m-%d")),
+                    "Stored documents or keys are expiring",
+                    &if expired > 0 {
+                        format!("{} item(s) have expired and {} more expire soon. Open Encrypted Files or SSH Keys to renew them.", expired, list.len() - expired)
+                    } else {
+                        format!("{} item(s) expire within two weeks. Open Encrypted Files or SSH Keys to see which.", list.len())
+                    },
                 );
             }
         }

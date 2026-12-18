@@ -1223,6 +1223,7 @@ pub fn export_vault_backup(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     dest_path: String,
     passphrase: String,
 ) -> Result<BackupExportResult> {
@@ -1233,6 +1234,7 @@ pub fn export_vault_backup(
         &auth,
         &passwords,
         &envs,
+        &files,
         &dest_path,
         &passphrase,
     )?;
@@ -1248,6 +1250,7 @@ pub fn import_vault_backup(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     src_path: String,
     passphrase: String,
     merge: bool,
@@ -1259,6 +1262,7 @@ pub fn import_vault_backup(
         &auth,
         &passwords,
         &envs,
+        &files,
         &src_path,
         &passphrase,
         merge,
@@ -2530,6 +2534,7 @@ pub async fn sync_backup_to_cloud(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     provider: CloudProvider,
     passphrase: String,
 ) -> Result<CloudFileItem> {
@@ -2545,6 +2550,7 @@ pub async fn sync_backup_to_cloud(
         &auth,
         &passwords,
         &envs,
+        &files,
         &tmp_str,
         &passphrase,
     )?;
@@ -2561,7 +2567,7 @@ pub async fn sync_backup_to_cloud(
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
 
-    if let Ok(payload) = crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs) {
+    if let Ok(payload) = crate::backup::build_payload(&vault, &signing, &notes, &auth, &passwords, &envs, &files) {
         crate::vault_diff::record_synced_state(&paths.active_dir, &payload);
     }
     history.record(
@@ -2583,6 +2589,7 @@ pub async fn restore_backup_from_cloud(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     provider: CloudProvider,
     remote_id: String,
     passphrase: String,
@@ -2607,6 +2614,7 @@ pub async fn restore_backup_from_cloud(
         &auth,
         &passwords,
         &envs,
+        &files,
         &tmp_str,
         &passphrase,
         merge,

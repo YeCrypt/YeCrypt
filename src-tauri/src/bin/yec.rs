@@ -109,7 +109,7 @@ COMMANDS:
 
   notes <list|get|add|rm>        Secure notes   (list [--titles] | get <id> | add --title ..)
   passwords <list|get|add|rm>    Password vault (get <id> [--field password|username|url])
-  env <list|get|add|run|rm>      .env vault     (run <id> -- <cmd> injects vars into <cmd>)
+  env <list|get|add|run|rm>      .env vault     (run <id|project[/env]> [--only A,B] [--clean-env] [--dry-run] -- <cmd>)
   totp <list|code>               2FA codes      (code <id|issuer|account> prints one code)
     Vault entries are unlocked with a PQC key and an entry passphrase:
       -k, --key <id|label>      PQC key (or YEC_KEY; optional when the vault has one key)
@@ -491,8 +491,9 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let av = AuthenticatorVault::load_or_init(vault_dir.join("authenticator_vault.json"))?;
             let pv = PasswordVault::load(vault_dir.clone())?;
             let ev = EnvVault::load(vault_dir.clone())?;
+            let fv = yecrypt_lib::file_vault::FileVault::load(vault_dir.clone())?;
 
-            let res = export_full_backup(&kv, &sv, &nv, &av, &pv, &ev, &dest_path, &pw)?;
+            let res = export_full_backup(&kv, &sv, &nv, &av, &pv, &ev, &fv, &dest_path, &pw)?;
             record_backup_timestamp(&vault_dir);
             println!(
                 "Backup exported -> {} ({} bytes | {} PQC, {} Sig, {} PW, {} Env, {} OTP)",

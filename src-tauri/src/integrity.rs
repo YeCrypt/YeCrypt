@@ -309,10 +309,11 @@ pub async fn compare_backup_with_vault(
     auth: State<'_, crate::authenticator::AuthenticatorVault>,
     passwords: State<'_, crate::passwords::PasswordVault>,
     envs: State<'_, crate::env_vault::EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     src_path: String,
     passphrase: String,
 ) -> Result<BackupComparison> {
-    let current = build_payload(&vault, &signing, &notes, &auth, &passwords, &envs)?;
+    let current = build_payload(&vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
     tokio::task::spawn_blocking(move || {
         let raw = fs::read(&src_path)?;
         let backup = decrypt_backup_bytes(&raw, &passphrase)?;
@@ -436,6 +437,7 @@ mod tests {
             otp_entries: vec![],
             password_entries: passwords,
             env_entries: vec![],
+            file_entries: vec![],
         }
     }
 

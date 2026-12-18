@@ -23,6 +23,7 @@ use crate::backup::{decrypt_backup_bytes, export_full_backup, BackupExportResult
 use crate::cloud_sync::{upload_bytes_to_cloud, CloudProvider, CloudSyncStore};
 use crate::crypto::signatures::SigningVault;
 use crate::env_vault::EnvVault;
+use crate::file_vault::FileVault;
 use crate::error::{Result, YeCryptError};
 use crate::history::OperationHistory;
 use crate::notes::NotesVault;
@@ -143,6 +144,7 @@ pub struct Stores<'a> {
     pub auth: &'a AuthenticatorVault,
     pub passwords: &'a PasswordVault,
     pub envs: &'a EnvVault,
+    pub files: &'a FileVault,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,7 +171,8 @@ pub fn verify_backup_bytes(
             && p.secure_notes.len() == e.note_count
             && p.otp_entries.len() == e.otp_count
             && p.password_entries.len() == e.password_count
-            && p.env_entries.len() == e.env_count;
+            && p.env_entries.len() == e.env_count
+            && p.file_entries.len() == e.file_count;
         if !same {
             return Err(YeCryptError::InvalidFormat(
                 "The backup opened but its contents don't match what was exported".into(),
@@ -181,7 +184,8 @@ pub fn verify_backup_bytes(
         + p.secure_notes.len()
         + p.otp_entries.len()
         + p.password_entries.len()
-        + p.env_entries.len();
+        + p.env_entries.len()
+        + p.file_entries.len();
     Ok(BackupVerification { exported_at: p.exported_at, items })
 }
 
@@ -214,7 +218,7 @@ fn hash_of<T: Serialize>(record: &T) -> String {
 /// nothing about their contents.
 pub fn fingerprint(stores: &Stores) -> Result<HashMap<String, String>> {
     let p = crate::backup::build_payload(
-        stores.vault, stores.signing, stores.notes, stores.auth, stores.passwords, stores.envs,
+        stores.vault, stores.signing, stores.notes, stores.auth, stores.passwords, stores.envs, stores.files,
     )?;
     let mut out = HashMap::new();
     macro_rules! add {
@@ -230,6 +234,7 @@ pub fn fingerprint(stores: &Stores) -> Result<HashMap<String, String>> {
     add!("otp", &p.otp_entries, |r: &crate::authenticator::OtpEntry| r.id.clone());
     add!("pw", &p.password_entries, |r: &crate::passwords::EncryptedPasswordRecord| r.id.clone());
     add!("env", &p.env_entries, |r: &crate::env_vault::EncryptedEnvRecord| r.id.clone());
+    add!("file", &p.file_entries, |r: &crate::file_vault::EncryptedFileRecord| r.id.clone());
     Ok(out)
 }
 
@@ -286,7 +291,7 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
 
     let live_ids: Option<[HashSet<String>; 5]> = match live {
         Some(l) => {
-            let p = crate::backup::build_payload(l.vault, l.signing, l.notes, l.auth, l.passwords, l.envs)?;
+            let p = crate::backup::build_payload(l.vault, l.signing, l.notes, l.auth, l.passwords, l.envs, l.files)?;
             Some([
                 p.pqc_keys.iter().map(|r| r.id.clone()).collect(),
                 p.secure_notes.iter().map(|r| r.id.clone()).collect(),
@@ -316,13 +321,16 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
     let auth = AuthenticatorVault::load_or_init(dir.0.join("authenticator_vault.json"))?;
     let passwords = PasswordVault::load(dir.0.clone())?;
     let envs = EnvVault::load(dir.0.clone())?;
+    let files = FileVault::load(dir.0.clone())?;
 
     vault.restore(payload.pqc_keys, false)?;
     signing.restore(payload.signing_keys, false)?;
     notes.restore(payload.secure_notes, false)?;
     auth.restore(payload.otp_entries, false)?;
     passwords.restore(payload.password_entries, false)?;
+    let want_files = payload.file_entries.len();
     envs.restore(payload.env_entries, false)?;
+    files.restore(payload.file_entries, false)?;
 
     let got = (
         vault.snapshot()?.len(),
@@ -332,7 +340,7 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
         passwords.snapshot()?.len(),
         envs.snapshot()?.len(),
     );
-    if got != want {
+    if got != want || files.snapshot()?.len() != want_files {
         return Err(YeCryptError::InvalidFormat(format!(
             "The restored vault does not match the backup (expected {want:?} items, got {got:?})."
         )));
@@ -345,7 +353,7 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
         NotesVault::load(dir.0.clone())?.snapshot()?.len(),
         EnvVault::load(dir.0.clone())?.snapshot()?.len(),
     );
-    if again != (want.0, want.4, want.2, want.5) {
+    if again != (want.0, want.4, want.2, want.5) || FileVault::load(dir.0.clone())?.snapshot()?.len() != want_files {
         return Err(YeCryptError::InvalidFormat("The restored vault did not reload from disk.".into()));
     }
 
@@ -365,7 +373,7 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
     }
 
     Ok(RestoreTestReport {
-        items: got.0 + got.1 + got.2 + got.3 + got.4 + got.5,
+        items: got.0 + got.1 + got.2 + got.3 + got.4 + got.5 + want_files,
         keys_checked: checked,
         keys_skipped: skipped,
         newer_in_vault,
@@ -419,7 +427,7 @@ pub fn run_core(
     let dest_str = dest.display().to_string();
 
     let exported = export_full_backup(
-        stores.vault, stores.signing, stores.notes, stores.auth, stores.passwords, stores.envs,
+        stores.vault, stores.signing, stores.notes, stores.auth, stores.passwords, stores.envs, stores.files,
         &dest_str, passphrase,
     )?;
     let read = fs::read(&dest);
@@ -556,8 +564,9 @@ fn run_now_inner(app: &AppHandle, sched: &BackupScheduler, force: bool) -> Resul
     let auth = app.try_state::<AuthenticatorVault>().ok_or_else(missing)?;
     let passwords = app.try_state::<PasswordVault>().ok_or_else(missing)?;
     let envs = app.try_state::<EnvVault>().ok_or_else(missing)?;
+    let files = app.try_state::<FileVault>().ok_or_else(missing)?;
     let stores = Stores {
-        vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs,
+        vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files,
     };
 
     let before = fingerprint(&stores)?;
@@ -633,8 +642,9 @@ pub fn run_restore_test(app: &AppHandle) -> Result<String> {
         let auth = app.try_state::<AuthenticatorVault>().ok_or_else(missing)?;
         let passwords = app.try_state::<PasswordVault>().ok_or_else(missing)?;
         let envs = app.try_state::<EnvVault>().ok_or_else(missing)?;
+        let files = app.try_state::<FileVault>().ok_or_else(missing)?;
         let stores = Stores {
-            vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs,
+            vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files,
         };
         let rep = restore_test(&fs::read(&newest.path)?, &pass, Some(&stores))?;
         Ok(format!(
@@ -883,7 +893,7 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let (v, s, n, a, p, e) = make_stores(&base);
-        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e, files: &no_files() };
         let first = fingerprint(&stores).unwrap();
         assert_eq!(first.len(), 3);
         assert!(diff_fingerprints(&first, &fingerprint(&stores).unwrap()).none(), "stable when nothing changed");
@@ -924,7 +934,7 @@ mod tests {
         let out_dir = base.join("backups");
         fs::create_dir_all(&vault_dir).unwrap();
         let (v, s, n, a, p, e) = make_stores(&vault_dir);
-        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e, files: &no_files() };
         let out = run_core(&stores, Some(&out_dir), 3, "backup-pass-123", at("2026-12-01T10:00:00Z")).unwrap();
 
         let raw = fs::read(out.file.unwrap()).unwrap();
@@ -944,6 +954,10 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with("yec-restore-test-"))
             .count();
         assert_eq!(leftovers, 0, "scratch folder is removed");
+    }
+
+    fn no_files() -> FileVault {
+        FileVault::load(std::env::temp_dir().join(format!("yec-nofiles-{}", std::process::id()))).unwrap()
     }
 
     fn make_stores(dir: &Path) -> (KeyVault, SigningVault, NotesVault, AuthenticatorVault, PasswordVault, EnvVault) {
@@ -968,7 +982,7 @@ mod tests {
         let out_dir = base.join("backups");
         fs::create_dir_all(&vault_dir).unwrap();
         let (v, s, n, a, p, e) = make_stores(&vault_dir);
-        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e, files: &no_files() };
 
         // A file of someone else's in the same folder must survive pruning.
         fs::create_dir_all(&out_dir).unwrap();
@@ -1006,7 +1020,7 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let (v, s, n, a, p, e) = make_stores(&base);
-        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e };
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e, files: &no_files() };
         let out = run_core(&stores, None, 3, "SchedulePass99", Utc::now()).unwrap();
         assert!(out.file.is_none() && !out.bytes.is_empty());
         assert_eq!(verify_backup_bytes(&out.bytes, "SchedulePass99", Some(&out.exported)).unwrap().items, 3);

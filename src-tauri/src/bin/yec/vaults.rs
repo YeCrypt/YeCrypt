@@ -527,6 +527,37 @@ fn parse_dotenv(content: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Chooses an entry by `project` or `project/environment` (case-insensitive). When a project has
+/// several environments and none was asked for, the match is ambiguous rather than guessed.
+fn pick_env_entry(
+    entries: Vec<yecrypt_lib::env_vault::DecryptedEnvEntry>,
+    query: &str,
+    environment: Option<&str>,
+) -> Result<yecrypt_lib::env_vault::DecryptedEnvEntry> {
+    let (project, env_from_query) = match query.split_once('/') {
+        Some((p, e)) => (p, Some(e)),
+        None => (query, None),
+    };
+    let wanted_env = env_from_query.or(environment).map(str::to_ascii_lowercase);
+    let project = project.trim().to_ascii_lowercase();
+    let mut hits: Vec<_> = entries
+        .into_iter()
+        .filter(|e| e.project_name.to_ascii_lowercase() == project)
+        .filter(|e| wanted_env.as_ref().map_or(true, |w| e.environment.to_ascii_lowercase() == *w))
+        .collect();
+    match hits.len() {
+        0 => Err(YeCryptError::InvalidPath(format!("No .env entry matches '{query}'"))),
+        1 => Ok(hits.remove(0)),
+        _ => {
+            let envs: Vec<String> = hits.iter().map(|e| e.environment.clone()).collect();
+            Err(YeCryptError::InvalidPath(format!(
+                "'{query}' has several environments ({}); pass --environment or use project/environment",
+                envs.join(", ")
+            )))
+        }
+    }
+}
+
 fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
     let (sub, rest) = sub_and_rest(args, "env")?;
     let vault = EnvVault::load(vault_dir.clone())?;
@@ -613,21 +644,68 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
             println!("{}", meta.id);
         }
         "run" => {
-            // yec env run <id> [--key ..] -- <command> [args...]
-            let a = parse(rest, &values_with(&[]), &[])?;
+            // yec env run <id | project[/environment]> [--only A,B] [--clean-env] [--dry-run] -- <command> [args...]
+            let a = parse(rest, &values_with(&["--environment", "--only"]), &["--clean-env", "--dry-run"])?;
             let ctx = Ctx::new(&a, vault_dir);
-            let id = resolve_id(&ids()?, a.pos(0, "<id>")?)?;
+            let query = a.pos(0, "<id|project>")?;
+            let key = ctx.key_record()?;
+            let entry_pass = ctx.entry_pass()?;
+            let e = match resolve_id(&ids()?, query) {
+                Ok(id) => vault.decrypt_entry(&id, &key, ctx.key_pass(), entry_pass)?,
+                Err(_) => {
+                    let mut all = Vec::new();
+                    for m in vault.list_metadata()? {
+                        if let Ok(e) = vault.decrypt_entry(&m.id, &key, ctx.key_pass(), entry_pass) {
+                            all.push(e);
+                        }
+                    }
+                    pick_env_entry(all, query, a.opt("--environment"))?
+                }
+            };
+            let only: Option<Vec<String>> = a
+                .opt("--only")
+                .map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect());
+            let vars: Vec<(String, String)> = parse_dotenv(&e.content)
+                .into_iter()
+                .filter(|(k, _)| only.as_ref().map_or(true, |o| o.iter().any(|n| n == k)))
+                .collect();
+            if let Some(o) = &only {
+                for name in o {
+                    if !vars.iter().any(|(k, _)| k == name) {
+                        return Err(YeCryptError::InvalidPath(format!(
+                            "'{name}' is not defined in {} / {}",
+                            e.project_name, e.environment
+                        )));
+                    }
+                }
+            }
+            if a.flag("--dry-run") {
+                // Names only: never print the values.
+                eprintln!("{} / {}: {} variable(s)", e.project_name, e.environment, vars.len());
+                for (k, _) in &vars {
+                    println!("{k}");
+                }
+                return Ok(());
+            }
             let (program, program_args) = a.rest.split_first().ok_or_else(|| {
-                YeCryptError::InvalidPath("Usage: yec env run <id> -- <command> [args...]".into())
+                YeCryptError::InvalidPath("Usage: yec env run <id|project> -- <command> [args...]".into())
             })?;
-            let e = vault.decrypt_entry(&id, &ctx.key_record()?, ctx.key_pass(), ctx.entry_pass()?)?;
             let mut command = Command::new(program);
             command.args(program_args);
-            for (k, v) in parse_dotenv(&e.content) {
+            if a.flag("--clean-env") {
+                command.env_clear();
+                // Keep the bare minimum a process needs to locate programs and temp space.
+                for keep in ["PATH", "PATHEXT", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE"] {
+                    if let Some(v) = std::env::var_os(keep) {
+                        command.env(keep, v);
+                    }
+                }
+            }
+            for (k, v) in vars {
                 command.env(k, v);
             }
             // The child must not inherit the vault credentials it does not need.
-            for secret in ["YEC_KEY_PASS", "YEC_ENTRY_PASS"] {
+            for secret in ["YEC_KEY_PASS", "YEC_ENTRY_PASS", "YEC_VAULT_PASSPHRASE"] {
                 command.env_remove(secret);
             }
             let status = command.status()?;
@@ -772,5 +850,35 @@ mod tests {
     fn algo_normalization() {
         assert_eq!(normalize_algo("SHA-256"), "sha256");
         assert_eq!(normalize_algo("blake2b-256"), "blake2b256");
+    }
+}
+
+#[cfg(test)]
+mod env_pick_tests {
+    use super::pick_env_entry;
+    use yecrypt_lib::env_vault::DecryptedEnvEntry;
+
+    fn entry(project: &str, environment: &str) -> DecryptedEnvEntry {
+        DecryptedEnvEntry {
+            id: format!("{project}-{environment}"),
+            key_id: String::new(),
+            project_name: project.into(),
+            environment: environment.into(),
+            source_path: String::new(),
+            content: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn picks_by_project_and_environment() {
+        let all = || vec![entry("Shop", "dev"), entry("Shop", "prod"), entry("Blog", "dev")];
+        assert_eq!(pick_env_entry(all(), "blog", None).unwrap().id, "Blog-dev");
+        assert_eq!(pick_env_entry(all(), "shop/PROD", None).unwrap().id, "Shop-prod");
+        assert_eq!(pick_env_entry(all(), "shop", Some("dev")).unwrap().id, "Shop-dev");
+        // Several environments and none asked for: refuse instead of guessing.
+        assert!(pick_env_entry(all(), "shop", None).is_err());
+        assert!(pick_env_entry(all(), "nope", None).is_err());
     }
 }

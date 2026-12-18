@@ -28,6 +28,8 @@ pub mod guest;
 pub mod integrity;
 pub mod integrity_repair;
 pub mod notify;
+pub mod decoys;
+pub mod file_vault;
 pub mod protected_items;
 pub mod trash;
 pub mod scheduled_backup;
@@ -134,6 +136,9 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let access_log = access_log::AccessLog::load(dir.clone()).map_err(err)?;
     let trash_store = trash::TrashStore::load(dir.clone()).map_err(err)?;
     let protected = protected_items::ProtectedItems::load(dir.clone()).map_err(err)?;
+    let decoys = decoys::DecoyStore::load(dir.clone()).map_err(err)?;
+    let file_vault = file_vault::FileVault::load(dir.clone()).map_err(err)?;
+    access_log.attach_decoys(decoys.clone(), app.clone());
     let backup_scheduler = scheduled_backup::BackupScheduler::load(dir.clone()).map_err(err)?;
     let watch_state = WatchFolderState::new_and_spawn(op_history.clone(), cloud_store.clone());
     let auto_sync = AutoSyncManager::new_and_spawn(cloud_store.clone(), dir, op_history.clone());
@@ -151,6 +156,8 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(access_log);
     app.manage(trash_store);
     app.manage(protected);
+    app.manage(decoys);
+    app.manage(file_vault);
     app.manage(backup_scheduler);
     scheduled_backup::spawn_runner(app.clone());
     app.manage(watch_state);
@@ -481,6 +488,18 @@ pub fn run() {
             trash::list_trash,
             protected_items::get_protected_items,
             protected_items::set_item_protected,
+            decoys::get_decoy_items,
+            decoys::set_item_decoy,
+            file_vault::list_file_entries,
+            file_vault::list_expiring_files,
+            file_vault::save_file_entry,
+            file_vault::generate_ssh_key,
+            file_vault::import_ssh_key,
+            file_vault::decrypt_file_entry,
+            file_vault::export_file_entry,
+            file_vault::update_file_entry,
+            file_vault::delete_file_entry,
+            file_vault::run_ssh_agent_add,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,

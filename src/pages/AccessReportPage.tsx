@@ -4,18 +4,21 @@ import {
   Copy,
   Eye,
   FileCode2,
+  FileKey,
   Info,
   Loader2,
   LockKeyhole,
   ScanEye,
   ShieldCheck,
   StickyNote,
+  Terminal,
   Trash2,
   Download,
 } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useMasterConfirmPassphrase } from "../components/MasterConfirm";
 import { api } from "../lib/tauri";
+import { DecoyCard } from "../components/DecoyCard";
 import type { AccessReport } from "../types/crypto";
 
 const KIND_ICON: Record<string, typeof Eye> = {
@@ -23,12 +26,16 @@ const KIND_ICON: Record<string, typeof Eye> = {
   note: StickyNote,
   env: FileCode2,
   otp: ShieldCheck,
+  ssh: Terminal,
+  attachment: FileKey,
 };
 const KIND_LABEL: Record<string, string> = {
   password: "Password",
   note: "Note",
   env: "Env",
   otp: "2FA",
+  ssh: "SSH key",
+  attachment: "Document",
 };
 const RANGES = [
   { days: 1, label: "24 hours" },
@@ -142,6 +149,8 @@ export function AccessReportPage() {
         </p>
       )}
 
+      <DecoyCard />
+
       {!report ? (
         <p className="flex items-center gap-2 text-xs text-zinc-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading…
@@ -239,6 +248,11 @@ export function AccessReportPage() {
                               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
                                 {KIND_LABEL[it.kind] ?? it.kind}
                               </span>
+                              {it.decoy && (
+                                <span className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                                  Decoy
+                                </span>
+                              )}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums text-zinc-300">{it.reveals}</td>

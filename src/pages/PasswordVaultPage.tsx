@@ -21,6 +21,8 @@ import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { useProtectedItems } from "../lib/protectedItems";
+import { useDecoys } from "../lib/decoys";
+import { DecoyToggle } from "../components/DecoyToggle";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { trackTask } from "../lib/bgTasks";
@@ -65,6 +67,7 @@ export function PasswordVaultPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
   const prot = useProtectedItems("password");
+  const decoys = useDecoys("password");
   const [historyFor, setHistoryFor] = useState<DecryptedPasswordEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -209,7 +212,7 @@ export function PasswordVaultPage() {
     setError(null);
     setBusy(true);
     setBusyOp("unlockAll");
-    const toUnlock = metadata.filter((m) => !unlocked[m.id] && !prot.isProtected(m.id));
+    const toUnlock = metadata.filter((m) => !unlocked[m.id] && !prot.isProtected(m.id) && !decoys.isDecoy(m.id));
     let done = 0;
     setBusyLabel(`Unlocking ${toUnlock.length} entries...`);
     try {
@@ -768,6 +771,11 @@ export function PasswordVaultPage() {
                       Unlock Entry
                     </button>
                   )}
+                  <DecoyToggle
+                    controls={decoys.controls}
+                    isDecoy={decoys.isDecoy(m.id)}
+                    onToggle={() => void decoys.toggle(m.id).catch((err) => setError(String(err)))}
+                  />
                   <button
                     type="button"
                     onClick={() => void prot.toggle(m.id).catch((err) => setError(String(err)))}

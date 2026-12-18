@@ -37,10 +37,14 @@ import {
   Trash2,
   ShieldQuestion,
   Unlock,
+  FileKey,
+  Terminal,
+  Code2,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import type {
   AccessReport,
+  ExpiringFile,
   AtRestStatus,
   BackupScheduleStatus,
   LockConfigPublic,
@@ -135,11 +139,11 @@ const quickActionGroups = [
         accent: "text-indigo-400 bg-indigo-500/10",
       },
       {
-        to: "/env",
-        title: "Env Variables",
-        desc: ".env scanner & vault",
-        icon: FileCode2,
-        accent: "text-cyan-400 bg-cyan-500/10",
+        to: "/files",
+        title: "Encrypted Files",
+        desc: "Documents with expiry",
+        icon: FileKey,
+        accent: "text-sky-400 bg-sky-500/10",
       },
       {
         to: "/trash",
@@ -168,6 +172,32 @@ const quickActionGroups = [
         desc: "Bitwarden, KeePass & more",
         icon: ArrowLeftRight,
         accent: "text-indigo-400 bg-indigo-500/10",
+      },
+    ],
+  },
+  {
+    title: "Developer Tools",
+    items: [
+      {
+        to: "/env",
+        title: "Env Variables",
+        desc: ".env scanner & vault",
+        icon: FileCode2,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/code-scan",
+        title: "Code Scanner",
+        desc: "Hardcoded secrets",
+        icon: Code2,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/ssh",
+        title: "SSH Keys",
+        desc: "Keys & ssh-agent",
+        icon: Terminal,
+        accent: "text-emerald-400 bg-emerald-500/10",
       },
     ],
   },
@@ -312,6 +342,7 @@ export function DashboardPage() {
   const [atRest, setAtRest] = useState<AtRestStatus | null>(null);
   const [schedule, setSchedule] = useState<BackupScheduleStatus | null>(null);
   const [access, setAccess] = useState<AccessReport | null>(null);
+  const [expiring, setExpiring] = useState<ExpiringFile[]>([]);
 
   useEffect(() => {
     Promise.all([
@@ -325,7 +356,9 @@ export function DashboardPage() {
       api.getAtRestStatus().catch(() => null),
       api.getBackupSchedule().catch(() => null),
       api.getAccessReport(7).catch(() => null),
-    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc]) => {
+      api.listExpiringFiles(30).catch(() => []),
+    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc, exp]) => {
+      setExpiring(exp);
       setRotation(rot);
       setAtRest(rest);
       setSchedule(sched);
@@ -387,6 +420,26 @@ export function DashboardPage() {
           <span className="flex-1">
             The last scheduled backup failed
             {schedule.config.lastMessage ? `: ${schedule.config.lastMessage}` : "."}
+          </span>
+          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+        </Link>
+      )}
+
+      {expiring.length > 0 && (
+        <Link
+          to={expiring.every((e) => e.kind === "ssh") ? "/ssh" : "/files"}
+          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
+            expiring.some((e) => e.daysLeft < 0)
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-500/50"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-500/50"
+          }`}
+        >
+          <FileKey className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            {expiring.some((e) => e.daysLeft < 0)
+              ? `${expiring.filter((e) => e.daysLeft < 0).length} stored document(s) or key(s) have expired`
+              : `${expiring.length} stored document(s) or key(s) expire within 30 days`}
+            {`: ${expiring.slice(0, 3).map((e) => e.label).join(", ")}${expiring.length > 3 ? "…" : ""}`}
           </span>
           <span className="text-xs font-semibold underline underline-offset-2">Review</span>
         </Link>

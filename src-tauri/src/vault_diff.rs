@@ -640,10 +640,11 @@ fn snapshot_of(
     auth: &AuthenticatorVault,
     passwords: &PasswordVault,
     envs: &EnvVault,
+    files: &crate::file_vault::FileVault,
 ) -> Result<Snapshot> {
     let payload = match bytes {
         Some(b) => decrypt_backup_bytes(&b, passphrase)?,
-        None => build_payload(vault, signing, notes, auth, passwords, envs)?,
+        None => build_payload(vault, signing, notes, auth, passwords, envs, files)?,
     };
     Snapshot::from_payload(&payload)
 }
@@ -659,14 +660,15 @@ pub async fn compare_vault_versions(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     a: BackupSource,
     passphrase_a: String,
     b: BackupSource,
     passphrase_b: String,
 ) -> Result<VaultDiff> {
     let (bytes_a, bytes_b) = (fetch_bytes(&cloud, &a).await?, fetch_bytes(&cloud, &b).await?);
-    let sa = snapshot_of(bytes_a, &passphrase_a, &vault, &signing, &notes, &auth, &passwords, &envs)?;
-    let sb = snapshot_of(bytes_b, &passphrase_b, &vault, &signing, &notes, &auth, &passwords, &envs)?;
+    let sa = snapshot_of(bytes_a, &passphrase_a, &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
+    let sb = snapshot_of(bytes_b, &passphrase_b, &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
     Ok(diff_snapshots(&sa, &sb, &source_label(&a), &source_label(&b)))
 }
 
@@ -682,6 +684,7 @@ pub async fn preview_sync_conflicts(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     remote: BackupSource,
     passphrase: String,
 ) -> Result<SyncPreview> {
@@ -691,8 +694,8 @@ pub async fn preview_sync_conflicts(
             "Pick a backup file or a cloud version to merge.".into(),
         ));
     }
-    let r = snapshot_of(bytes, &passphrase, &vault, &signing, &notes, &auth, &passwords, &envs)?;
-    let l = snapshot_of(None, "", &vault, &signing, &notes, &auth, &passwords, &envs)?;
+    let r = snapshot_of(bytes, &passphrase, &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
+    let l = snapshot_of(None, "", &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
     let base = load_base(&paths.active_dir);
     Ok(preview_sync(base.as_ref(), &l, &r))
 }
@@ -719,13 +722,14 @@ pub async fn apply_sync_resolution(
     auth: State<'_, AuthenticatorVault>,
     passwords: State<'_, PasswordVault>,
     envs: State<'_, EnvVault>,
+    files: State<'_, crate::file_vault::FileVault>,
     remote: BackupSource,
     passphrase: String,
     choices: HashMap<String, String>,
 ) -> Result<SyncApplyResult> {
     let bytes = fetch_bytes(&cloud, &remote).await?;
-    let r = snapshot_of(bytes, &passphrase, &vault, &signing, &notes, &auth, &passwords, &envs)?;
-    let l = snapshot_of(None, "", &vault, &signing, &notes, &auth, &passwords, &envs)?;
+    let r = snapshot_of(bytes, &passphrase, &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
+    let l = snapshot_of(None, "", &vault, &signing, &notes, &auth, &passwords, &envs, &files)?;
     let base = load_base(&paths.active_dir);
     let preview = preview_sync(base.as_ref(), &l, &r);
     let merged = resolve(&preview, &l, &r, &choices)?;
@@ -738,7 +742,7 @@ pub async fn apply_sync_resolution(
         chrono::Utc::now().format("%Y%m%d-%H%M%S")
     ));
     let safety_str = safety.display().to_string();
-    export_full_backup(&vault, &signing, &notes, &auth, &passwords, &envs, &safety_str, &passphrase)?;
+    export_full_backup(&vault, &signing, &notes, &auth, &passwords, &envs, &files, &safety_str, &passphrase)?;
 
     let c = &merged.cats;
     vault.restore(typed(c.get("pqcKeys"))?, false)?;
