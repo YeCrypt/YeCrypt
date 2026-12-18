@@ -22,6 +22,9 @@ use yecrypt_lib::passwords::PasswordVault;
 use yecrypt_lib::portable::resolve_active_vault_dir;
 use yecrypt_lib::vault::KeyVault;
 
+#[path = "yec/vaults.rs"]
+mod vaults;
+
 fn default_app_data_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
@@ -98,6 +101,22 @@ COMMANDS:
     mkdir <c> <disk_dir>      -p <pass> [--protect-hidden <p>]
     mv <c> <from> <to>        -p <pass> [--protect-hidden <p>]
     rm <c> <disk_path>        -p <pass> [--protect-hidden <p>]
+
+  hash <file...>        Hash files (default sha256, sha256sum-compatible output)
+    --algo <a,b|all>          sha256, sha3-256, blake3, md5, crc32, ... or 'all'
+    --json                    Machine-readable output
+    --check <manifest>        Verify a checksum manifest; exits 1 on mismatch/missing
+
+  notes <list|get|add|rm>        Secure notes   (list [--titles] | get <id> | add --title ..)
+  passwords <list|get|add|rm>    Password vault (get <id> [--field password|username|url])
+  env <list|get|add|run|rm>      .env vault     (run <id> -- <cmd> injects vars into <cmd>)
+  totp <list|code>               2FA codes      (code <id|issuer|account> prints one code)
+    Vault entries are unlocked with a PQC key and an entry passphrase:
+      -k, --key <id|label>      PQC key (or YEC_KEY; optional when the vault has one key)
+      --key-pass <pass>         Key unlock passphrase (or YEC_KEY_PASS)
+      -p, --entry-pass <pass>   Entry passphrase (or YEC_ENTRY_PASS)
+    add: --stdin / --file / --content provide the payload; --json formats output.
+    Prefer the YEC_* environment variables in scripts: flags show up in process lists.
 
   license-keygen <out>  Generate a YeDawa Ed25519 vendor signing keypair
   license-issue         Issue a signed offline YeDawa license key (YEDW1...)
@@ -577,7 +596,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 "keys" => KeyVault::load(vault_dir)?.clear_all()?,
                 "passwords" => PasswordVault::load(vault_dir)?.clear_all()?,
                 "envs" => EnvVault::load(vault_dir)?.clear_all()?,
-                "totp" => AuthenticatorVault::load_or_init(vault_dir.join("totp_vault.json"))?
+                "totp" => AuthenticatorVault::load_or_init(vault_dir.join("authenticator_vault.json"))?
                     .clear_entries()?,
                 "notes" => NotesVault::load(vault_dir)?.clear_all()?,
                 other => {
@@ -590,6 +609,9 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         }
         "disk" => {
             run_disk_cli(sub_args)?;
+        }
+        "hash" | "notes" | "passwords" | "env" | "totp" => {
+            vaults::run(cmd, sub_args, &vault_dir)?;
         }
         other => {
             return Err(YeCryptError::InvalidPath(format!(
@@ -686,6 +708,91 @@ mod tests {
         ])
         .unwrap();
         assert!(!src.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn yec_cli_hash_and_vault_commands() {
+        use yecrypt_lib::crypto::pqc::generate_hybrid_keypair;
+        use yecrypt_lib::notes::NotesVault;
+        use yecrypt_lib::passwords::PasswordVault;
+        use yecrypt_lib::vault::KeyVault;
+
+        let dir = std::env::temp_dir().join(format!("yec_cli_vaults_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let vdir = dir.display().to_string();
+
+        let kv = KeyVault::load(dir.clone()).unwrap();
+        kv.add(generate_hybrid_keypair("CLI Test Key", None).unwrap()).unwrap();
+
+        let cli = |extra: &[&str]| {
+            let mut args: Vec<String> = vec!["--vault-dir".into(), vdir.clone()];
+            args.extend(extra.iter().map(|s| s.to_string()));
+            run_cli(&args)
+        };
+
+        // hash + checksum manifest
+        let file = dir.join("data.txt");
+        fs::write(&file, b"hello").unwrap();
+        cli(&["hash", &file.display().to_string(), "--algo", "sha256,blake3"]).unwrap();
+        assert!(cli(&["hash", &file.display().to_string(), "--algo", "nope"]).is_err());
+        let manifest = dir.join("data.sha256");
+        fs::write(
+            &manifest,
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  data.txt\n",
+        )
+        .unwrap();
+        cli(&["hash", "--check", &manifest.display().to_string()]).unwrap();
+        fs::write(&file, b"tampered").unwrap();
+        assert!(cli(&["hash", "--check", &manifest.display().to_string()]).is_err());
+
+        // notes (single key is picked automatically)
+        cli(&[
+            "notes", "add", "--title", "T1", "--content", "body text", "-p", "entry-pass-1",
+        ])
+        .unwrap();
+        let nv = NotesVault::load(dir.clone()).unwrap();
+        let note_id = nv.list_metadata().unwrap()[0].id.clone();
+        cli(&["notes", "get", &note_id[..8], "--field", "content", "-p", "entry-pass-1"]).unwrap();
+        assert!(cli(&["notes", "get", &note_id, "-p", "wrong-pass"]).is_err());
+        cli(&["notes", "list", "--titles", "-p", "entry-pass-1"]).unwrap();
+        cli(&["notes", "rm", &note_id]).unwrap();
+        assert!(NotesVault::load(dir.clone()).unwrap().list_metadata().unwrap().is_empty());
+
+        // passwords
+        cli(&[
+            "passwords", "add", "--service", "GitHub", "--username", "me", "--password", "s3cret!",
+            "-p", "entry-pass-1",
+        ])
+        .unwrap();
+        let pv = PasswordVault::load(dir.clone()).unwrap();
+        let pw_id = pv.list_metadata().unwrap()[0].id.clone();
+        cli(&["passwords", "get", &pw_id, "--field", "username", "-p", "entry-pass-1"]).unwrap();
+        assert!(cli(&["passwords", "get", &pw_id, "--field", "bogus", "-p", "entry-pass-1"]).is_err());
+        cli(&["passwords", "rm", &pw_id]).unwrap();
+
+        // env
+        let envfile = dir.join(".env");
+        fs::write(&envfile, "API_KEY=abc\n").unwrap();
+        cli(&[
+            "env", "add", "--project", "demo", "--file", &envfile.display().to_string(), "-p",
+            "entry-pass-1",
+        ])
+        .unwrap();
+        let ev = yecrypt_lib::env_vault::EnvVault::load(dir.clone()).unwrap();
+        let env_id = ev.list_metadata().unwrap()[0].id.clone();
+        let restored = dir.join("restored.env");
+        cli(&[
+            "env", "get", &env_id, "-o", &restored.display().to_string(), "-p", "entry-pass-1",
+        ])
+        .unwrap();
+        assert_eq!(fs::read_to_string(&restored).unwrap(), "API_KEY=abc\n");
+
+        // totp on an empty vault
+        cli(&["totp", "list"]).unwrap();
+        assert!(cli(&["totp", "code", "nothing"]).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }
