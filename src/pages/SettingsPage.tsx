@@ -8,7 +8,6 @@ import {
   Flame,
   FolderSync,
   HardDrive,
-  KeyRound,
   Layers,
   Loader2,
   Lock,
@@ -31,6 +30,7 @@ import { GuestModeCard } from "../components/GuestModeCard";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { BackupScheduleCard } from "../components/BackupScheduleCard";
 import { NotificationsCard } from "../components/NotificationsCard";
+import { PerformanceCard } from "../components/PerformanceCard";
 import { AtRestCard } from "../components/AtRestCard";
 import { ClipboardSettingsCard } from "../components/ClipboardSettingsCard";
 import { PasswordGeneratorModal } from "../components/PasswordGeneratorModal";
@@ -42,7 +42,6 @@ import type {
   HardwareKeySummary,
   LicenseStatus,
   LockConfigPublic,
-  PasswordCheckReport,
   PortableStatus,
   VaultProfileInfo,
   WindowsIntegrationStatus,
@@ -58,11 +57,10 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   // The app uses a hash router, so the query string lives after the "#".
   const initialTab = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
   const [activeTab, setActiveTab] = useState<
-    "access" | "protection" | "vault" | "desktop" | "audit" | "license"
+    "access" | "protection" | "vault" | "desktop" | "license"
   >(
     initialTab === "vault" ||
       initialTab === "desktop" ||
-      initialTab === "audit" ||
       initialTab === "license" ||
       initialTab === "protection"
       ? initialTab
@@ -97,8 +95,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [fidoPass, setFidoPass] = useState("");
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [licenseInput, setLicenseInput] = useState("");
-  const [checkPwInput, setCheckPwInput] = useState("");
-  const [checkPwReport, setCheckPwReport] = useState<PasswordCheckReport | null>(null);
   const [backupPass, setBackupPass] = useState("");
   const [backupMerge, setBackupMerge] = useState(true);
   const [showGenModal, setShowGenModal] = useState(false);
@@ -187,14 +183,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       setBusy(false);
     }
   };
-
-  useEffect(() => {
-    if (!checkPwInput) {
-      setCheckPwReport(null);
-      return;
-    }
-    api.checkPasswordStrength(checkPwInput).then(setCheckPwReport).catch(() => {});
-  }, [checkPwInput]);
 
   const handleEnableLock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -428,7 +416,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               { id: "protection", label: "Protection", icon: ShieldHalf },
               { id: "vault", label: "Backup & Data", icon: Archive },
               { id: "desktop", label: "Desktop & Storage", icon: Monitor },
-              { id: "audit", label: "Password Audit", icon: ShieldCheck },
               { id: "license", label: "License", icon: Sparkles },
             ] as const
           ).map((tab) => {
@@ -929,6 +916,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       {activeTab === "desktop" && (
         <>
           <NotificationsCard />
+          <PerformanceCard />
           {/* Windows Explorer Integration */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
@@ -1312,68 +1300,6 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             Create &amp; Switch
           </button>
         </div>
-      </section>
-        </>
-      )}
-
-      {activeTab === "audit" && (
-        <>
-          {/* Offline Weak / Breach Password Checker */}
-      <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
-            <KeyRound className="h-5 w-5" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              Offline Weak &amp; Breached Password Checker
-            </h3>
-            <p className="text-xs text-zinc-400">
-              Test any passphrase locally against common leaked passwords, leetspeak substitutions, and keyboard walks (zero network calls).
-            </p>
-          </div>
-        </div>
-
-        <input
-          type="password"
-          value={checkPwInput}
-          onChange={(e) => setCheckPwInput(e.target.value)}
-          placeholder="Type a passphrase to inspect locally..."
-          className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-zinc-100 focus:border-cyan-400 focus:outline-none"
-        />
-
-        {checkPwReport && (
-          <div className="space-y-2 rounded-xl border border-zinc-800/80 bg-black/70 p-4 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-400">
-                Verdict:{" "}
-                <strong
-                  className={
-                    checkPwReport.score >= 65
-                      ? "text-emerald-400"
-                      : checkPwReport.score >= 35
-                      ? "text-amber-300"
-                      : "text-rose-400"
-                  }
-                >
-                  {checkPwReport.verdict} ({checkPwReport.score}/100)
-                </strong>
-              </span>
-              {checkPwReport.isCommonBreach && (
-                <span className="rounded-md bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-300">
-                  Common Leaked Pattern!
-                </span>
-              )}
-            </div>
-            {checkPwReport.warnings.length > 0 && (
-              <ul className="list-disc space-y-1 pl-4 text-zinc-400">
-                {checkPwReport.warnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
       </section>
         </>
       )}

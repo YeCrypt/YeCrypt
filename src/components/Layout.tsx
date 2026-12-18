@@ -39,6 +39,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  ShieldQuestion,
   Split,
   StickyNote,
   Unlock,
@@ -117,6 +118,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/health", label: "Password Health", icon: HeartPulse },
+      { to: "/checker", label: "Password Checker", icon: ShieldQuestion },
       { to: "/access", label: "Access Report", icon: ScanEye },
       { to: "/integrity", label: "Vault Integrity", icon: FileSearch },
       { to: "/history", label: "Audit History", icon: History },

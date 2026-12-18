@@ -123,9 +123,9 @@ fn run_search(
 }
 
 /// Runs `f` over `items` on a few threads, keeping the order. Each entry costs an Argon2 (64 MiB),
-/// so the thread count is capped to keep memory reasonable.
+/// so the thread count comes from the Performance setting.
 fn par_map<M: Sync, T: Send>(items: &[M], f: impl Fn(&M) -> Option<T> + Sync) -> Vec<Option<T>> {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 6);
+    let threads = crate::performance::worker_threads();
     if threads == 1 || items.len() < 4 {
         return items.iter().map(&f).collect();
     }

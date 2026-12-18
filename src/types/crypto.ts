@@ -242,6 +242,12 @@ export interface AccessReport {
   failedUnlocks: AccessEvent[];
 }
 
+export interface PerformanceConfig {
+  threads: number;
+  available: number;
+  auto: number;
+}
+
 export interface NotifyConfig {
   backupFailed: boolean;
   unusualAccess: boolean;

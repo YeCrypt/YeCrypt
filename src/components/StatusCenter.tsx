@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Activity, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
+import { ListChecks, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
 import { JobRow, isActive } from "./JobQueuePanel";
 import { useJobs } from "../lib/jobs";
 import { dismissBgTask, useBgTasks } from "../lib/bgTasks";
@@ -66,7 +66,7 @@ export function StatusCenter() {
         {active > 0 ? (
           <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
         ) : (
-          <Activity className="h-4 w-4" />
+          <ListChecks className="h-4 w-4" />
         )}
         {active > 0 && (
           <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-400 px-1 text-[9px] font-bold text-black">

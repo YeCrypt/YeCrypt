@@ -28,6 +28,7 @@ pub mod guest;
 pub mod integrity;
 pub mod integrity_repair;
 pub mod notify;
+pub mod performance;
 pub mod vault_search;
 pub mod scheduled_backup;
 pub mod context_lock;
@@ -204,6 +205,7 @@ pub fn run() {
             app.manage(guest::ReadOnlyState::default());
             app.manage(notify::NotifyState::load(app_data_dir.clone()));
             app.manage(vault_search::SearchIndex::default());
+            performance::load(app.handle());
             notify::spawn_checker(app.handle().clone());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
             at_rest::start_memory_lock_watcher(app.handle().clone());
@@ -473,6 +475,8 @@ pub fn run() {
             notify::get_notify_config,
             notify::set_notify_config,
             notify::send_test_notification,
+            performance::get_performance_config,
+            performance::set_performance_config,
             vault_search::build_search_index,
             vault_search::get_search_index_status,
             vault_search::search_vault,

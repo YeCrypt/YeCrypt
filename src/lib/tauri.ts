@@ -74,6 +74,7 @@ import type {
   RotationStatus,
   IndexStatus,
   NotifyConfig,
+  PerformanceConfig,
   PasswordHealthReport,
   SearchHit,
   RepairOutcome,
@@ -447,6 +448,9 @@ export const api = {
     invoke<void>("log_secret_copy", { kind, itemId, label }).catch(() => {}),
   logBulkReveal: (kind: string, count: number) =>
     invoke<void>("log_bulk_reveal", { kind, count }).catch(() => {}),
+  getPerformanceConfig: () => invoke<PerformanceConfig>("get_performance_config"),
+  setPerformanceConfig: (threads: number) =>
+    invoke<PerformanceConfig>("set_performance_config", { threads }),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),
