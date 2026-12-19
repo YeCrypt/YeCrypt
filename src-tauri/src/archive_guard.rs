@@ -123,6 +123,9 @@ struct Ctx {
     traversal_count: u64,
     link_count: u64,
     encrypted: u64,
+    encrypted_archives: u64,
+    /// The format was recognised but its contents were not looked at (RAR).
+    unopened: bool,
     overlaps: u64,
     liars: Vec<String>,
     liar_count: u64,
@@ -144,6 +147,8 @@ impl Ctx {
             traversal_count: 0,
             link_count: 0,
             encrypted: 0,
+            encrypted_archives: 0,
+            unopened: false,
             overlaps: 0,
             liars: Vec::new(),
             liar_count: 0,
@@ -279,13 +284,14 @@ fn inspect_any<R: Read + Seek>(r: &mut R, len: u64, name: &str, depth: u32, ctx:
     })?;
     match kind {
         Kind::Zip => inspect_zip(r, len, depth, ctx)?,
-        Kind::SevenZip | Kind::Rar => ctx.note(
-            Severity::Warning,
-            format!(
-                "{} archives are recognised but their contents are not opened, so expansion, nesting and paths could not be checked. Extract only if you trust the source.",
-                kind_label(kind)
-            ),
-        ),
+        Kind::SevenZip => inspect_7z(r, ctx)?,
+        Kind::Rar => {
+            ctx.unopened = true;
+            ctx.note(
+                Severity::Info,
+                "RAR archives are recognised but not opened, so expansion, nesting and paths were not checked. This is not a safety verdict: extract only if you trust the source.",
+            );
+        }
         Kind::PlainTar => inspect_stream(Box::new(&mut *r), len, kind, name, depth, ctx)?,
         Kind::Gzip | Kind::Algo(_) => {
             let codec: Box<dyn Read + '_> = match kind {
@@ -297,6 +303,41 @@ fn inspect_any<R: Read + Seek>(r: &mut R, len: u64, name: &str, depth: u32, ctx:
         }
     }
     Ok(kind)
+}
+
+/// 7-Zip: reads the header only (nothing is decompressed), so sizes are what the archive declares.
+fn inspect_7z<R: Read + Seek>(r: &mut R, ctx: &mut Ctx) -> Result<()> {
+    use sevenz_rust2::{Archive, Password};
+    r.seek(SeekFrom::Start(0))?;
+    let archive = match Archive::read(r, &Password::empty()) {
+        Ok(a) => a,
+        Err(e) => {
+            ctx.note(
+                Severity::Warning,
+                format!("The 7z header could not be read ({e}). It may be corrupt or have encrypted file names."),
+            );
+            return Ok(());
+        }
+    };
+    for (i, f) in archive.files.iter().enumerate() {
+        ctx.entries += 1;
+        ctx.check_path(f.name(), false);
+        if f.is_directory() || !f.has_stream() {
+            continue;
+        }
+        ctx.declared = ctx.declared.saturating_add(f.size());
+        if archive.is_file_encrypted(i) {
+            ctx.encrypted += 1;
+            if is_archive_name(f.name()) {
+                ctx.encrypted_archives += 1;
+            }
+        }
+    }
+    ctx.note(
+        Severity::Info,
+        "7z sizes come from the archive header and were not decompressed to confirm them.",
+    );
+    Ok(())
 }
 
 fn read_up_to<R: Read>(r: &mut R, buf: &mut [u8]) -> io::Result<usize> {
@@ -478,6 +519,9 @@ fn inspect_zip<R: Read + Seek>(r: &mut R, len: u64, depth: u32, ctx: &mut Ctx) -
         }
         if encrypted {
             ctx.encrypted += 1;
+            if is_archive_name(&name) {
+                ctx.encrypted_archives += 1;
+            }
         }
         ctx.declared = ctx.declared.saturating_add(size);
         rows.push(Row { index: i, name, size, packed, start, encrypted, dir });
@@ -598,8 +642,23 @@ fn finish(path: &str, kind: Kind, compressed: u64, mut ctx: Ctx) -> ArchiveRepor
     if ctx.link_count > 0 {
         ctx.note(Severity::Warning, format!("{} link(s) (symlink or hard link) inside the archive.", ctx.link_count));
     }
-    if ctx.encrypted > 0 {
-        ctx.note(Severity::Info, format!("{} entry(ies) are password-protected and could not be measured.", ctx.encrypted));
+    if ctx.encrypted_archives > 0 {
+        ctx.note(
+            Severity::Danger,
+            format!(
+                "{} password-protected archive(s) sit inside this archive. Encryption hides what they hold from every scanner, including this one, and is how known bombs such as 42.zip are built.",
+                ctx.encrypted_archives
+            ),
+        );
+    }
+    if ctx.encrypted > ctx.encrypted_archives {
+        ctx.note(
+            Severity::Warning,
+            format!(
+                "{} entry(ies) are password-protected, so their real size could not be measured.",
+                ctx.encrypted - ctx.encrypted_archives
+            ),
+        );
     }
     if ctx.nested > 0 {
         ctx.note(Severity::Info, format!("{} archive(s) inside the archive, opened up to {} levels deep.", ctx.nested, MAX_DEPTH));
@@ -630,6 +689,7 @@ fn finish(path: &str, kind: Kind, compressed: u64, mut ctx: Ctx) -> ArchiveRepor
     let verdict = match worst {
         Severity::Danger => "dangerous",
         Severity::Warning => "suspicious",
+        Severity::Info if ctx.unopened => "unchecked",
         Severity::Info => "safe",
     };
     if verdict == "safe" {
@@ -729,15 +789,17 @@ mod tests {
     }
 
     #[test]
-    fn rar_and_7z_are_recognised_but_flagged_as_unopened() {
+    fn rar_is_unknown_and_a_bad_7z_header_is_flagged() {
         let mut rar = b"Rar!\x1a\x07\x01\x00".to_vec();
         rar.extend_from_slice(&[0u8; 64]);
         let r = scan("a.rar", &rar);
         assert_eq!(r.format, "RAR");
-        assert_eq!(r.verdict, "suspicious");
+        assert_eq!(r.verdict, "unchecked");
         let mut sz = vec![b'7', b'z', 0xbc, 0xaf, 0x27, 0x1c, 0, 4];
         sz.extend_from_slice(&[0u8; 64]);
-        assert_eq!(scan("a.7z", &sz).format, "7-Zip");
+        let r = scan("a.7z", &sz);
+        assert_eq!(r.format, "7-Zip");
+        assert_eq!(r.verdict, "suspicious");
     }
 
     #[test]
@@ -749,6 +811,24 @@ mod tests {
         std::fs::write(&p, z).unwrap();
         assert!(matches!(inspect_any_file(&p).unwrap(), AnyInspection::Archive(_)));
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn an_encrypted_archive_inside_a_zip_is_dangerous() {
+        // Entries named like archives that cannot be opened: the 42.zip layout.
+        let z = zip_with(&[("lib 0.zip", vec![1u8; 100])], zip::CompressionMethod::Stored);
+        // Set the "encrypted" bit (bit 0) in both the local and central headers.
+        let mut z = z;
+        for i in 0..z.len().saturating_sub(10) {
+            if z[i..i + 4] == [0x50, 0x4b, 0x03, 0x04] {
+                z[i + 6] |= 1;
+            }
+            if z[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
+                z[i + 8] |= 1;
+            }
+        }
+        let r = scan("enc.zip", &z);
+        assert_eq!(r.verdict, "dangerous", "{:?}", r.findings);
     }
 
     #[test]

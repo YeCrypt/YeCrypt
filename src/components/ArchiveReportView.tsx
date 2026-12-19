@@ -21,6 +21,13 @@ const VERDICTS = {
     box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
     icon_c: "text-emerald-400",
   },
+  unchecked: {
+    title: "Not inspected",
+    text: "This format is recognised, but its contents are not opened.",
+    icon: Info,
+    box: "border-zinc-700/70 bg-zinc-900/60 text-zinc-200",
+    icon_c: "text-zinc-400",
+  },
   suspicious: {
     title: "Suspicious",
     text: "Something is unusual. Read the findings before extracting.",
@@ -97,8 +104,8 @@ export function ArchiveReportView({ report }: { report: ArchiveReport }) {
               ))}
             </ul>
             <p className="pt-1 text-[11px] leading-relaxed text-zinc-500">
-              A verdict is a heuristic, not a guarantee. Encrypted entries cannot be measured, and RAR and
-              7z are not supported. When YeCrypt decrypts a .yec container it applies the same check on
+              A verdict is a heuristic, not a guarantee. Password-protected entries cannot be measured, 7z
+              sizes come from its header, and RAR is recognised but not opened. When YeCrypt decrypts a .yec container it applies the same check on
               its own and stops a runaway expansion.
             </p>
           </section>

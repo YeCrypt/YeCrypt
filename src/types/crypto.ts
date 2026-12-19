@@ -1401,7 +1401,7 @@ export interface ArchiveFinding {
 export interface ArchiveReport {
   path: string;
   format: string;
-  verdict: "safe" | "suspicious" | "dangerous";
+  verdict: "safe" | "suspicious" | "dangerous" | "unchecked";
   compressedSize: number;
   declaredSize: number | null;
   measuredSize: number;

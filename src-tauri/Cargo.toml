@@ -62,6 +62,7 @@ chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 zstd = "0.14"
 liblzma = "0.4"
+sevenz-rust2 = { version = "0.28", default-features = false }
 bzip2 = "0.6"
 brotli = "8"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "frame"] }
