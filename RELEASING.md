@@ -17,12 +17,12 @@ pnpm tauri signer generate -w $env:USERPROFILE\.tauri\yecrypt-updater.key
 ## 2. Build the installer and the update files
 
 ```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY_PATH = "$env:USERPROFILE\.tauri\yecrypt-updater.key"
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\yecrypt-updater.key"
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "support@yedawa.com"      # the key's password, if it has one
 pnpm tauri build
 ```
 
-This produces, under `src-tauri/target/release/bundle/`, the NSIS (`.exe`) and MSI installers, plus the
+This produces, under `src-tauri/target-dev/release/bundle/`, the NSIS (`.exe`) and MSI installers, plus the
 update packages with their `.sig` files.
 
 ## 3. Publish
@@ -61,8 +61,8 @@ Signing). Once you have one, add to `bundle.windows` in `src-tauri/tauri.conf.js
 }
 ```
 
-or use `signCommand` for a cloud service. Sign `yec-bridge.exe` and `yec.exe` too: Tauri signs the sidecars
-listed in `externalBin` together with the app. Without a certificate the installer still works, but Windows
+or use `signCommand` for a cloud service. Sign `yec-bridge.exe` and `yec.exe` too: Tauri signs every binary it
+bundles (the app and the extra programs of the package) together. Without a certificate the installer still works, but Windows
 shows "Unknown publisher".
 
 ## 5. Browser extension

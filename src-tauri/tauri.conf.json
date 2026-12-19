@@ -28,10 +28,6 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": [
-      "binaries/yec",
-      "binaries/yec-bridge"
-    ],
     "publisher": "YeDawa",
     "copyright": "Copyright © YeDawa",
     "icon": [
@@ -97,7 +93,7 @@
         "mimeType": "application/x-yecrypt-part"
       }
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": false
   },
   "plugins": {
     "updater": {

@@ -33,6 +33,7 @@ dist/
 src-tauri/gen/
 src-tauri/target/
 src-tauri/target-dev/
+src-tauri/target-chk/
 src-tauri/WixTools/
 
 # Sidecar programs built by scripts/prepare-sidecars.mjs
