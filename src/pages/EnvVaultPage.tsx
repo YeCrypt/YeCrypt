@@ -64,6 +64,8 @@ export function EnvVaultPage() {
   const [shredScannedOriginal, setShredScannedOriginal] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [projectName, setProjectName] = useState("");
   const [environment, setEnvironment] = useState("Production");
   const [sourcePath, setSourcePath] = useState("");
@@ -337,6 +339,39 @@ export function EnvVaultPage() {
       setUnlocked({});
       setConfirmClear(false);
       setNotice(`Cleared ${removed} .env record(s) from the vault.`);
+      await loadAll();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRename = async (dec: DecryptedEnvEntry) => {
+    const name = renameValue.trim();
+    if (!name) return;
+    if (name === dec.projectName) {
+      setRenamingId(null);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const meta = await api.saveEnvEntry({
+        keyId: dec.keyId,
+        entryPassphrase,
+        entryId: dec.id,
+        projectName: name,
+        environment: dec.environment,
+        sourcePath: dec.sourcePath,
+        content: dec.content,
+      });
+      setUnlocked((prev) => ({
+        ...prev,
+        [dec.id]: { ...dec, projectName: name, updatedAt: meta.updatedAt },
+      }));
+      setRenamingId(null);
+      setNotice(`Renamed to "${name}".`);
       await loadAll();
     } catch (err) {
       setError(String(err));
@@ -673,9 +708,44 @@ export function EnvVaultPage() {
                       {dec ? <Unlock className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-white">
-                        {dec ? `${dec.projectName} (${dec.environment})` : `Encrypted Env #${m.id}`}
-                      </p>
+                      {dec && renamingId === dec.id ? (
+                        <form
+                          className="flex items-center gap-1.5"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void submitRename(dec);
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setRenamingId(null);
+                            }}
+                            className="w-56 rounded-lg border border-cyan-500/40 bg-black px-2.5 py-1 text-sm text-white outline-none"
+                            aria-label="Project name"
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy || !renameValue.trim()}
+                            className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingId(null)}
+                            className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <p className="text-sm font-semibold text-white">
+                          {dec ? `${dec.projectName} (${dec.environment})` : `Encrypted Env #${m.id}`}
+                        </p>
+                      )}
                       <p className="text-xs text-zinc-500">
                         Key: {keyLabel}
                         {dec
@@ -772,6 +842,16 @@ export function EnvVaultPage() {
                       >
                         <Download className="h-3.5 w-3.5 text-indigo-400" />
                         Restore .env
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingId(dec.id);
+                          setRenameValue(dec.projectName);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                      >
+                        Rename
                       </button>
                       <button
                         type="button"
