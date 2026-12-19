@@ -98,7 +98,6 @@ const navSections: NavSection[] = [
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
-      { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/files", label: "Encrypted Files", icon: FileKey },
@@ -145,6 +144,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/health", label: "Password Health", icon: HeartPulse },
+      { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },
       { to: "/access", label: "Access Report", icon: ScanEye },
       { to: "/integrity", label: "Vault Integrity", icon: FileSearch },

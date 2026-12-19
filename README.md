@@ -52,7 +52,6 @@ Key material lives in zeroizing buffers.
 
 - **PQC Key Vault**: generate and store post-quantum key pairs, with import and export.
 - **Password Vault**: encrypted logins with per-login version history (25 encrypted versions each) and a built-in generator.
-- **Rotation Reminders**: age policy for passwords and PQC / signing keys, with snooze and a sidebar badge. Needs no decryption.
 - **Authenticator (2FA)**: TOTP and HOTP codes, Google Authenticator import and export.
 - **Secure Notes**: encrypted notes.
 - **Encrypted Files**: files kept inside the vault.
@@ -93,6 +92,7 @@ Key material lives in zeroizing buffers.
 
 - **Security Audit**: security score with signed `.md` / `.json` reports (`.yecsig`).
 - **Password Health**: weak, reused and stale passwords, 2FA backup coverage and an optional breach check (k-anonymity, so no password leaves the device).
+- **Rotation Reminders**: age policy for passwords and PQC / signing keys, with snooze and a sidebar badge. Needs no decryption.
 - **Password Checker**: offline strength and entropy check.
 - **Access Report**: detects bursts, high volume, night-time use and failed unlocks, with a way to mark alerts as resolved. Export it, or the whole audit bundle, signed.
 - **Vault Integrity**: verifies every vault file and shows what a backup can restore, with guided repair of damaged items.

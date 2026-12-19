@@ -146,13 +146,6 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/rotation",
-        title: "Rotation Reminders",
-        desc: "Old passwords & keys",
-        icon: CalendarClock,
-        accent: "text-amber-400 bg-amber-500/10",
-      },
-      {
         to: "/authenticator",
         title: "Authenticator (2FA)",
         desc: "TOTP, HOTP & QR",
@@ -323,6 +316,13 @@ const quickActionGroups = [
         desc: "Weak, reused & stale logins",
         icon: HeartPulse,
         accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/rotation",
+        title: "Rotation Reminders",
+        desc: "Old passwords & keys",
+        icon: CalendarClock,
+        accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/checker",
