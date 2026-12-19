@@ -38,7 +38,7 @@ src-tauri/WixTools/
 # Sidecar programs built by scripts/prepare-sidecars.mjs
 src-tauri/binaries/
 dist-ext/
-yecrypt-extension.zip
+yecrypt-extension*.zip
 
 # Ignore browsers extensions
 browser-extension/

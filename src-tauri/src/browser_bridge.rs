@@ -14,10 +14,93 @@ use serde_json::json;
 use tauri::State;
 
 use crate::bridge_core::{allowed_chrome_ids, valid_chrome_id, Config, CFG_FILE};
-pub use crate::bridge_core::{CHROME_EXTENSION_ID, FIREFOX_EXTENSION_ID};
+pub use crate::bridge_core::FIREFOX_EXTENSION_ID;
 use crate::error::{Result, YeCryptError};
 
 const HOST_NAME: &str = "app.yecrypt.bridge";
+const MAX_IDS: usize = 10;
+
+fn chromium_manifest(exe: &Path, ids: &[String]) -> String {
+    let origins: Vec<String> = ids.iter().map(|id| format!("chrome-extension://{id}/")).collect();
+    serde_json::to_string_pretty(&json!({
+        "name": HOST_NAME,
+        "description": "YeCrypt browser bridge",
+        "path": exe.to_string_lossy(),
+        "type": "stdio",
+        "allowed_origins": origins,
+    }))
+    .unwrap_or_default()
+}
+
+/// The manifest of an installed extension. Chrome keeps it in the preferences only for some installs;
+/// for the rest it is read from the unpacked folder (`path`) or from the profile's `Extensions` folder.
+fn manifest_of(id: &str, ext: &serde_json::Value, profile: &Path) -> Option<serde_json::Value> {
+    if ext["manifest"].is_object() {
+        return Some(ext["manifest"].clone());
+    }
+    let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok());
+    if let Some(path) = ext["path"].as_str().map(PathBuf::from) {
+        let dir = if path.is_absolute() { path } else { profile.join("Extensions").join(path) };
+        if let Some(m) = read(dir.join("manifest.json")) {
+            return Some(m);
+        }
+    }
+    let versions = std::fs::read_dir(profile.join("Extensions").join(id)).ok()?;
+    versions.flatten().find_map(|v| read(v.path().join("manifest.json")))
+}
+
+/// The IDs of YeCrypt extensions listed in one browser `Preferences` / `Secure Preferences` file.
+/// An entry counts only if it is named YeCrypt, describes itself as the desktop app's companion and
+/// asks for native messaging, so an unrelated extension is not trusted by accident.
+fn ids_in_prefs(prefs: &serde_json::Value, profile: &Path) -> Vec<String> {
+    let Some(map) = prefs["extensions"]["settings"].as_object() else { return Vec::new() };
+    map.iter()
+        .filter(|(id, ext)| {
+            if !valid_chrome_id(id) {
+                return false;
+            }
+            let Some(m) = manifest_of(id, ext, profile) else { return false };
+            m["name"].as_str() == Some("YeCrypt")
+                && m["description"].as_str().is_some_and(|d| d.contains("YeCrypt desktop app"))
+                && m["permissions"].as_array().is_some_and(|p| p.iter().any(|x| x.as_str() == Some("nativeMessaging")))
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Finds the YeCrypt extension in every Chrome, Edge and Brave profile of this Windows user.
+pub fn detect_extension_ids() -> Vec<String> {
+    #[allow(unused_mut)]
+    let mut out: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    {
+        let Some(base) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return out };
+        let roots = [
+            base.join(r"Google\Chrome\User Data"),
+            base.join(r"Microsoft\Edge\User Data"),
+            base.join(r"BraveSoftware\Brave-Browser\User Data"),
+        ];
+        for root in roots {
+            let Ok(entries) = std::fs::read_dir(&root) else { continue };
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name != "Default" && !name.starts_with("Profile ") {
+                    continue;
+                }
+                for file in ["Secure Preferences", "Preferences"] {
+                    let Ok(text) = std::fs::read_to_string(e.path().join(file)) else { continue };
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                    for id in ids_in_prefs(&v, &e.path()) {
+                        if !out.contains(&id) {
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
 
 pub struct BridgeState {
     dir: PathBuf,
@@ -50,6 +133,43 @@ impl BridgeState {
         allowed_chrome_ids(&self.config())
     }
 
+    /// Looks for the YeCrypt extension in the browsers' profiles and allows the IDs it finds, so the
+    /// person never has to copy one. Returns true when something new was allowed.
+    pub fn sync_detected(&self) -> bool {
+        let found = detect_extension_ids();
+        let mut changed = false;
+        if let Ok(mut ids) = self.extra_ids.lock() {
+            for id in found {
+                if ids.len() < MAX_IDS {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            let _ = self.save();
+            self.rewrite_chromium_manifest();
+        }
+        changed
+    }
+
+    /// If the host is already registered, rewrites its Chromium manifest so the browser accepts the
+    /// current IDs.
+    fn rewrite_chromium_manifest(&self) {
+        #[cfg(windows)]
+        {
+            let dir = self.dir.join("native-messaging");
+            if !manifest_path(&dir, false).exists() {
+                return;
+            }
+            if let Some(exe) = bridge_exe().filter(|p| p.exists()) {
+                let _ = std::fs::write(manifest_path(&dir, false), chromium_manifest(&exe, &self.chrome_ids()));
+            }
+        }
+    }
+
     fn save(&self) -> Result<()> {
         let json = serde_json::to_string_pretty(&self.config()).map_err(|e| YeCryptError::PqcError(e.to_string()))?;
         std::fs::write(self.dir.join(CFG_FILE), json)?;
@@ -74,7 +194,6 @@ pub struct BridgeStatus {
     pub bridge_path: Option<String>,
     pub bridge_found: bool,
     pub hosts: Vec<HostRegistration>,
-    pub chrome_id: String,
     pub extra_ids: Vec<String>,
     pub auto_fill: bool,
     pub firefox_id: String,
@@ -117,6 +236,7 @@ fn manifest_path(dir: &Path, firefox: bool) -> PathBuf {
 
 #[tauri::command]
 pub fn get_browser_bridge_status(state: State<'_, BridgeState>) -> BridgeStatus {
+    state.sync_detected();
     let exe = bridge_exe();
     #[allow(unused_mut)]
     let mut hosts: Vec<HostRegistration> = Vec::new();
@@ -133,7 +253,6 @@ pub fn get_browser_bridge_status(state: State<'_, BridgeState>) -> BridgeStatus 
         bridge_found: exe.as_ref().is_some_and(|p| p.exists()),
         bridge_path: exe.map(|p| p.to_string_lossy().to_string()),
         hosts,
-        chrome_id: CHROME_EXTENSION_ID.to_string(),
         auto_fill: state.auto_fill.load(Ordering::SeqCst),
         extra_ids: state.extra_ids.lock().map(|g| g.clone()).unwrap_or_default(),
         firefox_id: FIREFOX_EXTENSION_ID.to_string(),
@@ -161,7 +280,7 @@ pub fn set_browser_extension_ids(state: State<'_, BridgeState>, ids: Vec<String>
     let mut clean: Vec<String> = Vec::new();
     for raw in ids {
         let id = raw.trim().to_ascii_lowercase();
-        if id.is_empty() || id == CHROME_EXTENSION_ID || clean.contains(&id) {
+        if id.is_empty() || clean.contains(&id) {
             continue;
         }
         if !valid_chrome_id(&id) {
@@ -172,29 +291,12 @@ pub fn set_browser_extension_ids(state: State<'_, BridgeState>, ids: Vec<String>
         }
         clean.push(id);
     }
-    if clean.len() > 10 {
+    if clean.len() > MAX_IDS {
         return Err(YeCryptError::InvalidPath("At most 10 extra IDs.".into()));
     }
     *state.extra_ids.lock().map_err(|_| YeCryptError::PqcError("ids lock".into()))? = clean;
     state.save()?;
-    #[cfg(windows)]
-    {
-        let dir = state.dir.join("native-messaging");
-        if manifest_path(&dir, false).exists() {
-            if let Some(exe) = bridge_exe().filter(|p| p.exists()) {
-                let origins: Vec<String> =
-                    state.chrome_ids().iter().map(|id| format!("chrome-extension://{id}/")).collect();
-                let chromium = json!({
-                    "name": HOST_NAME,
-                    "description": "YeCrypt browser bridge",
-                    "path": exe.to_string_lossy(),
-                    "type": "stdio",
-                    "allowed_origins": origins,
-                });
-                std::fs::write(manifest_path(&dir, false), serde_json::to_string_pretty(&chromium).unwrap_or_default())?;
-            }
-        }
-    }
+    state.rewrite_chromium_manifest();
     Ok(())
 }
 
@@ -213,17 +315,15 @@ pub fn set_browser_hosts(state: State<'_, BridgeState>, install: bool) -> Result
             let exe = bridge_exe().filter(|p| p.exists()).ok_or_else(|| {
                 YeCryptError::InvalidPath("yec-bridge.exe was not found next to YeCrypt.".into())
             })?;
+            state.sync_detected();
+            if state.chrome_ids().is_empty() {
+                return Err(YeCryptError::InvalidPath(
+                    "YeCrypt did not find the extension in Chrome, Edge or Brave. Install it there first (Extensions → Load unpacked, or the store), then register. For another browser, add its ID by hand.".into(),
+                ));
+            }
             std::fs::create_dir_all(&dir)?;
             let path = exe.to_string_lossy().to_string();
-            let origins: Vec<String> =
-                state.chrome_ids().iter().map(|id| format!("chrome-extension://{id}/")).collect();
-            let chromium = json!({
-                "name": HOST_NAME,
-                "description": "YeCrypt browser bridge",
-                "path": path,
-                "type": "stdio",
-                "allowed_origins": origins,
-            });
+            let chromium = chromium_manifest(&exe, &state.chrome_ids());
             let firefox = json!({
                 "name": HOST_NAME,
                 "description": "YeCrypt browser bridge",
@@ -231,7 +331,7 @@ pub fn set_browser_hosts(state: State<'_, BridgeState>, install: bool) -> Result
                 "type": "stdio",
                 "allowed_extensions": [FIREFOX_EXTENSION_ID],
             });
-            std::fs::write(manifest_path(&dir, false), serde_json::to_string_pretty(&chromium).unwrap_or_default())?;
+            std::fs::write(manifest_path(&dir, false), chromium)?;
             std::fs::write(manifest_path(&dir, true), serde_json::to_string_pretty(&firefox).unwrap_or_default())?;
         }
         for b in BROWSERS.iter() {
@@ -250,3 +350,49 @@ pub fn set_browser_hosts(state: State<'_, BridgeState>, install: bool) -> Result
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_only_the_yecrypt_extension_in_browser_preferences() {
+        let prefs = json!({"extensions": {"settings": {
+            "iomjhinjnpbleppaceaoocdncchjhicp": {"manifest": {
+                "name": "YeCrypt",
+                "description": "Companion for the YeCrypt desktop app (Windows): fills logins",
+                "permissions": ["nativeMessaging", "storage"]}},
+            "abcdefghijklmnopabcdefghijklmnop": {"manifest": {
+                "name": "YeCrypt", "description": "A lookalike", "permissions": ["nativeMessaging"]}},
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {"manifest": {
+                "name": "Other", "description": "YeCrypt desktop app", "permissions": ["nativeMessaging"]}},
+            "cccccccccccccccccccccccccccccccc": {"manifest": {
+                "name": "YeCrypt", "description": "YeCrypt desktop app", "permissions": ["storage"]}},
+            "not-an-id": {"manifest": {
+                "name": "YeCrypt", "description": "YeCrypt desktop app", "permissions": ["nativeMessaging"]}}
+        }}});
+        assert_eq!(ids_in_prefs(&prefs, Path::new("nowhere")), vec!["iomjhinjnpbleppaceaoocdncchjhicp".to_string()]);
+        assert!(ids_in_prefs(&json!({}), Path::new("nowhere")).is_empty());
+    }
+
+    #[test]
+    fn reads_the_manifest_from_an_unpacked_folder_and_from_the_store_folder() {
+        let root = std::env::temp_dir().join(format!("yec-detect-{}", std::process::id()));
+        let unpacked = root.join("src");
+        let stored = root.join("Extensions").join("fkijfnoinodhmodiomiipnnmcefdengm").join("0.1.0_0");
+        std::fs::create_dir_all(&unpacked).unwrap();
+        std::fs::create_dir_all(&stored).unwrap();
+        let m = r#"{"name":"YeCrypt","description":"Companion for the YeCrypt desktop app","permissions":["nativeMessaging"]}"#;
+        std::fs::write(unpacked.join("manifest.json"), m).unwrap();
+        std::fs::write(stored.join("manifest.json"), m).unwrap();
+        let prefs = json!({"extensions": {"settings": {
+            "iomjhinjnpbleppaceaoocdncchjhicp": {"path": unpacked.to_string_lossy()},
+            "fkijfnoinodhmodiomiipnnmcefdengm": {"from_webstore": true},
+            "dddddddddddddddddddddddddddddddd": {"path": "missing"}
+        }}});
+        let mut ids = ids_in_prefs(&prefs, &root);
+        ids.sort();
+        assert_eq!(ids, vec!["fkijfnoinodhmodiomiipnnmcefdengm", "iomjhinjnpbleppaceaoocdncchjhicp"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

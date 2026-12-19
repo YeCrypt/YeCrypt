@@ -240,7 +240,9 @@ pub fn run() {
             }
             app.manage(guest::ReadOnlyState::default());
             app.manage(notify::NotifyState::load(app_data_dir.clone()));
-            app.manage(browser_bridge::BridgeState::load(app_data_dir.clone()));
+            let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
+            bridge_state.sync_detected();
+            app.manage(bridge_state);
             notify::spawn_checker(app.handle().clone());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
             at_rest::start_memory_lock_watcher(app.handle().clone());

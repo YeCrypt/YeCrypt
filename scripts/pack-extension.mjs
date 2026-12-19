@@ -9,10 +9,17 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "browser-extension");
 const stage = join(root, "dist-ext");
-const zip = join(root, "yecrypt-extension.zip");
+let zip = join(root, "yecrypt-extension.zip");
 
 rmSync(stage, { recursive: true, force: true });
-rmSync(zip, { force: true });
+// The old zip can be held open by the store's upload page or Explorer (EPERM on Windows). Then pack
+// next to it under a new name instead of failing.
+try {
+  rmSync(zip, { force: true });
+} catch {
+  zip = join(root, `yecrypt-extension-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}.zip`);
+  console.warn(`yecrypt-extension.zip is in use; packing to ${zip} instead.`);
+}
 mkdirSync(stage, { recursive: true });
 // Only what the extension runs. Anything else in the folder (a .pem private key, a .crx, a "Chrome"
 // folder from "Pack extension", scripts, the Firefox manifest, the README) must never reach a store.

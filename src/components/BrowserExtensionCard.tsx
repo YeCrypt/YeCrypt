@@ -124,14 +124,15 @@ export function BrowserExtensionCard() {
           )}
         </div>
         <p className="text-[11px] text-zinc-500">
-          Registration is for your Windows user only. Then load the <span className="text-zinc-300">browser-extension</span> folder in your browser (Chrome: Extensions → Developer mode → Load unpacked). It must have the ID <span className="font-mono text-zinc-300">{st.chromeId}</span>, which its manifest already sets.
+          Registration is for your Windows user only. Install the extension in Chrome, Edge or Brave (Extensions → Developer mode → Load unpacked,
+          or the store). YeCrypt finds it by itself and allows its ID; this page updates when you open it. Press Register once.
         </p>
       </div>
 
       <div className="space-y-2 rounded-xl border border-zinc-800 bg-black/40 p-3.5">
         <p className="text-xs font-medium text-zinc-300">Other extension IDs</p>
         <p className="text-[11px] text-zinc-500">
-          A build published in a store gets its own ID. Add it here so the app accepts it, then register again if needed.
+          IDs the app accepts. They are detected automatically; add one by hand only for another Chromium browser.
         </p>
         {st.extraIds.map((id) => (
           <div key={id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900 px-3 py-1.5">

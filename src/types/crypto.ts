@@ -1350,7 +1350,6 @@ export interface BrowserBridgeStatus {
   bridgePath: string | null;
   bridgeFound: boolean;
   hosts: { browser: string; registered: boolean }[];
-  chromeId: string;
   extraIds: string[];
   autoFill: boolean;
   firefoxId: string;

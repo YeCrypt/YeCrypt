@@ -30,8 +30,8 @@ use crate::vault::KeyVault;
 
 pub const CFG_FILE: &str = "browser_bridge.json";
 
-/// IDs the browser must report. The Chromium one comes from the `key` in the extension manifest.
-pub const CHROME_EXTENSION_ID: &str = "iomjhinjnpbleppaceaoocdncchjhicp";
+/// The Firefox add-on ID. There is no built-in Chromium ID: the extension has no fixed key, so the
+/// browser gives it an ID of its own and the person adds it in Settings → Browser Extension.
 pub const FIREFOX_EXTENSION_ID: &str = "yecrypt-bridge@yecrypt.app";
 
 /// Default idle time of an extension session, in minutes.
@@ -63,9 +63,7 @@ pub fn valid_chrome_id(id: &str) -> bool {
 }
 
 pub fn allowed_chrome_ids(cfg: &Config) -> Vec<String> {
-    let mut v = vec![CHROME_EXTENSION_ID.to_string()];
-    v.extend(cfg.extra_ids.iter().filter(|i| valid_chrome_id(i)).cloned());
-    v
+    cfg.extra_ids.iter().filter(|i| valid_chrome_id(i)).cloned().collect()
 }
 
 #[derive(Clone)]
@@ -770,7 +768,7 @@ mod tests {
 
     #[test]
     fn extension_ids_are_validated() {
-        assert!(valid_chrome_id(CHROME_EXTENSION_ID));
+        assert!(valid_chrome_id("iomjhinjnpbleppaceaoocdncchjhicp"));
         assert!(!valid_chrome_id("short"));
         assert!(!valid_chrome_id("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
     }
@@ -817,7 +815,7 @@ mod tests {
     #[test]
     fn works_on_its_own_with_its_own_session() {
         let dir = temp("standalone");
-        std::fs::write(dir.join(CFG_FILE), r#"{"enabled":true}"#).unwrap();
+        std::fs::write(dir.join(CFG_FILE), r#"{"enabled":true,"extra_ids":["iomjhinjnpbleppaceaoocdncchjhicp"]}"#).unwrap();
         let kp = crate::crypto::pqc::generate_hybrid_keypair("K", None).unwrap();
         let vault = KeyVault::load(dir.clone()).unwrap();
         vault.add(kp.clone()).unwrap();
