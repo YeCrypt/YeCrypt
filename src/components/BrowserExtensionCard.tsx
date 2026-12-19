@@ -68,11 +68,12 @@ export function BrowserExtensionCard() {
         <span>
           Skip the passphrase, and allow automatic fill on page load
           <span className="mt-1 block text-[11px] text-zinc-500">
-            Everything is done in the extension popup, never in this window. With the Master Lock on, the popup asks for its
-            passphrase before each fill; turn this on to stop asking. It is also required for the popup's "fill automatically
-            when a page loads" switch, which only fills when exactly one login matches an HTTPS site. A key passphrase is asked
-            once in the popup and then remembered until the screen locks. YeCrypt must be running and its screen unlocked.
-            Every fill is logged in the Access Report.
+            The extension works on its own: YeCrypt does not need to be open, and locking this window does not lock the
+            extension. The Master Lock passphrase is typed in the popup, which starts a session of its own that ends after the
+            idle time you pick there, with "Lock now", or when the browser closes. Key passphrases are kept in memory for that
+            session only. A vault encrypted at rest always asks for the passphrase. Turning this on skips the passphrase when
+            the vault is not encrypted at rest, and allows the popup's "fill automatically when a page loads" switch, which
+            only fills when exactly one login matches an HTTPS site. Every fill is logged in the Access Report.
           </span>
         </span>
       </label>

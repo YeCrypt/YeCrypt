@@ -70,6 +70,7 @@ pub const PROTECTED_FILES: &[&str] = &[
     "rotation_policy.json",
     "sync_base.json",
     "access_log.json",
+    "access_external.json",
     "integrity_rollback.json",
     "backup_schedule.json",
     "vault_trash.json",

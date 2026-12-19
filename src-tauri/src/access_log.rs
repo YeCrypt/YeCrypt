@@ -5,7 +5,7 @@
 //! encrypted with the rest of the vault when encryption at rest is on.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Local, Timelike, Utc};
@@ -16,6 +16,12 @@ use crate::error::Result;
 use crate::lock::MasterLockState;
 
 const FILE: &str = "access_log.json";
+/// Reveals made by the browser extension host while this app may not be running. The app merges them.
+const EXTERNAL_FILE: &str = "access_external.json";
+/// Failed unlocks from the host, written in the clear because the vault is locked at that point.
+/// Holds no secret: a time and a fixed label.
+const EXTERNAL_FAILED_FILE: &str = "access_failed_ext.json";
+const MAX_EXTERNAL: usize = 1000;
 const MAX_EVENTS: usize = 5000;
 
 /// Failed unlocks that happen before the vault state exists (a cold start with encrypted files)
@@ -104,6 +110,57 @@ pub struct AccessLog {
 }
 
 impl AccessLog {
+    /// Appends one event from a process that is not the app (the browser extension host). Never
+    /// fails the caller. The app folds these into its log the next time it reads or writes it.
+    pub fn append_external(dir: &Path, kind: &str, item_id: &str, label: &str, action: &str) {
+        let failed = kind == "unlock";
+        let path = dir.join(if failed { EXTERNAL_FAILED_FILE } else { EXTERNAL_FILE });
+        let mut events: Vec<AccessEvent> = crate::at_rest::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        events.push(AccessEvent {
+            at: Utc::now().to_rfc3339(),
+            kind: kind.to_string(),
+            item_id: item_id.to_string(),
+            label: label.chars().take(120).collect(),
+            action: action.to_string(),
+            decoy: false,
+        });
+        let excess = events.len().saturating_sub(MAX_EXTERNAL);
+        events.drain(..excess);
+        let Ok(json) = serde_json::to_string(&events) else { return };
+        let _ = if failed { std::fs::write(&path, json) } else { crate::at_rest::write(&path, json) };
+    }
+
+    /// Folds what the extension host logged into this log.
+    fn drain_external(&self) {
+        let Some(dir) = self.path.parent() else { return };
+        let mut incoming: Vec<AccessEvent> = Vec::new();
+        for name in [EXTERNAL_FILE, EXTERNAL_FAILED_FILE] {
+            let p = dir.join(name);
+            if !p.exists() {
+                continue;
+            }
+            let Ok(raw) = crate::at_rest::read_to_string(&p) else { continue };
+            if let Ok(mut v) = serde_json::from_str::<Vec<AccessEvent>>(&raw) {
+                incoming.append(&mut v);
+            }
+            let _ = std::fs::remove_file(&p);
+        }
+        if incoming.is_empty() {
+            return;
+        }
+        incoming.sort_by(|a, b| a.at.cmp(&b.at));
+        if let Ok(mut g) = self.events.lock() {
+            g.extend(incoming);
+            g.sort_by(|a, b| a.at.cmp(&b.at));
+            let excess = g.len().saturating_sub(MAX_EVENTS);
+            g.drain(..excess);
+            self.persist(&g);
+        }
+    }
+
     pub fn attach_decoys(&self, store: crate::decoys::DecoyStore, app: AppHandle) {
         let _ = self.decoys.set((store, app));
     }
@@ -171,6 +228,7 @@ impl AccessLog {
     /// Records one access. Never fails the caller: a log problem must not block opening a secret.
     pub fn record(&self, kind: &str, item_id: &str, label: &str, action: &str) {
         let decoy = self.decoys.get().is_some_and(|(s, _)| s.contains(kind, item_id));
+        self.drain_external();
         let Ok(mut g) = self.events.lock() else { return };
         g.push(AccessEvent {
             at: Utc::now().to_rfc3339(),
@@ -193,6 +251,7 @@ impl AccessLog {
 
     /// Events inside the window, oldest first.
     pub fn events_within(&self, window_days: u32) -> Vec<AccessEvent> {
+        self.drain_external();
         let since = Utc::now() - Duration::days(i64::from(window_days.clamp(1, 3650)));
         self.events
             .lock()
@@ -201,6 +260,7 @@ impl AccessLog {
     }
 
     pub fn clear(&self) -> usize {
+        self.drain_external();
         let Ok(mut g) = self.events.lock() else { return 0 };
         let n = g.len();
         g.clear();
@@ -209,6 +269,7 @@ impl AccessLog {
     }
 
     pub fn report(&self, window_days: u32) -> AccessReport {
+        self.drain_external();
         let events = self.events.lock().map(|g| g.clone()).unwrap_or_default();
         let hour = |t: &DateTime<Utc>| t.with_timezone(&Local).hour();
         let mut report = build_report(&events, window_days, Utc::now(), &hour);
@@ -641,7 +702,8 @@ mod tests {
         log.record("password", "*bulk*", "Unlock all (2310 entries)", "reveal");
         let r = log.report(7);
         assert_eq!(r.total_events, 1);
-        assert!(r.alerts.is_empty(), "no volume alert for one bulk event");
+        // The night-use alert depends on the clock the test runs at; only volume matters here.
+        assert!(!r.alerts.iter().any(|a| a.title.contains("was opened") || a.title.contains("were revealed")), "no volume alert for one bulk event: {:?}", r.alerts.iter().map(|a| &a.title).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(dir);
     }
 
