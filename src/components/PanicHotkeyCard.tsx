@@ -38,7 +38,7 @@ export function PanicHotkeyCard() {
   return (
     <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
       <div className="flex items-center gap-2.5">
-        <Siren className="h-5 w-5 text-rose-400" />
+        <Siren className="h-5 w-5 shrink-0 text-rose-400" />
         <div>
           <h3 className="text-sm font-semibold text-white">Panic shortcut</h3>
           <p className="text-xs text-zinc-400">

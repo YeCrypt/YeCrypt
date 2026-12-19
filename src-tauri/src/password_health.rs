@@ -68,6 +68,16 @@ pub struct ReuseGroup {
     pub entries: Vec<EntryRef>,
 }
 
+/// A login for a site that supports passkeys, with no passkey stored for that site yet.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyReady {
+    #[serde(flatten)]
+    pub entry: EntryRef,
+    /// The site's name, as the built-in list knows it.
+    pub site: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OldEntry {
@@ -108,6 +118,8 @@ pub struct PasswordHealthReport {
     pub weak: Vec<WeakEntry>,
     pub reused: Vec<ReuseGroup>,
     pub old: Vec<OldEntry>,
+    /// Suggestions only: they do not change the score.
+    pub passkey_ready: Vec<PasskeyReady>,
     pub totp: TotpBackupStatus,
     pub breached: Vec<BreachedEntry>,
     pub breach_check: BreachCheck,
@@ -212,6 +224,7 @@ pub fn analyze_with_breaches(
     reused.sort_by(|a, b| b.entries.len().cmp(&a.entries.len()));
 
     weak.sort_by_key(|w| w.score);
+    let passkey_ready = passkey_ready(entries);
     old.sort_by(|a, b| b.age_days.cmp(&a.age_days));
 
     let totp = totp_status(otps, last_backup);
@@ -273,10 +286,35 @@ pub fn analyze_with_breaches(
         weak,
         reused,
         old,
+        passkey_ready,
         totp,
         breached,
         breach_check,
     }
+}
+
+/// Logins on sites that offer passkeys where this vault holds no passkey for the site yet. A login
+/// that is itself a stored passkey is never suggested.
+fn passkey_ready(entries: &[DecryptedPasswordEntry]) -> Vec<PasskeyReady> {
+    use crate::passkey::{known_passkey_site, site_of, CATEGORY};
+    let have: std::collections::HashSet<String> = entries
+        .iter()
+        .filter(|e| e.category == CATEGORY)
+        .filter_map(|e| site_of(&e.url))
+        .collect();
+    let mut out: Vec<PasskeyReady> = entries
+        .iter()
+        .filter(|e| e.category != CATEGORY && !e.password.is_empty())
+        .filter_map(|e| {
+            let site = known_passkey_site(&e.url)?;
+            if have.contains(&site_of(&e.url)?) {
+                return None;
+            }
+            Some(PasskeyReady { entry: entry_ref(e), site: site.to_string() })
+        })
+        .collect();
+    out.sort_by(|a, b| a.site.cmp(&b.site).then_with(|| a.entry.username.cmp(&b.entry.username)));
+    out
 }
 
 #[derive(Clone, Serialize)]
@@ -366,6 +404,27 @@ mod tests {
             created_at: updated.to_rfc3339(),
             updated_at: updated.to_rfc3339(),
         }
+    }
+
+    #[test]
+    fn suggests_passkeys_only_where_the_site_supports_them_and_none_is_stored() {
+        let now = Utc::now();
+        let mk = |id: &str, url: &str, category: &str| {
+            let mut e = entry(id, "x", "Str0ng-and-long-enough-1!", now);
+            e.url = url.into();
+            e.category = category.into();
+            e
+        };
+        let entries = vec![
+            mk("a", "https://github.com/login", "Login"),
+            mk("b", "https://accounts.google.com", "Login"),
+            mk("c", "https://google.com", "Passkey"),
+            mk("d", "https://example.org", "Login"),
+            mk("e", "", "Login"),
+        ];
+        let r = analyze(&entries, 5, &[], None, now, 180);
+        let sites: Vec<&str> = r.passkey_ready.iter().map(|p| p.site.as_str()).collect();
+        assert_eq!(sites, vec!["GitHub"], "Google already has a passkey; example.org and no url are unknown");
     }
 
     fn otp(id: &str, created: DateTime<Utc>) -> OtpCodeView {

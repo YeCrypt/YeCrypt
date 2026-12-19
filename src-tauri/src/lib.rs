@@ -43,6 +43,7 @@ pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod panic_hotkey;
+pub mod proximity;
 pub mod passkey;
 pub mod updater;
 pub mod hello;
@@ -261,6 +262,14 @@ pub fn run() {
                 });
             }
             app.manage(context_lock);
+            let proximity = proximity::ProximityState::load(app_data_dir.clone());
+            {
+                let handle = app.handle().clone();
+                proximity::start_monitor(proximity.clone(), move |reason| {
+                    let _ = handle.emit("context-lock", reason);
+                });
+            }
+            app.manage(proximity);
             let hotkey = panic_hotkey::PanicHotkeyState::load(app_data_dir.clone());
             panic_hotkey::apply(app.handle(), &hotkey);
             app.manage(hotkey);
@@ -596,6 +605,9 @@ pub fn run() {
             panic_hotkey::set_panic_hotkey,
             commands::get_context_lock,
             commands::set_context_lock,
+            proximity::get_proximity_lock,
+            proximity::set_proximity_lock,
+            proximity::list_bluetooth_devices,
             commands::enable_biometric_unlock,
             commands::disable_biometric_unlock,
             commands::unlock_with_biometric,

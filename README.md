@@ -97,7 +97,7 @@ Key material lives in zeroizing buffers.
 ## Audit
 
 - **Security Audit**: security score with signed `.md` / `.json` reports (`.yecsig`).
-- **Password Health**: weak, reused and stale passwords, 2FA backup coverage and an optional breach check (k-anonymity, so no password leaves the device).
+- **Password Health**: weak, reused and stale passwords, 2FA backup coverage and an optional breach check (k-anonymity, so no password leaves the device). It also lists logins on sites that offer passkeys, from a built-in list, as a suggestion that does not affect the score.
 - **Rotation Reminders**: age policy for passwords and PQC / signing keys, with snooze and a sidebar badge. Needs no decryption.
 - **Password Checker**: offline strength and entropy check.
 - **Access Report**: detects bursts, high volume, night-time use and failed unlocks, with a way to mark alerts as resolved. Export it, or the whole audit bundle, signed.
@@ -112,6 +112,7 @@ Key material lives in zeroizing buffers.
 - **Encryption at rest**: each vault file is encrypted with XChaCha20-Poly1305. The vault key is wrapped by the passphrase, the recovery key, Windows Hello or a FIDO2 key.
 - **Recovery key**: printable code and QR to reset the Master Lock, optionally split with Shamir. Single use, and only an Argon2id hash is stored.
 - **Auto-lock**: on inactivity, on sleep, on Windows session lock and on network loss, plus memory auto-lock.
+- **Proximity lock**: locks when a paired Bluetooth device (your phone) that was connected disconnects for a time you choose. Windows only; it knows connected or not, not distance.
 - **Panic lock** (`Ctrl+Shift+L`): clears the clipboard, wipes sessions and temp files, and cancels running tasks.
 - **Global panic shortcut** (default `Ctrl+Alt+Shift+L`, configurable): the same, from any program, and it also ends the browser extension's session.
 - **Updates**: manual check against GitHub releases; packages are installed only if their signature matches the key in the app. See [`RELEASING.md`](RELEASING.md).

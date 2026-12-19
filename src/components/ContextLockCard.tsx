@@ -56,7 +56,7 @@ export function ContextLockCard({ lockCfg }: { lockCfg: LockConfigPublic }) {
   return (
     <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
       <div className="flex items-center gap-2.5">
-        <MonitorSmartphone className="h-5 w-5 text-cyan-400" />
+        <MonitorSmartphone className="h-5 w-5 shrink-0 text-cyan-400" />
         <div>
           <h3 className="text-sm font-semibold text-white">Lock automatically on…</h3>
           <p className="text-xs text-zinc-400">

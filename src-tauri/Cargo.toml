@@ -71,7 +71,10 @@ p256 = { version = "0.13", features = ["ecdsa"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
+  "Devices_Bluetooth",
+  "Devices_Enumeration",
   "Foundation",
+  "Foundation_Collections",
   "Security_Credentials_UI",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",

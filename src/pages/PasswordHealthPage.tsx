@@ -7,6 +7,7 @@ import {
   Copy,
   Globe,
   HeartPulse,
+  KeyRound,
   Loader2,
   ShieldAlert,
   ShieldCheck,
@@ -493,6 +494,27 @@ export function PasswordHealthPage() {
                 onOpen={openVault}
               />
             ))}
+          </Section>
+
+          <Section
+            title="Passkey available"
+            icon={KeyRound}
+            count={report.passkeyReady.length}
+            emptyText="No login here is on a site known to offer passkeys."
+          >
+            {report.passkeyReady.map((p) => (
+              <Row
+                key={p.id}
+                title={p.service}
+                subtitle={`${p.username} · ${p.site} lets you sign in with a passkey`}
+                onOpen={openVault}
+              />
+            ))}
+            <li className="text-[11px] leading-relaxed text-zinc-500">
+              A suggestion that does not change the score. Create the passkey on the site&apos;s security
+              page; with the browser extension on, YeCrypt offers to save it. The list of sites is built
+              in and can be out of date, so a site missing here may offer passkeys too.
+            </li>
           </Section>
 
           <Section

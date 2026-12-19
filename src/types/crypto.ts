@@ -367,6 +367,22 @@ export interface EnableAtRestResult {
   recoveryReset: boolean;
 }
 
+export interface ProximityStatus {
+  enabled: boolean;
+  deviceId: string;
+  deviceName: string;
+  awaySeconds: number;
+  supported: boolean;
+  /** Whether the chosen device is connected right now; null when unknown. */
+  connected: boolean | null;
+}
+
+export interface BluetoothDeviceInfo {
+  id: string;
+  name: string;
+  connected: boolean;
+}
+
 export interface ContextLockStatus {
   onSleep: boolean;
   onSessionLock: boolean;
@@ -994,6 +1010,10 @@ export interface ReuseGroup {
   entries: HealthEntryRef[];
 }
 
+export interface PasskeyReady extends HealthEntryRef {
+  site: string;
+}
+
 export interface OldEntry extends HealthEntryRef {
   ageDays: number;
   updatedAt: string;
@@ -1032,6 +1052,7 @@ export interface PasswordHealthReport {
   weak: WeakEntry[];
   reused: ReuseGroup[];
   old: OldEntry[];
+  passkeyReady: PasskeyReady[];
   totp: TotpBackupStatus;
   breached: BreachedEntry[];
   breachCheck: BreachCheck;

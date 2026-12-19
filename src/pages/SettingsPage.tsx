@@ -29,6 +29,7 @@ import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { PanicHotkeyCard } from "../components/PanicHotkeyCard";
+import { ProximityLockCard } from "../components/ProximityLockCard";
 import { UpdateCard } from "../components/UpdateCard";
 import { GuestModeCard } from "../components/GuestModeCard";
 import { useMasterConfirm } from "../components/MasterConfirm";
@@ -820,6 +821,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       <ContextLockCard lockCfg={lockCfg} />
       <PanicHotkeyCard />
+      <ProximityLockCard />
       <UpdateCard />
 
       {/* Dedicated Self-Destroy Section */}

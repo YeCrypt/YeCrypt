@@ -50,6 +50,8 @@ import type {
   PasswordVersionView,
   ReadOnlyStatus,
   ContextLockStatus,
+  ProximityStatus,
+  BluetoothDeviceInfo,
   PanicHotkeyStatus,
   UpdateInfo,
   EnableAtRestResult,
@@ -644,6 +646,10 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
+  getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),
+  setProximityLock: (cfg: { enabled: boolean; deviceId: string; deviceName: string; awaySeconds: number }) =>
+    invoke<ProximityStatus>("set_proximity_lock", cfg),
+  listBluetoothDevices: () => invoke<BluetoothDeviceInfo[]>("list_bluetooth_devices"),
   getContextLock: () => invoke<ContextLockStatus>("get_context_lock"),
   setContextLock: (cfg: { onSleep: boolean; onSessionLock: boolean; onNetworkLoss: boolean }) =>
     invoke<ContextLockStatus>("set_context_lock", cfg),

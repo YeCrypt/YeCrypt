@@ -13,6 +13,51 @@ use sha2::{Digest, Sha256};
 /// Category of the vault record that holds a passkey.
 pub const CATEGORY: &str = "Passkey";
 
+/// Sites known to let people sign in with a passkey, by registrable domain. It is a hint for the
+/// health report, not a promise: the list is built in, never fetched, and ages. A site missing here
+/// may still support passkeys, and the report says so.
+const PASSKEY_SITES: &[(&str, &str)] = &[
+    ("google.com", "Google"),
+    ("github.com", "GitHub"),
+    ("microsoft.com", "Microsoft"),
+    ("live.com", "Microsoft"),
+    ("microsoftonline.com", "Microsoft"),
+    ("apple.com", "Apple"),
+    ("icloud.com", "Apple"),
+    ("amazon.com", "Amazon"),
+    ("paypal.com", "PayPal"),
+    ("ebay.com", "eBay"),
+    ("shopify.com", "Shopify"),
+    ("linkedin.com", "LinkedIn"),
+    ("x.com", "X"),
+    ("twitter.com", "X"),
+    ("facebook.com", "Facebook"),
+    ("instagram.com", "Instagram"),
+    ("adobe.com", "Adobe"),
+    ("dropbox.com", "Dropbox"),
+    ("cloudflare.com", "Cloudflare"),
+    ("stripe.com", "Stripe"),
+    ("uber.com", "Uber"),
+    ("nintendo.com", "Nintendo"),
+    ("playstation.com", "PlayStation"),
+    ("tiktok.com", "TikTok"),
+    ("coinbase.com", "Coinbase"),
+    ("godaddy.com", "GoDaddy"),
+    ("kayak.com", "KAYAK"),
+];
+
+/// The name of the site when `url` belongs to one known to support passkeys.
+pub fn known_passkey_site(url: &str) -> Option<&'static str> {
+    let (host, _) = crate::bridge_core::host_of(url)?;
+    let site = crate::bridge_core::registrable(&host);
+    PASSKEY_SITES.iter().find(|(d, _)| *d == site).map(|(_, n)| *n)
+}
+
+/// The registrable domain of an address, for comparing a login with a stored passkey.
+pub fn site_of(url: &str) -> Option<String> {
+    crate::bridge_core::host_of(url).map(|(h, _)| crate::bridge_core::registrable(&h))
+}
+
 pub fn b64u(bytes: &[u8]) -> String {
     B64U.encode(bytes)
 }
