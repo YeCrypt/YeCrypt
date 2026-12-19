@@ -5,10 +5,12 @@ import {
   Check,
   Copy,
   Download,
+  FilePenLine,
   FolderSearch,
   KeyRound,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   Search,
   ShieldAlert,
@@ -52,6 +54,9 @@ function parseEnvVars(content: string): Array<{ key: string; value: string }> {
   }
   return vars;
 }
+
+const ACTION_BTN =
+  "inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-cyan-500/40 hover:text-cyan-300";
 
 export function EnvVaultPage() {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
@@ -823,7 +828,7 @@ export function EnvVaultPage() {
                           void copy(`full-${dec.id}`, dec.content);
                           void api.logSecretCopy("env", dec.id, dec.projectName);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                        className={ACTION_BTN}
                       >
                         {copiedId === `full-${dec.id}` ? (
                           <>
@@ -832,7 +837,7 @@ export function EnvVaultPage() {
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                            <Copy className="h-3.5 w-3.5" />
                             Copy Full .env
                           </>
                         )}
@@ -840,9 +845,9 @@ export function EnvVaultPage() {
                       <button
                         type="button"
                         onClick={() => void handleExportEnv(dec)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                        className={ACTION_BTN}
                       >
-                        <Download className="h-3.5 w-3.5 text-indigo-400" />
+                        <Download className="h-3.5 w-3.5" />
                         Restore .env
                       </button>
                       <button
@@ -851,15 +856,17 @@ export function EnvVaultPage() {
                           setRenamingId(dec.id);
                           setRenameValue(dec.projectName);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                        className={ACTION_BTN}
                       >
+                        <Pencil className="h-3.5 w-3.5" />
                         Rename
                       </button>
                       <button
                         type="button"
                         onClick={() => startEdit(dec)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                        className={ACTION_BTN}
                       >
+                        <FilePenLine className="h-3.5 w-3.5" />
                         Edit
                       </button>
                     </>
