@@ -41,5 +41,4 @@ dist-ext/
 yecrypt-extension.zip
 
 # Ignore browsers extensions
-scripts/
 browser-extension/
