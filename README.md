@@ -133,6 +133,7 @@ Chrome / Chromium and Firefox extension (`browser-extension/`) that fills logins
 - Talks to the open app through a native messaging host (`yec-bridge`) over loopback, with a per-run token.
 - Master Lock and key passphrases are asked in the extension popup, never in the page.
 - Optional in-page button on password, number and digit-filtered text fields.
+- Saves new logins typed on a site (username, email and password) into the Password Vault, and updates changed passwords.
 - Optional auto-fill on page load.
 - Every fill is recorded in the Access Report.
 

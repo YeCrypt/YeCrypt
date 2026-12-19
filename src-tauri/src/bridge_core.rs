@@ -284,7 +284,7 @@ impl Host {
 
         match op {
             "ping" => json!({ "ok": true, "locked": !open, "gated": gated }),
-            "list" | "fill" => {
+            "list" | "fill" | "save" => {
                 let auto = flag(req, "auto");
                 if !open {
                     if auto {
@@ -306,7 +306,11 @@ impl Host {
                     s.last = Some(Instant::now());
                 }
                 let Some(ctx) = open_ctx(&dir) else { return err("Could not read the vault.") };
-                if op == "list" { op_list(&mut s, &ctx, req) } else { op_fill(&mut s, &ctx, &cfg, req) }
+                match op {
+                    "list" => op_list(&mut s, &ctx, req),
+                    "save" => op_save(&mut s, &ctx, req, decoy),
+                    _ => op_fill(&mut s, &ctx, &cfg, req),
+                }
             }
             _ => err("Unknown request."),
         }
@@ -570,6 +574,108 @@ fn op_list(s: &mut Session, ctx: &Ctx, req: &Value) -> Value {
     })
 }
 
+/// `https://host[:port]` of a page address: what is stored as the login's site.
+fn origin_of(url: &str) -> String {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    format!("{}://{}", scheme.to_ascii_lowercase(), host_port.to_ascii_lowercase())
+}
+
+/// A readable name for a site that was saved without one: `mail.google.com` becomes `Google`.
+fn default_service(host: &str) -> String {
+    let label = registrable(host).split('.').next().unwrap_or("").to_string();
+    let mut c = label.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => host.to_string(),
+    }
+}
+
+/// Saves the login typed on a site, or updates the password of one that is already saved.
+fn op_save(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
+    if decoy {
+        return err("Saving is not available in this vault.");
+    }
+    let url = req.get("url").and_then(Value::as_str).unwrap_or("");
+    let Some((host, secure)) = page_host(url) else { return err("This page can't be saved.") };
+    if !secure && !is_local(&host) && !flag(req, "insecureOk") {
+        return need("insecure", "This page is not using HTTPS. Save the login anyway?");
+    }
+    let Some(password) = str_field(req, "password", 4096) else { return err("Enter a password.") };
+    let username = req.get("username").and_then(Value::as_str).unwrap_or("").trim();
+    if username.len() > 320 {
+        return err("That username is too long.");
+    }
+    let service = str_field(req, "service", 120).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| default_service(&host));
+
+    // Is this login already saved? Reading the saved ones may need a key passphrase.
+    let supplied = str_field(req, "keyId", 64).zip(str_field(req, "keyPass", 1024));
+    if let Err(e) = ensure_index(s, ctx, supplied) {
+        return index_error(e);
+    }
+    let Ok(records) = ctx.passwords.snapshot() else { return err("Could not read the vault.") };
+    let same_user = |l: &LoginCandidate| l.username.trim().eq_ignore_ascii_case(username);
+    let existing = collect_logins(s, &records, &host)
+        .into_iter()
+        .find(|(k, l)| *k != MatchKind::Name && same_user(l))
+        .map(|(_, l)| l);
+
+    let (id_opt, key, service, url_saved, category, notes) = if let Some(l) = existing {
+        let Ok(key) = ctx.vault.get(&l.key_id) else { return err("Key not found.") };
+        let key_pass = if key.has_passphrase { s.key_pass.get(&l.key_id).cloned() } else { None };
+        let Ok(old) = ctx.passwords.decrypt_entry(&l.id, &key, key_pass.as_deref(), "") else {
+            return err("Could not open the saved login.");
+        };
+        if old.password == password {
+            return json!({ "ok": true, "saved": false, "unchanged": true, "service": old.service });
+        }
+        if !flag(req, "overwrite") {
+            return need(
+                "overwrite",
+                &format!("A login for {} on {host} is already saved with another password. Replace it?", if username.is_empty() { "this account" } else { username }),
+            );
+        }
+        let url = if old.url.is_empty() { origin_of(url) } else { old.url.clone() };
+        (Some(l.id), key, old.service, url, old.category, old.notes)
+    } else {
+        let keys = ctx.vault.list().unwrap_or_default();
+        let chosen = match str_field(req, "keyId", 64).filter(|id| keys.iter().any(|k| k.id == *id)) {
+            Some(id) => id.to_string(),
+            None => match keys.as_slice() {
+                [] => return err("Create a key in YeCrypt first (PQC Key Vault)."),
+                [one] => one.id.clone(),
+                many => {
+                    // The key most of the saved logins use, else ask.
+                    let mut count: HashMap<&str, usize> = HashMap::new();
+                    for r in &records {
+                        *count.entry(r.key_id.as_str()).or_default() += 1;
+                    }
+                    match many.iter().filter_map(|k| count.get(k.id.as_str()).map(|n| (n, &k.id))).max() {
+                        Some((_, id)) => id.clone(),
+                        None => {
+                            let list: Vec<Value> = many.iter().map(|k| json!({ "id": k.id, "label": k.label })).collect();
+                            return json!({ "ok": false, "need": "pickKey", "error": "Which key should protect this login?", "keys": list });
+                        }
+                    }
+                }
+            },
+        };
+        let Ok(key) = ctx.vault.get(&chosen) else { return err("Key not found.") };
+        (None, key, service, origin_of(url), "Login".to_string(), String::new())
+    };
+
+    let updated = id_opt.is_some();
+    match ctx.passwords.save_entry(&key, "", id_opt, &service, username, password, &url_saved, &category, &notes) {
+        Ok(meta) => {
+            s.index.remove(&meta.id);
+            json!({ "ok": true, "saved": true, "updated": updated, "service": service })
+        }
+        Err(e) => err(&format!("Could not save: {e}")),
+    }
+}
+
 fn op_fill(s: &mut Session, ctx: &Ctx, cfg: &Config, req: &Value) -> Value {
     let url = req.get("url").and_then(Value::as_str).unwrap_or("");
     let Some((host, secure)) = page_host(url) else { return err("This page can't be filled.") };
@@ -754,6 +860,26 @@ mod tests {
         assert!(events.iter().any(|e| e.kind == "password" && e.action == "reveal" && e.label.contains("example.com")));
         assert!(events.iter().any(|e| e.kind == "unlock" && e.action == "failed"));
         assert!(!dir.join("access_external.json").exists());
+
+        // Saving a new login, then a changed password for it.
+        let save = |h: &Host, extra: Value| {
+            let mut r = json!({ "op": "save", "url": "https://shop.test.org/signin", "username": "bob@x.com", "password": "First-Pw-1" });
+            r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            h.handle(ORIGIN, &r)
+        };
+        let saved = save(&host, json!({ "service": "Shop" }));
+        assert_eq!(saved["saved"], true, "{saved}");
+        assert_eq!(save(&host, json!({}))["unchanged"], true, "same password is not saved twice");
+        let changed = save(&host, json!({ "password": "Second-Pw-2" }));
+        assert_eq!(changed["need"], "overwrite", "{changed}");
+        let replaced = save(&host, json!({ "password": "Second-Pw-2", "overwrite": true }));
+        assert_eq!(replaced["updated"], true, "{replaced}");
+        let shop = host.handle(ORIGIN, &json!({ "op": "list", "url": "https://shop.test.org/" }));
+        assert_eq!(shop["logins"].as_array().unwrap().len(), 1);
+        let sid = shop["logins"][0]["id"].as_str().unwrap().to_string();
+        let got = host.handle(ORIGIN, &json!({ "op": "fill", "url": "https://shop.test.org/", "entryId": sid }));
+        assert_eq!(got["password"], "Second-Pw-2");
+        assert_eq!(got["username"], "bob@x.com");
 
         // Locking ends the session; the vault needs the passphrase again.
         assert_eq!(host.handle(ORIGIN, &json!({ "op": "lock" }))["ok"], true);

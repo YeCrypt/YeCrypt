@@ -111,6 +111,9 @@ pub struct DecryptedPasswordEntry {
 pub struct PasswordVault {
     file_path: PathBuf,
     records: Arc<Mutex<Vec<EncryptedPasswordRecord>>>,
+    /// Modified time of the file when it was last read or written here. Another process (the browser
+    /// extension host) may save to the same file, so a change is picked up before each use.
+    seen: Arc<Mutex<Option<std::time::SystemTime>>>,
 }
 
 fn derive_password_entry_key(
@@ -213,23 +216,50 @@ impl PasswordVault {
         } else {
             Vec::new()
         };
+        let seen = Arc::new(Mutex::new(fs::metadata(&file_path).and_then(|m| m.modified()).ok()));
         Ok(Self {
             file_path,
             records: Arc::new(Mutex::new(records)),
+            seen,
         })
+    }
+
+    fn file_mtime(&self) -> Option<std::time::SystemTime> {
+        fs::metadata(&self.file_path).and_then(|m| m.modified()).ok()
+    }
+
+    /// Locks the records after reloading them if another process changed the file.
+    fn lock_records(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Vec<EncryptedPasswordRecord>>> {
+        let now = self.file_mtime();
+        let seen = self.seen.lock().map(|g| *g).unwrap_or(now);
+        if seen != now {
+            if let Some(fresh) = crate::at_rest::read_to_string(&self.file_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<EncryptedPasswordRecord>>(&raw).ok())
+            {
+                if let Ok(mut g) = self.records.lock() {
+                    *g = fresh;
+                    if let Ok(mut s) = self.seen.lock() {
+                        *s = now;
+                    }
+                }
+            }
+        }
+        self.records.lock()
     }
 
     fn persist(&self, records: &[EncryptedPasswordRecord]) -> Result<()> {
         let json = serde_json::to_string_pretty(records)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
         crate::at_rest::write(&self.file_path, json)?;
+        if let Ok(mut s) = self.seen.lock() {
+            *s = self.file_mtime();
+        }
         Ok(())
     }
 
     pub fn list_metadata(&self) -> Result<Vec<PasswordEntryMetadata>> {
-        let guard = self
-            .records
-            .lock()
+        let guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         Ok(guard
             .iter()
@@ -313,9 +343,7 @@ impl PasswordVault {
             )
             .map_err(|_| YeCryptError::AuthenticationFailed)?;
 
-        let mut guard = self
-            .records
-            .lock()
+        let mut guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
 
         let created_at = guard
@@ -376,9 +404,7 @@ impl PasswordVault {
         entry_passphrase: &str,
     ) -> Result<DecryptedPasswordEntry> {
         let rec = {
-            let guard = self
-                .records
-                .lock()
+            let guard = self.lock_records()
                 .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
             guard
                 .iter()
@@ -423,9 +449,7 @@ impl PasswordVault {
         entry_passphrase: &str,
     ) -> Result<Vec<PasswordVersionView>> {
         let rec = {
-            let guard = self
-                .records
-                .lock()
+            let guard = self.lock_records()
                 .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
             guard
                 .iter()
@@ -489,9 +513,7 @@ impl PasswordVault {
 
     /// Forgets the old versions of an entry (the current one is untouched).
     pub fn clear_history(&self, entry_id: &str) -> Result<usize> {
-        let mut guard = self
-            .records
-            .lock()
+        let mut guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         let rec = guard
             .iter_mut()
@@ -505,7 +527,7 @@ impl PasswordVault {
 
     /// The stored (still encrypted) record, for the trash.
     pub fn export_record(&self, id: &str) -> Result<Option<serde_json::Value>> {
-        let guard = self.records.lock().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
+        let guard = self.lock_records().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
         guard
             .iter()
             .find(|r| r.id == id)
@@ -517,7 +539,7 @@ impl PasswordVault {
     pub fn import_record(&self, value: serde_json::Value) -> Result<()> {
         let rec: EncryptedPasswordRecord =
             serde_json::from_value(value).map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        let mut guard = self.records.lock().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
+        let mut guard = self.lock_records().map_err(|_| YeCryptError::PqcError("Vault lock poisoned".into()))?;
         if guard.iter().any(|r| r.id == rec.id) {
             return Err(YeCryptError::InvalidPath("An entry with this id already exists.".into()));
         }
@@ -526,18 +548,14 @@ impl PasswordVault {
     }
 
     pub fn delete_entry(&self, entry_id: &str) -> Result<()> {
-        let mut guard = self
-            .records
-            .lock()
+        let mut guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         guard.retain(|r| r.id != entry_id);
         self.persist(&guard)
     }
 
     pub fn clear_all(&self) -> Result<usize> {
-        let mut guard = self
-            .records
-            .lock()
+        let mut guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         let count = guard.len();
         guard.clear();
@@ -546,17 +564,13 @@ impl PasswordVault {
     }
 
     pub fn snapshot(&self) -> Result<Vec<EncryptedPasswordRecord>> {
-        let guard = self
-            .records
-            .lock()
+        let guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         Ok(guard.clone())
     }
 
     pub fn restore(&self, incoming: Vec<EncryptedPasswordRecord>, merge: bool) -> Result<()> {
-        let mut guard = self
-            .records
-            .lock()
+        let mut guard = self.lock_records()
             .map_err(|_| YeCryptError::PqcError("Password vault lock poisoned".into()))?;
         if merge {
             for rec in incoming {
