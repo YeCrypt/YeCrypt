@@ -4,8 +4,6 @@
 <img src="https://i.imgur.com/aGxWJq2.png" alt="YeCrypt Screenshot" />
 </p>
 
-# YeCrypt
-
 YeDawa File Encrypt: post-quantum file encryption, digital signatures and an offline secrets vault. It is a desktop app built with Tauri 2 (Rust backend, React + TypeScript frontend). All cryptography runs locally and is compiled natively in Rust.
 
 ## Contents
