@@ -136,7 +136,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
-      { to: "/inspect", label: "Binary Inspector", icon: Binary },
+      { to: "/inspect", label: "File Inspector", icon: Binary },
     ],
   },
   {

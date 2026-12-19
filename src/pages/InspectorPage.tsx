@@ -54,7 +54,7 @@ export function InspectorPage() {
     <div className="space-y-6">
       <header>
         <h2 className="text-2xl font-bold tracking-tight text-white">
-          Binary Inspector
+          File Inspector
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
           Inspect a YeCrypt container (headers, post-quantum parameters, hex dump) or check an archive
@@ -82,7 +82,7 @@ export function InspectorPage() {
           <p className={`mt-3 text-sm ${isDragging ? "text-cyan-200" : "text-zinc-400"}`}>
             {isDragging
               ? "Drop a file to inspect..."
-              : (busy ? "Inspecting…" : "Drop a .yec or archive file here, or click Inspect Binary.")}
+              : (busy ? "Inspecting…" : "Drop a .yec or archive file here, or click Inspect File.")}
           </p>
         </div>
       ) : archive ? (
@@ -181,7 +181,7 @@ export function InspectorPage() {
           className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110"
         >
           <FileSearch className="h-4 w-4" />
-          Inspect Binary
+          Inspect File
         </button>
       </div>
     </div>

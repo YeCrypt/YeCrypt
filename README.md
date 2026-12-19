@@ -77,7 +77,7 @@ Key material lives in zeroizing buffers.
 
 - **Env Variables**: encrypted `.env` vault, with `yec env run` to inject variables into a command.
 - **Code Scanner**: finds hardcoded secrets in source code, 200+ languages.
-- **Binary Inspector**: opens `.yec` containers (headers, PQC parameters, hex dump) and also checks ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4 and Brotli files for decompression bombs without extracting them (7z is read from its header only; RAR is recognised but not opened): measured expansion against declared sizes, overlapping entries, nested archives, `../` paths and links. `yec inspect-archive <file>` does the same from the command line. Decrypting a `.yec` applies the same ratio check on its own; `--allow-extreme-ratio` (or the checkbox on the Decrypt page) turns it off for files you trust.
+- **File Inspector**: opens `.yec` containers (headers, PQC parameters, hex dump) and also checks ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4 and Brotli files for decompression bombs without extracting them (7z is read from its header only; RAR is recognised but not opened): measured expansion against declared sizes, overlapping entries, nested archives, `../` paths and links. `yec inspect-archive <file>` does the same from the command line. Decrypting a `.yec` applies the same ratio check on its own; `--allow-extreme-ratio` (or the checkbox on the Decrypt page) turns it off for files you trust.
 - **SSH Keys**: manage SSH key pairs in the vault.
 
 ## Privacy & Stealth
@@ -93,7 +93,7 @@ Key material lives in zeroizing buffers.
 
 - **File Hashes**: 20 algorithms.
 - **Split / Merge**: split a file into parts and put it back together.
-- **Binary Inspector**: look at a `.yec` file's structure without decrypting it.
+- **File Inspector**: look at a `.yec` file's structure without decrypting it.
 
 ## Audit
 

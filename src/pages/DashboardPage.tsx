@@ -293,7 +293,7 @@ const quickActionGroups = [
       },
       {
         to: "/inspect",
-        title: "Binary Inspector",
+        title: "File Inspector",
         desc: "Header & hex dump",
         icon: Binary,
         accent: "text-cyan-400 bg-cyan-500/10",
