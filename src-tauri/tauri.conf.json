@@ -30,7 +30,9 @@
     "targets": "all",
     "externalBin": ["binaries/yec", "binaries/yec-bridge"],
     "publisher": "YeDawa",
-    "copyright": "Copyright © 2026 YeDawa",
+    "category": "public.app-category.security",
+    "shortDescription": "YeCrypt is a post-quantum secure file encryption and sharing application.",
+    "copyright": "Copyright © YeDawa",
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
