@@ -113,6 +113,8 @@ Key material lives in zeroizing buffers.
 - **Recovery key**: printable code and QR to reset the Master Lock, optionally split with Shamir. Single use, and only an Argon2id hash is stored.
 - **Auto-lock**: on inactivity, on sleep, on Windows session lock and on network loss, plus memory auto-lock.
 - **Panic lock** (`Ctrl+Shift+L`): clears the clipboard, wipes sessions and temp files, and cancels running tasks.
+- **Global panic shortcut** (default `Ctrl+Alt+Shift+L`, configurable): the same, from any program, and it also ends the browser extension's session.
+- **Updates**: manual check against GitHub releases; packages are installed only if their signature matches the key in the app. See [`RELEASING.md`](RELEASING.md).
 - **Self-destroy** after repeated failed unlocks.
 - **Duress passphrase**: opens a decoy vault instead of the real one.
 - **Read-only guest mode**.
@@ -136,10 +138,13 @@ Key material lives in zeroizing buffers.
 
 Chrome / Chromium and Firefox extension (`browser-extension/`) that fills logins and 2FA codes from the vault.
 
-- Talks to the open app through a native messaging host (`yec-bridge`) over loopback, with a per-run token.
+- Talks to a native messaging host (`yec-bridge`) that opens the vault by itself, so it works with the app closed or locked. It has its own session and timeout.
 - Master Lock and key passphrases are asked in the extension popup, never in the page.
 - Optional in-page button on password, number and digit-filtered text fields.
 - Saves new logins typed on a site (username, email and password) into the Password Vault, and updates changed passwords.
+- Passkeys (ES256): saves and signs in with passkeys stored in the vault, on HTTPS pages.
+- Warns when a page looks like a site you have saved (`paypa1.com`) instead of staying silent.
+- Detects the extension's ID in Chrome, Edge and Brave by itself when you register the host.
 - Optional auto-fill on page load.
 - Every fill is recorded in the Access Report.
 

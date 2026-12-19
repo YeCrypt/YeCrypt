@@ -42,6 +42,9 @@ pub mod protected_items;
 pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
+pub mod panic_hotkey;
+pub mod passkey;
+pub mod updater;
 pub mod hello;
 pub mod vault_diff;
 pub mod vault;
@@ -216,6 +219,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(panic_hotkey::plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -256,6 +261,9 @@ pub fn run() {
                 });
             }
             app.manage(context_lock);
+            let hotkey = panic_hotkey::PanicHotkeyState::load(app_data_dir.clone());
+            panic_hotkey::apply(app.handle(), &hotkey);
+            app.manage(hotkey);
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -582,6 +590,10 @@ pub fn run() {
             at_rest::set_memory_lock_minutes_cmd,
             at_rest::enable_at_rest,
             at_rest::disable_at_rest,
+            updater::check_for_update,
+            updater::install_update,
+            panic_hotkey::get_panic_hotkey,
+            panic_hotkey::set_panic_hotkey,
             commands::get_context_lock,
             commands::set_context_lock,
             commands::enable_biometric_unlock,

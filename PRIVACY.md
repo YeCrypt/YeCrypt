@@ -27,6 +27,9 @@ in the YeCrypt desktop app.
   slow hashes of logins you were already asked about, so it does not ask again. They cannot be turned
   back into a login.
 
+- Passkeys: when you choose to save one, the key pair is made on your computer and stored encrypted in your
+  vault. The website receives only the public key. The private key never leaves your computer.
+
 ## Data sharing
 
 None. Nothing is sold, shared or transferred. Optional features of the desktop app that you turn on

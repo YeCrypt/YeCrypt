@@ -50,6 +50,8 @@ import type {
   PasswordVersionView,
   ReadOnlyStatus,
   ContextLockStatus,
+  PanicHotkeyStatus,
+  UpdateInfo,
   EnableAtRestResult,
   HelloAvailability,
   HistorySnapshot,
@@ -637,6 +639,11 @@ export const api = {
     invoke<EnableAtRestResult>("enable_at_rest", { passphrase }),
   disableAtRest: (passphrase: string) =>
     invoke<AtRestStatus>("disable_at_rest", { passphrase }),
+  checkForUpdate: () => invoke<UpdateInfo>("check_for_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
+  setPanicHotkey: (enabled: boolean, shortcut: string) =>
+    invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
   getContextLock: () => invoke<ContextLockStatus>("get_context_lock"),
   setContextLock: (cfg: { onSleep: boolean; onSessionLock: boolean; onNetworkLoss: boolean }) =>
     invoke<ContextLockStatus>("set_context_lock", cfg),

@@ -1355,3 +1355,17 @@ export interface BrowserBridgeStatus {
   firefoxId: string;
   platformSupported: boolean;
 }
+
+export interface PanicHotkeyStatus {
+  enabled: boolean;
+  shortcut: string;
+  defaultShortcut: string;
+  error: string | null;
+}
+
+export interface UpdateInfo {
+  current: string;
+  available: boolean;
+  version: string | null;
+  notes: string | null;
+}

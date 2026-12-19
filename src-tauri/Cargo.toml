@@ -65,6 +65,9 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 ssh2 = "0.9"
 tauri-plugin-notification = "2.8.1"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
+p256 = { version = "0.13", features = ["ecdsa"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
@@ -86,6 +89,9 @@ windows-future = "0.101"
 
 # Argon2, ML-KEM and the AEAD are far too slow unoptimized (a 64 MiB Argon2 takes seconds in a
 # plain debug build), which makes `tauri dev` crawl on anything that opens many entries.
-# Dependencies are optimized even in dev; the app's own code stays debuggable.
+# Dependencies are optimized even in dev; the app's own code stays debuggable.[profile.dev]
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
-opt-level = 3
+opt-level = 2

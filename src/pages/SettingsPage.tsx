@@ -28,6 +28,8 @@ import { BrowserExtensionCard } from "../components/BrowserExtensionCard";
 import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
+import { PanicHotkeyCard } from "../components/PanicHotkeyCard";
+import { UpdateCard } from "../components/UpdateCard";
 import { GuestModeCard } from "../components/GuestModeCard";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { BackupScheduleCard } from "../components/BackupScheduleCard";
@@ -817,6 +819,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       <AtRestCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       <ContextLockCard lockCfg={lockCfg} />
+      <PanicHotkeyCard />
+      <UpdateCard />
 
       {/* Dedicated Self-Destroy Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">

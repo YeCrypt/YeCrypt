@@ -68,6 +68,7 @@ pub fn allowed_chrome_ids(cfg: &Config) -> Vec<String> {
 
 #[derive(Clone)]
 struct IndexRow {
+    category: String,
     updated_at: String,
     host: String,
     service: String,
@@ -129,6 +130,83 @@ pub fn registrable(host: &str) -> String {
     labels[n - take..].join(".")
 }
 
+/// Look-alike letters people mistake for each other, folded to one form.
+fn skeleton(label: &str) -> String {
+    let mut s: String = label
+        .chars()
+        .filter(|c| *c != '-')
+        .map(|c| match c {
+            '0' => 'o',
+            '1' | 'i' | '|' => 'l',
+            '3' => 'e',
+            '5' => 's',
+            '$' => 's',
+            c => c,
+        })
+        .collect();
+    s = s.replace("rn", "m").replace("vv", "w");
+    s
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur.push((prev[j] + usize::from(ca != cb)).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// True when `page` is a different site than `saved` that is easy to mistake for it: the same name
+/// on another ending (`paypal.co`), swapped look-alike letters (`paypa1.com`, `rnicrosoft.com`), one
+/// letter more, less or different (`gooogle.com`), or an international (xn--) lookalike.
+fn looks_like(page: &str, saved: &str) -> bool {
+    let (p, s) = (registrable(page), registrable(saved));
+    if p == s || s.is_empty() || p.is_empty() {
+        return false;
+    }
+    if p.split('.').any(|l| l.starts_with("xn--")) {
+        // Not exact, and written with look-alike characters from another alphabet.
+        return true;
+    }
+    let (pl, pt) = p.split_once('.').unwrap_or((&p, ""));
+    let (sl, st) = s.split_once('.').unwrap_or((&s, ""));
+    if pl == sl {
+        return pt != st; // same name, another ending
+    }
+    if sl.len() < 4 {
+        return false; // short names would flag too much
+    }
+    if pt == st && (skeleton(pl) == skeleton(sl) || edit_distance(pl, sl) == 1) {
+        return true;
+    }
+    false
+}
+
+/// Saved sites that the page may be imitating. Only asked when nothing matches the page, because that
+/// is when a fake login page is most dangerous.
+fn lookalikes(s: &Session, host: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for row in s.index.values().filter(|r| r.category != crate::passkey::CATEGORY) {
+        let entry = row.host.strip_prefix("www.").unwrap_or(&row.host);
+        if !entry.is_empty() && looks_like(host, entry) {
+            let r = registrable(entry);
+            if !out.contains(&r) {
+                out.push(r);
+            }
+        }
+        if out.len() >= 3 {
+            break;
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum MatchKind {
     Exact,
@@ -179,6 +257,8 @@ struct Session {
     key_pass: HashMap<String, String>,
     fails: (u32, Option<Instant>),
     index: HashMap<String, IndexRow>,
+    /// When this session was unlocked, in ms since 1970 (compared with the panic shortcut's stamp).
+    started_ms: u128,
 }
 
 impl Session {
@@ -255,6 +335,10 @@ impl Host {
         let decoy = mode == "profile:decoy";
         let lock_dir = if decoy { self.app_data.clone() } else { dir.clone() };
 
+        // The panic shortcut in the app ends every extension session that began before it.
+        if s.unlocked && crate::panic_hotkey::read_stamp(&self.app_data) > s.started_ms {
+            s.end(&dir);
+        }
         // Idle timeout of the session.
         if s.unlocked {
             if let (Some(idle), Some(last)) = (s.idle, s.last) {
@@ -282,7 +366,7 @@ impl Host {
 
         match op {
             "ping" => json!({ "ok": true, "locked": !open, "gated": gated }),
-            "list" | "fill" | "save" => {
+            "list" | "fill" | "save" | "passkey_list" | "passkey_get" | "passkey_create" => {
                 let auto = flag(req, "auto");
                 if !open {
                     if auto {
@@ -307,6 +391,9 @@ impl Host {
                 match op {
                     "list" => op_list(&mut s, &ctx, req),
                     "save" => op_save(&mut s, &ctx, req, decoy),
+                    "passkey_list" => op_passkey_list(&mut s, &ctx, req, decoy),
+                    "passkey_get" => op_passkey_get(&mut s, &ctx, req, decoy),
+                    "passkey_create" => op_passkey_create(&mut s, &ctx, req, decoy),
                     _ => op_fill(&mut s, &ctx, &cfg, req),
                 }
             }
@@ -347,6 +434,10 @@ impl Host {
             return Err(need("master", "That Master Lock passphrase is wrong."));
         }
         s.fails = (0, None);
+        s.started_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
         s.unlocked = true;
         s.last = Some(Instant::now());
         let minutes = req.get("sessionMinutes").and_then(Value::as_u64).unwrap_or(DEFAULT_IDLE_MINUTES);
@@ -431,6 +522,7 @@ fn ensure_index(s: &mut Session, ctx: &Ctx, supplied: Option<(&str, &str)>) -> s
                                 ok.push((
                                     rec.id.clone(),
                                     IndexRow {
+                                        category: d.category.clone(),
                                         updated_at: rec.updated_at.clone(),
                                         host,
                                         service: d.service,
@@ -515,6 +607,9 @@ fn collect_logins(
     let mut out: Vec<(MatchKind, LoginCandidate)> = Vec::new();
     for r in records {
         let Some(row) = idx.get(&r.id) else { continue };
+        if row.category == crate::passkey::CATEGORY {
+            continue;
+        }
         if let Some(kind) = match_kind(&page, row) {
             out.push((
                 kind,
@@ -562,9 +657,11 @@ fn op_list(s: &mut Session, ctx: &Ctx, req: &Value) -> Value {
         let Ok(records) = ctx.passwords.snapshot() else { return err("Could not read the vault.") };
         collect_logins(s, &records, &host).into_iter().map(|(_, l)| l).collect()
     };
+    let lookalike = if logins.iter().any(|l| l.kind != "name") { Vec::new() } else { lookalikes(s, &host) };
     json!({
         "ok": true,
         "host": host,
+        "lookalike": lookalike,
         "insecure": !secure && !is_local(&host),
         "logins": logins,
         "otp": ctx.auth.as_ref().map(|a| collect_otp(a, &host)).unwrap_or_default(),
@@ -592,6 +689,37 @@ fn default_service(host: &str) -> String {
 }
 
 /// Saves the login typed on a site, or updates the password of one that is already saved.
+/// The key that will protect a new item: the one asked for, the only one, the one most items use, or
+/// a question to the person.
+fn pick_key(
+    ctx: &Ctx,
+    req: &Value,
+    records: &[crate::passwords::EncryptedPasswordRecord],
+) -> std::result::Result<crate::crypto::pqc::StoredKeyRecord, Value> {
+    let keys = ctx.vault.list().unwrap_or_default();
+    let chosen = match str_field(req, "keyId", 64).filter(|id| keys.iter().any(|k| k.id == *id)) {
+        Some(id) => id.to_string(),
+        None => match keys.as_slice() {
+            [] => return Err(err("Create a key in YeCrypt first (PQC Key Vault).")),
+            [one] => one.id.clone(),
+            many => {
+                let mut count: HashMap<&str, usize> = HashMap::new();
+                for r in records {
+                    *count.entry(r.key_id.as_str()).or_default() += 1;
+                }
+                match many.iter().filter_map(|k| count.get(k.id.as_str()).map(|n| (n, &k.id))).max() {
+                    Some((_, id)) => id.clone(),
+                    None => {
+                        let list: Vec<Value> = many.iter().map(|k| json!({ "id": k.id, "label": k.label })).collect();
+                        return Err(json!({ "ok": false, "need": "pickKey", "error": "Which key should protect this login?", "keys": list }));
+                    }
+                }
+            }
+        },
+    };
+    ctx.vault.get(&chosen).map_err(|_| err("Key not found."))
+}
+
 fn op_save(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
     if decoy {
         return err("Saving is not available in this vault.");
@@ -638,29 +766,10 @@ fn op_save(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
         let url = if old.url.is_empty() { origin_of(url) } else { old.url.clone() };
         (Some(l.id), key, old.service, url, old.category, old.notes)
     } else {
-        let keys = ctx.vault.list().unwrap_or_default();
-        let chosen = match str_field(req, "keyId", 64).filter(|id| keys.iter().any(|k| k.id == *id)) {
-            Some(id) => id.to_string(),
-            None => match keys.as_slice() {
-                [] => return err("Create a key in YeCrypt first (PQC Key Vault)."),
-                [one] => one.id.clone(),
-                many => {
-                    // The key most of the saved logins use, else ask.
-                    let mut count: HashMap<&str, usize> = HashMap::new();
-                    for r in &records {
-                        *count.entry(r.key_id.as_str()).or_default() += 1;
-                    }
-                    match many.iter().filter_map(|k| count.get(k.id.as_str()).map(|n| (n, &k.id))).max() {
-                        Some((_, id)) => id.clone(),
-                        None => {
-                            let list: Vec<Value> = many.iter().map(|k| json!({ "id": k.id, "label": k.label })).collect();
-                            return json!({ "ok": false, "need": "pickKey", "error": "Which key should protect this login?", "keys": list });
-                        }
-                    }
-                }
-            },
+        let key = match pick_key(ctx, req, &records) {
+            Ok(k) => k,
+            Err(v) => return v,
         };
-        let Ok(key) = ctx.vault.get(&chosen) else { return err("Key not found.") };
         (None, key, service, origin_of(url), "Login".to_string(), String::new())
     };
 
@@ -671,6 +780,188 @@ fn op_save(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
             json!({ "ok": true, "saved": true, "updated": updated, "service": service })
         }
         Err(e) => err(&format!("Could not save: {e}")),
+    }
+}
+
+// ───── passkeys ─────
+
+/// What the vault keeps for one passkey, as the "password" of its record.
+struct StoredPasskey {
+    credential_id: String,
+    secret: Vec<u8>,
+    user_handle: String,
+}
+
+fn parse_passkey(secret_json: &str) -> Option<StoredPasskey> {
+    let v: Value = serde_json::from_str(secret_json).ok()?;
+    Some(StoredPasskey {
+        credential_id: v.get("cred")?.as_str()?.to_string(),
+        secret: crate::passkey::unb64u(v.get("sk")?.as_str()?)?,
+        user_handle: v.get("uh").and_then(Value::as_str).unwrap_or("").to_string(),
+    })
+}
+
+/// Page address, origin and relying party ID of a passkey request, checked.
+fn passkey_scope(req: &Value) -> std::result::Result<(String, String, String), Value> {
+    let url = req.get("url").and_then(Value::as_str).unwrap_or("");
+    let Some((host, secure)) = page_host(url) else { return Err(err("This page can't use a passkey.")) };
+    if !secure && !is_local(&host) {
+        return Err(err("Passkeys only work on HTTPS pages."));
+    }
+    let rp_id = str_field(req, "rpId", 253).map(str::to_ascii_lowercase).unwrap_or_else(|| host.clone());
+    if !crate::passkey::rp_id_ok(&rp_id, &host, &registrable(&host)) {
+        return Err(err("This site is not allowed to use that passkey domain."));
+    }
+    Ok((host, origin_of(url), rp_id))
+}
+
+fn string_list(req: &Value, k: &str) -> Vec<String> {
+    req.get(k)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).filter(|v| v.len() <= 1400).take(64).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Opens a stored passkey record that belongs to `rp_id`.
+fn open_passkey(s: &Session, ctx: &Ctx, record_id: &str, rp_id: &str) -> Option<(String, StoredPasskey)> {
+    let row = s.index.get(record_id)?;
+    if row.category != crate::passkey::CATEGORY || row.host != rp_id {
+        return None;
+    }
+    let rec = ctx.passwords.snapshot().ok()?.into_iter().find(|r| r.id == record_id)?;
+    let key = ctx.vault.get(&rec.key_id).ok()?;
+    let key_pass = if key.has_passphrase { s.key_pass.get(&rec.key_id).cloned() } else { None };
+    let entry = ctx.passwords.decrypt_entry(record_id, &key, key_pass.as_deref(), "").ok()?;
+    parse_passkey(&entry.password).map(|p| (entry.service, p))
+}
+
+fn op_passkey_list(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
+    let (_, origin, rp_id) = match passkey_scope(req) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if decoy {
+        return json!({ "ok": true, "rpId": rp_id, "origin": origin, "passkeys": [] });
+    }
+    let supplied = str_field(req, "keyId", 64).zip(str_field(req, "keyPass", 1024));
+    if let Err(e) = ensure_index(s, ctx, supplied) {
+        return index_error(e);
+    }
+    let Ok(records) = ctx.passwords.snapshot() else { return err("Could not read the vault.") };
+    let allow = string_list(req, "allow");
+    let mut out: Vec<Value> = Vec::new();
+    for r in &records {
+        let Some(row) = s.index.get(&r.id) else { continue };
+        if row.category != crate::passkey::CATEGORY || row.host != rp_id {
+            continue;
+        }
+        // The site may list the credentials it accepts.
+        if !allow.is_empty() && !open_passkey(s, ctx, &r.id, &rp_id).is_some_and(|(_, p)| allow.contains(&p.credential_id)) {
+            continue;
+        }
+        out.push(json!({ "id": r.id, "service": row.service, "username": row.username }));
+    }
+    json!({ "ok": true, "rpId": rp_id, "origin": origin, "passkeys": out })
+}
+
+fn op_passkey_get(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
+    if decoy {
+        return err("No passkey for this site.");
+    }
+    let (host, origin, rp_id) = match passkey_scope(req) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let Some(challenge) = str_field(req, "challenge", 1400).filter(|c| crate::passkey::unb64u(c).is_some()) else {
+        return err("The site sent no challenge.");
+    };
+    let Some(id) = str_field(req, "entryId", 64) else { return err("Pick a passkey.") };
+    let supplied = str_field(req, "keyId", 64).zip(str_field(req, "keyPass", 1024));
+    if let Err(e) = ensure_index(s, ctx, supplied) {
+        return index_error(e);
+    }
+    let Some((service, pk)) = open_passkey(s, ctx, id, &rp_id) else { return err("That passkey does not belong to this site.") };
+    let auth = crate::passkey::auth_data(&rp_id, None);
+    let client = crate::passkey::client_data_json("webauthn.get", challenge, &origin);
+    let Some(sig) = crate::passkey::sign(&pk.secret, &auth, &client) else { return err("Could not sign with that passkey.") };
+    AccessLog::append_external(&ctx.dir, "password", id, &format!("Passkey {service} (browser: {host})"), "reveal");
+    json!({
+        "ok": true,
+        "credentialId": pk.credential_id,
+        "clientDataJSON": crate::passkey::b64u(client.as_bytes()),
+        "authenticatorData": crate::passkey::b64u(&auth),
+        "signature": crate::passkey::b64u(&sig),
+        "userHandle": pk.user_handle,
+    })
+}
+
+fn op_passkey_create(s: &mut Session, ctx: &Ctx, req: &Value, decoy: bool) -> Value {
+    if decoy {
+        return err("Saving is not available in this vault.");
+    }
+    let (host, origin, rp_id) = match passkey_scope(req) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let Some(challenge) = str_field(req, "challenge", 1400).filter(|c| crate::passkey::unb64u(c).is_some()) else {
+        return err("The site sent no challenge.");
+    };
+    let handle = str_field(req, "userHandle", 200).filter(|h| crate::passkey::unb64u(h).is_some_and(|b| !b.is_empty() && b.len() <= 64));
+    let Some(user_handle) = handle else { return err("The site sent no user ID.") };
+    let username = req.get("username").and_then(Value::as_str).unwrap_or("").trim();
+    if username.len() > 320 {
+        return err("That username is too long.");
+    }
+    let supplied = str_field(req, "keyId", 64).zip(str_field(req, "keyPass", 1024));
+    if let Err(e) = ensure_index(s, ctx, supplied) {
+        return index_error(e);
+    }
+    let Ok(records) = ctx.passwords.snapshot() else { return err("Could not read the vault.") };
+
+    // The site may name passkeys the person already has, so one is not made twice.
+    let exclude = string_list(req, "exclude");
+    if !exclude.is_empty() {
+        for r in &records {
+            if s.index.get(&r.id).is_some_and(|row| row.category == crate::passkey::CATEGORY && row.host == rp_id)
+                && open_passkey(s, ctx, &r.id, &rp_id).is_some_and(|(_, p)| exclude.contains(&p.credential_id))
+            {
+                return json!({ "ok": false, "exists": true, "error": "You already have a passkey for this account." });
+            }
+        }
+    }
+
+    let key = match pick_key(ctx, req, &records) {
+        Ok(k) => k,
+        Err(v) => return v,
+    };
+    let nk = crate::passkey::new_key();
+    let credential_id = crate::passkey::b64u(&nk.credential_id);
+    let stored = json!({
+        "v": 1,
+        "cred": credential_id,
+        "sk": crate::passkey::b64u(&nk.secret),
+        "uh": user_handle,
+        "rp": rp_id,
+    })
+    .to_string();
+    let service = str_field(req, "service", 120).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| rp_id.clone());
+    match ctx.passwords.save_entry(&key, "", None, &service, username, &stored, &format!("https://{rp_id}"), crate::passkey::CATEGORY, "") {
+        Ok(meta) => {
+            s.index.remove(&meta.id);
+            AccessLog::append_external(&ctx.dir, "password", &meta.id, &format!("Passkey {service} (browser: {host})"), "create");
+            let auth = crate::passkey::auth_data(&rp_id, Some((&nk.credential_id, &nk.x, &nk.y)));
+            let client = crate::passkey::client_data_json("webauthn.create", challenge, &origin);
+            json!({
+                "ok": true,
+                "credentialId": credential_id,
+                "clientDataJSON": crate::passkey::b64u(client.as_bytes()),
+                "attestationObject": crate::passkey::b64u(&crate::passkey::attestation_object(&auth)),
+                "authenticatorData": crate::passkey::b64u(&auth),
+                "publicKey": crate::passkey::b64u(&crate::passkey::spki(&nk.x, &nk.y)),
+                "publicKeyAlgorithm": -7,
+            })
+        }
+        Err(e) => err(&format!("Could not save the passkey: {e}")),
     }
 }
 
@@ -759,6 +1050,7 @@ mod tests {
 
     fn row(host: &str, service: &str) -> IndexRow {
         IndexRow {
+            category: String::new(),
             updated_at: String::new(),
             host: host.into(),
             service: service.into(),
@@ -801,6 +1093,24 @@ mod tests {
         // No saved address: only the name can match, and it is flagged as such.
         assert!(match_kind("github.com", &row("", "GitHub work")) == Some(MatchKind::Name));
         assert!(match_kind("example.com", &row("", "GitHub work")).is_none());
+    }
+
+    #[test]
+    fn lookalike_sites_are_recognised_and_real_ones_are_not() {
+        for (fake, saved) in [
+            ("paypa1.com", "paypal.com"),
+            ("paypal.co", "paypal.com"),
+            ("rnicrosoft.com", "microsoft.com"),
+            ("gooogle.com", "google.com"),
+            ("xn--pypal-4ve.com", "paypal.com"),
+            ("login.g00gle.com", "google.com"),
+        ] {
+            assert!(looks_like(fake, saved), "{fake} should look like {saved}");
+        }
+        assert!(!looks_like("mail.google.com", "google.com"));
+        assert!(!looks_like("github.com", "google.com"));
+        assert!(!looks_like("x.com", "y.com"));
+        assert!(!looks_like("example.org", "example.org"));
     }
 
     fn temp(tag: &str) -> PathBuf {
@@ -878,6 +1188,62 @@ mod tests {
         let got = host.handle(ORIGIN, &json!({ "op": "fill", "url": "https://shop.test.org/", "entryId": sid }));
         assert_eq!(got["password"], "Second-Pw-2");
         assert_eq!(got["username"], "bob@x.com");
+
+        // Passkeys: create one, see it listed, sign in with it, and check the signature like a site would.
+        let pk_url = "https://accounts.example.com/login";
+        let b64 = crate::passkey::b64u;
+        let created = host.handle(ORIGIN, &json!({
+            "op": "passkey_create", "url": pk_url, "rpId": "example.com", "challenge": b64(b"challenge-one"),
+            "userHandle": b64(b"user-1"), "username": "alice", "rpName": "Example",
+        }));
+        assert_eq!(created["ok"], true, "{created}");
+        let cred_id = created["credentialId"].as_str().unwrap().to_string();
+        let spki = crate::passkey::unb64u(created["publicKey"].as_str().unwrap()).unwrap();
+        let mut sec1 = vec![0x04];
+        sec1.extend_from_slice(&spki[spki.len() - 64..]);
+        let again = host.handle(ORIGIN, &json!({
+            "op": "passkey_create", "url": pk_url, "rpId": "example.com", "challenge": b64(b"c"),
+            "userHandle": b64(b"user-1"), "username": "alice", "exclude": [cred_id.clone()],
+        }));
+        assert_eq!(again["exists"], true, "an excluded credential is not made twice");
+        // A passkey is not a login: it never shows up as one, and a site cannot claim another domain.
+        let logins = host.handle(ORIGIN, &json!({ "op": "list", "url": "https://example.com/" }));
+        assert_eq!(logins["logins"].as_array().unwrap().len(), 1, "{logins}");
+        let bad = host.handle(ORIGIN, &json!({ "op": "passkey_list", "url": pk_url, "rpId": "com" }));
+        assert_eq!(bad["ok"], false);
+        let evil = host.handle(ORIGIN, &json!({ "op": "passkey_list", "url": "https://evil.com/", "rpId": "example.com" }));
+        assert_eq!(evil["ok"], false);
+
+        let listed = host.handle(ORIGIN, &json!({ "op": "passkey_list", "url": pk_url, "rpId": "example.com" }));
+        assert_eq!(listed["passkeys"].as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(listed["passkeys"][0]["username"], "alice");
+        let only_other = host.handle(ORIGIN, &json!({ "op": "passkey_list", "url": pk_url, "rpId": "example.com", "allow": [b64(b"nope")] }));
+        assert_eq!(only_other["passkeys"].as_array().unwrap().len(), 0);
+        let pid = listed["passkeys"][0]["id"].as_str().unwrap().to_string();
+        let got_pk = host.handle(ORIGIN, &json!({
+            "op": "passkey_get", "url": pk_url, "rpId": "example.com", "entryId": pid, "challenge": b64(b"challenge-two"),
+        }));
+        assert_eq!(got_pk["ok"], true, "{got_pk}");
+        assert_eq!(got_pk["credentialId"], cred_id.as_str());
+        {
+            use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
+            use sha2::{Digest, Sha256};
+            let auth = crate::passkey::unb64u(got_pk["authenticatorData"].as_str().unwrap()).unwrap();
+            let client = crate::passkey::unb64u(got_pk["clientDataJSON"].as_str().unwrap()).unwrap();
+            let client_json: Value = serde_json::from_slice(&client).unwrap();
+            assert_eq!(client_json["origin"], "https://accounts.example.com");
+            assert_eq!(client_json["type"], "webauthn.get");
+            let mut msg = auth.clone();
+            msg.extend_from_slice(&Sha256::digest(&client));
+            let sig = Signature::from_der(&crate::passkey::unb64u(got_pk["signature"].as_str().unwrap()).unwrap()).unwrap();
+            assert!(VerifyingKey::from_sec1_bytes(&sec1).unwrap().verify(&msg, &sig).is_ok());
+        }
+        // The panic shortcut ends a session that began before it.
+        std::thread::sleep(Duration::from_millis(5));
+        crate::panic_hotkey::write_stamp(&dir);
+        assert_eq!(list(&host, json!({}))["need"], "master", "the panic shortcut ends the session");
+        let relogin = list(&host, json!({ "masterPass": "correct horse battery" }));
+        assert_eq!(relogin["ok"], true, "{relogin}");
 
         // Locking ends the session; the vault needs the passphrase again.
         assert_eq!(host.handle(ORIGIN, &json!({ "op": "lock" }))["ok"], true);

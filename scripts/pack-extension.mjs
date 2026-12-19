@@ -23,7 +23,7 @@ try {
 mkdirSync(stage, { recursive: true });
 // Only what the extension runs. Anything else in the folder (a .pem private key, a .crx, a "Chrome"
 // folder from "Pack extension", scripts, the Firefox manifest, the README) must never reach a store.
-const FILES = ["manifest.json", "background.js", "popup.html", "popup.js", "content.js", "auto.js", "inline.js"];
+const FILES = ["manifest.json", "background.js", "popup.html", "popup.js", "content.js", "auto.js", "inline.js", "passkey-page.js"];
 for (const f of FILES) cpSync(join(src, f), join(stage, f));
 cpSync(join(src, "icons"), join(stage, "icons"), { recursive: true });
 

@@ -47,6 +47,17 @@ fn clean(msg: &Value) -> Value {
         "otpOnly": flag("otpOnly"),
         "insecureOk": flag("insecureOk"),
     });
+    for k in ["rpId", "challenge", "userHandle", "rpName"] {
+        if let (Some(v), Some(o)) = (text(k), req.as_object_mut()) {
+            o.insert(k.into(), json!(v));
+        }
+    }
+    for k in ["allow", "exclude"] {
+        let list: Vec<&str> = msg.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        if let Some(o) = req.as_object_mut() {
+            o.insert(k.into(), json!(list));
+        }
+    }
     if let (Some(m), Some(o)) = (msg.get("sessionMinutes").and_then(Value::as_u64), req.as_object_mut()) {
         o.insert("sessionMinutes".into(), json!(m));
     }
