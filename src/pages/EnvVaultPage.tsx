@@ -19,6 +19,7 @@ import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { trackTask } from "../lib/bgTasks";
 import { api, formatBytes } from "../lib/tauri";
+import { Modal } from "../components/Modal";
 import { ConfirmClearModal } from "../components/ConfirmClearModal";
 import { useMasterConfirm } from "../components/MasterConfirm";
 import { takeEnvDraft } from "../lib/envDraft";
@@ -63,6 +64,7 @@ export function EnvVaultPage() {
   const [scanResults, setScanResults] = useState<EnvScanItem[]>([]);
   const [shredScannedOriginal, setShredScannedOriginal] = useState(false);
 
+  const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -113,6 +115,7 @@ export function EnvVaultPage() {
     if (!draft) return;
     setProjectName(draft.projectName);
     setContent(draft.lines.join("\n"));
+    setShowForm(true);
     setNotice(`Loaded ${draft.lines.length} secret(s) from the Code Scanner into the draft. Review it, then Encrypt & Save.`);
   }, []);
 
@@ -129,6 +132,7 @@ export function EnvVaultPage() {
   const selectedKey = keys.find((k) => k.id === selectedKeyId);
 
   const resetForm = () => {
+    setShowForm(false);
     setEditingId(null);
     setProjectName("");
     setEnvironment("Production");
@@ -386,7 +390,7 @@ export function EnvVaultPage() {
     setEnvironment(dec.environment || "Production");
     setSourcePath(dec.sourcePath);
     setContent(dec.content);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setShowForm(true);
   };
 
   const filteredMetadata = useMemo(() => {
@@ -436,6 +440,17 @@ export function EnvVaultPage() {
               Unlock All
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setShowForm(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
+          >
+            <Plus className="h-4 w-4" />
+            New Project
+          </button>
           <button
             type="button"
             disabled={busy || metadata.length === 0}
@@ -513,7 +528,7 @@ export function EnvVaultPage() {
         </div>
       </section>
 
-      {error && (
+      {error && !showForm && (
         <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <span>{error}</span>
@@ -604,25 +619,9 @@ export function EnvVaultPage() {
       )}
 
       {/* New / Edit Form */}
-      <form
-        onSubmit={handleSave}
-        className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-            {editingId ? "Edit Encrypted .env Project" : "New Encrypted .env Project"}
-          </h3>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="text-xs text-zinc-400 hover:text-white"
-            >
-              Cancel Edit
-            </button>
-          )}
-        </div>
-
+      {showForm && (
+      <Modal title={editingId ? "Edit Encrypted .env Project" : "New Encrypted .env Project"} wide onClose={resetForm}>
+      <form onSubmit={handleSave} className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <input
             type="text"
@@ -669,7 +668,10 @@ export function EnvVaultPage() {
             {editingId ? "Update Encrypted .env" : "Encrypt & Save .env"}
           </button>
         </div>
+        {error && <p className="text-xs text-rose-300">{error}</p>}
       </form>
+      </Modal>
+      )}
 
       {/* Search */}
       {metadata.length > 0 && (
