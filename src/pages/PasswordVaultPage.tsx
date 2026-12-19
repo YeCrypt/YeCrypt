@@ -6,6 +6,7 @@ import {
   Dices,
   ExternalLink,
   Eye,
+  FilePenLine,
   EyeOff,
   History,
   KeyRound,
@@ -38,6 +39,9 @@ import type {
 } from "../types/crypto";
 
 const CATEGORIES = ["All", "Login", "Email", "Finance", "Work", "Crypto", "Server"];
+
+const ACTION_BTN =
+  "inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-cyan-500/40 hover:text-cyan-300";
 
 export function PasswordVaultPage() {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
@@ -756,15 +760,16 @@ export function PasswordVaultPage() {
                       <button
                         type="button"
                         onClick={() => setHistoryFor(dec)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                        className={ACTION_BTN}
                       >
                         <History className="h-3.5 w-3.5" /> History
                       </button>
                       <button
                         type="button"
                         onClick={() => startEdit(dec)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-cyan-500/40"
+                        className={ACTION_BTN}
                       >
+                        <FilePenLine className="h-3.5 w-3.5" />
                         Edit
                       </button>
                     </>
