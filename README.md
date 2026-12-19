@@ -6,6 +6,12 @@
 
 YeDawa File Encrypt: post-quantum file encryption, digital signatures and an offline secrets vault. It is a desktop app built with Tauri 2 (Rust backend, React + TypeScript frontend). All cryptography runs locally and is compiled natively in Rust.
 
+## Platform support
+
+YeCrypt supports **Windows 10 and 11** only. Linux and macOS are not supported for now, and some features
+(Windows Hello, the browser extension's native host registration, session and network lock triggers)
+are written for Windows.
+
 ## Contents
 
 - [Cryptographic stack](#cryptographic-stack)
@@ -144,7 +150,6 @@ See [`browser-extensions`](https://github.com/YeCrypt/browser-extensions) reposi
 - Sidebar grouped by area, collapsible, with a command palette.
 - Dashboard with a shortcut to every tool.
 - Customizable selects, modals and tooltips.
-- Windows only for now.
 
 ## Keyboard shortcuts
 

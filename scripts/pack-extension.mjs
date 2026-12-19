@@ -14,11 +14,18 @@ const zip = join(root, "yecrypt-extension.zip");
 rmSync(stage, { recursive: true, force: true });
 rmSync(zip, { force: true });
 mkdirSync(stage, { recursive: true });
-cpSync(src, stage, { recursive: true, filter: (p) => !p.endsWith("README.md") });
+// Only what the extension runs. Anything else in the folder (a .pem private key, a .crx, a "Chrome"
+// folder from "Pack extension", scripts, the Firefox manifest, the README) must never reach a store.
+const FILES = ["manifest.json", "background.js", "popup.html", "popup.js", "content.js", "auto.js", "inline.js"];
+for (const f of FILES) cpSync(join(src, f), join(stage, f));
+cpSync(join(src, "icons"), join(stage, "icons"), { recursive: true });
 
 const manifestPath = join(stage, "manifest.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 delete manifest.key;
+// Chrome only: the Firefox-only settings and the `scripts` background are not part of this package.
+delete manifest.browser_specific_settings;
+if (manifest.background?.scripts) throw new Error("manifest.json must use a service_worker only (see manifest.firefox.json).");
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
 // bsdtar ships with Windows 10+ and macOS and writes zip with -a. On Windows use the system one:
