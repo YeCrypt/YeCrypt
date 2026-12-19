@@ -37,7 +37,7 @@ are written for Windows.
 | Digital signatures | ML-DSA-87 (NIST FIPS 204) + Ed25519 |
 | Authenticated encryption | XChaCha20-Poly1305 and AES-256-GCM (AEAD) |
 | Key derivation | Argon2id (up to 256 MiB) + HKDF-SHA3-512 |
-| Container | `.yec` v4 with Zstandard (Fast / Balanced / Max) or Deflate compression |
+| Container | `.yec` v4 with Zstandard (Fast / Balanced / Max), XZ, Brotli, Bzip2, LZ4 or Deflate compression |
 | Secret sharing | Shamir over GF(2^8) |
 | Hashing | 20 hash algorithms |
 
@@ -77,6 +77,7 @@ Key material lives in zeroizing buffers.
 
 - **Env Variables**: encrypted `.env` vault, with `yec env run` to inject variables into a command.
 - **Code Scanner**: finds hardcoded secrets in source code, 200+ languages.
+- **Binary Inspector**: opens `.yec` containers (headers, PQC parameters, hex dump) and also checks ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4 and Brotli files for decompression bombs without extracting them (7z and RAR are recognised but not opened): measured expansion against declared sizes, overlapping entries, nested archives, `../` paths and links. `yec inspect-archive <file>` does the same from the command line. Decrypting a `.yec` applies the same ratio check on its own; `--allow-extreme-ratio` (or the checkbox on the Decrypt page) turns it off for files you trust.
 - **SSH Keys**: manage SSH key pairs in the vault.
 
 ## Privacy & Stealth

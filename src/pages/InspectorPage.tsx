@@ -4,21 +4,30 @@ import { Binary, FileSearch, ShieldAlert, X } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useTauriDrop } from "../hooks/useTauriDrop";
-import type { InspectReport } from "../types/crypto";
+import { ArchiveReportView } from "../components/ArchiveReportView";
+import type { ArchiveReport, InspectReport } from "../types/crypto";
 
 export function InspectorPage() {
   const [report, setReport] = useState<InspectReport | null>(null);
+  const [archive, setArchive] = useState<ArchiveReport | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
 
   const inspectPath = async (selected: string) => {
     setError(null);
+    setBusy(true);
     try {
-      setReport(await api.inspectTarget(selected));
+      const res = await api.inspectFile(selected);
+      setReport(res.kind === "yec" ? res.report : null);
+      setArchive(res.kind === "archive" ? res.report : null);
     } catch (err) {
       setReport(null);
+      setArchive(null);
       setError(String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -30,8 +39,12 @@ export function InspectorPage() {
     const selected = await open({
       directory: false,
       multiple: false,
-      title: "Select binary file to inspect",
-      filters: [{ name: "YeCrypt Binary", extensions: ["yec", "bin"] }],
+      title: "Select a file to inspect",
+      filters: [
+        { name: "All supported", extensions: ["yec", "bin", "zip", "jar", "apk", "docx", "xlsx", "pptx", "rar", "7z", "tar", "gz", "tgz", "zst", "xz", "bz2", "lz4", "br"] },
+        { name: "YeCrypt Binary", extensions: ["yec", "bin"] },
+        { name: "All files", extensions: ["*"] },
+      ],
     });
     if (!selected || Array.isArray(selected)) return;
     await inspectPath(selected);
@@ -41,10 +54,12 @@ export function InspectorPage() {
     <div className="space-y-6">
       <header>
         <h2 className="text-2xl font-bold tracking-tight text-white">
-          YECR Binary Inspector
+          Binary Inspector
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Inspect cryptographic headers, post-quantum parameters, and hex dump without decrypting any payload.
+          Inspect a YeCrypt container (headers, post-quantum parameters, hex dump) or check an archive
+          (ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4, Brotli, 7z, RAR) for decompression bombs and path tricks.
+          Nothing is decrypted or extracted.
         </p>
       </header>
 
@@ -55,7 +70,7 @@ export function InspectorPage() {
         </div>
       )}
 
-      {!report ? (
+      {!report && !archive ? (
         <div
           className={`rounded-2xl border border-dashed p-14 text-center transition ${
             isDragging
@@ -66,11 +81,13 @@ export function InspectorPage() {
           <Binary className={`mx-auto h-10 w-10 ${isDragging ? "text-cyan-400" : "text-zinc-600"}`} />
           <p className={`mt-3 text-sm ${isDragging ? "text-cyan-200" : "text-zinc-400"}`}>
             {isDragging
-              ? "Drop .yec or .bin file to inspect..."
-              : "Drag & drop a .yec or .bin file here, or click Inspect Binary."}
+              ? "Drop a file to inspect..."
+              : (busy ? "Inspecting…" : "Drop a .yec or archive file here, or click Inspect Binary.")}
           </p>
         </div>
-      ) : (
+      ) : archive ? (
+        <ArchiveReportView report={archive} />
+      ) : report && (
         <div className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
@@ -143,11 +160,12 @@ export function InspectorPage() {
       )}
 
       <div className="flex flex-wrap justify-end gap-2.5">
-        {report && (
+        {(report || archive) && (
           <button
             type="button"
             onClick={() => {
               setReport(null);
+              setArchive(null);
               setError(null);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
@@ -158,6 +176,7 @@ export function InspectorPage() {
         )}
         <button
           type="button"
+          disabled={busy}
           onClick={handleInspect}
           className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110"
         >

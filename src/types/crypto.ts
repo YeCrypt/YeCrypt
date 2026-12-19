@@ -1,7 +1,7 @@
 export type CipherSuite = "XChaCha20Poly1305" | "Aes256Gcm";
 export type KeyMode = "Passphrase" | "PqcHybrid" | "DualFactor";
 export type KdfPreset = "Standard" | "High" | "Paranoid";
-export type CompressionAlgo = "None" | "Deflate" | "Zstd";
+export type CompressionAlgo = "None" | "Deflate" | "Zstd" | "Xz" | "Bzip2" | "Brotli" | "Lz4";
 export type ZstdLevel = "Fast" | "Balanced" | "Max";
 export type SourceKind = "SingleFile" | "FolderArchive";
 
@@ -42,6 +42,8 @@ export interface DecryptRequest {
   keyPassphrase: string | null;
   keyfilePath: string | null;
   selectedPaths?: string[];
+  /** Skips the decompression-bomb check. Only for trusted files. */
+  allowExtremeRatio?: boolean;
 }
 
 export interface ArchiveEntryInfo {
@@ -1390,3 +1392,28 @@ export interface UpdateInfo {
   version: string | null;
   notes: string | null;
 }
+
+export interface ArchiveFinding {
+  severity: "info" | "warning" | "danger";
+  message: string;
+}
+
+export interface ArchiveReport {
+  path: string;
+  format: string;
+  verdict: "safe" | "suspicious" | "dangerous";
+  compressedSize: number;
+  declaredSize: number | null;
+  measuredSize: number;
+  complete: boolean;
+  ratio: number | null;
+  entries: number;
+  nestedArchives: number;
+  maxDepth: number;
+  elapsedMs: number;
+  findings: ArchiveFinding[];
+}
+
+export type AnyInspection =
+  | { kind: "yec"; report: InspectReport }
+  | { kind: "archive"; report: ArchiveReport };

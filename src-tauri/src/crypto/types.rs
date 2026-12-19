@@ -118,6 +118,10 @@ pub enum CompressionAlgo {
     None = 0,
     Deflate = 1,
     Zstd = 2,
+    Xz = 3,
+    Bzip2 = 4,
+    Brotli = 5,
+    Lz4 = 6,
 }
 
 impl TryFrom<u8> for CompressionAlgo {
@@ -128,6 +132,10 @@ impl TryFrom<u8> for CompressionAlgo {
             0 => Ok(Self::None),
             1 => Ok(Self::Deflate),
             2 => Ok(Self::Zstd),
+            3 => Ok(Self::Xz),
+            4 => Ok(Self::Bzip2),
+            5 => Ok(Self::Brotli),
+            6 => Ok(Self::Lz4),
             _ => Err(crate::error::YeCryptError::InvalidFormat(format!(
                 "Unknown CompressionAlgo: {value}"
             ))),
@@ -215,6 +223,9 @@ pub struct DecryptRequest {
     pub keyfile_path: Option<String>,
     #[serde(default)]
     pub selected_paths: Option<Vec<String>>,
+    /// Skips the decompression-bomb check. Only for files whose source is trusted.
+    #[serde(default)]
+    pub allow_extreme_ratio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

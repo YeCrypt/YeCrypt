@@ -1,3 +1,4 @@
+pub mod compress;
 pub mod container;
 pub mod generator;
 pub mod hasher;
@@ -21,6 +22,7 @@ mod tests {
         decrypt_from_binary, decrypt_to_memory_preview, encrypt_to_binary, inspect_binary,
         list_archive_from_binary,
     };
+    use super::compress;
     use super::pqc::generate_hybrid_keypair;
     use super::types::*;
     use std::fs;
@@ -178,6 +180,7 @@ mod tests {
             key_passphrase: None,
             keyfile_path: None,
             selected_paths: None,
+            allow_extreme_ratio: false,
         };
         let dec_res = decrypt_from_binary(&dec_req, None, |_| {}).unwrap();
         assert_eq!(fs::read(&dec_res.restored_path).unwrap(), content);
@@ -234,6 +237,7 @@ mod tests {
             key_passphrase: Some("key-secret".into()),
             keyfile_path: None,
             selected_paths: None,
+            allow_extreme_ratio: false,
         };
         let dec_res = decrypt_from_binary(&dec_req, Some(&keypair), |_| {}).unwrap();
         assert_eq!(
@@ -300,6 +304,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: Some(keyfile.display().to_string()),
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             Some(&kp1),
             |_| {},
@@ -317,6 +322,7 @@ mod tests {
                 key_passphrase: Some("pw2".into()),
                 keyfile_path: Some(keyfile.display().to_string()),
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             Some(&kp2),
             |_| {},
@@ -334,6 +340,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: Some(keyfile.display().to_string()),
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             Some(&kp3),
             |_| {},
@@ -350,6 +357,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: Some(wrong_kf.display().to_string()),
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             Some(&kp1),
             |_| {},
@@ -475,6 +483,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -636,6 +645,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -676,6 +686,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -818,6 +829,7 @@ mod tests {
                     key_passphrase: None,
                     keyfile_path: None,
                     selected_paths: None,
+                    allow_extreme_ratio: false,
                 },
                 None,
                 |_| {},
@@ -826,6 +838,104 @@ mod tests {
             assert_eq!(fs::read(&dec.restored_path).unwrap(), data);
         }
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn enc_req(src: &std::path::Path, bin: &std::path::Path, algo: CompressionAlgo) -> EncryptRequest {
+        EncryptRequest {
+            input_path: src.display().to_string(),
+            output_path: bin.display().to_string(),
+            cipher: CipherSuite::XChaCha20Poly1305,
+            key_mode: KeyMode::Passphrase,
+            kdf_preset: KdfPreset::Standard,
+            compress: true,
+            compression_algo: Some(algo),
+            zstd_level: None,
+            passphrase: Some("algo-secret".into()),
+            recipient_public_keys_b64: vec![],
+            keyfile_path: None,
+            shred_original: false,
+            shred_passes: 1,
+            max_failed_attempts: 0,
+            expires_at_unix: 0,
+            shred_on_expiry: false,
+            anonymize_metadata: false,
+        }
+    }
+
+    fn dec_req(bin: &std::path::Path, out: &std::path::Path, allow_extreme: bool) -> DecryptRequest {
+        DecryptRequest {
+            input_path: bin.display().to_string(),
+            output_dir: out.display().to_string(),
+            passphrase: Some("algo-secret".into()),
+            key_id: None,
+            key_passphrase: None,
+            keyfile_path: None,
+            selected_paths: None,
+            allow_extreme_ratio: allow_extreme,
+        }
+    }
+
+    #[test]
+    fn every_compression_algorithm_round_trips_files_and_folders() {
+        let dir = temp_dir("algos");
+        let file = dir.join("notes.txt");
+        let data = b"YeCrypt compression test payload, repeated for the algorithms ".repeat(500);
+        fs::write(&file, &data).unwrap();
+        let folder = dir.join("proj");
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        fs::write(folder.join("a.txt"), &data).unwrap();
+        fs::write(folder.join("sub").join("b.txt"), b"small").unwrap();
+
+        for algo in compress::ALL {
+            let out_dir = dir.join(format!("out_{:?}", algo));
+            fs::create_dir_all(&out_dir).unwrap();
+
+            let bin = dir.join(format!("file_{:?}.yec", algo));
+            encrypt_to_binary(&enc_req(&file, &bin, algo), |_| {}).unwrap();
+            let rep = inspect_binary(&bin.display().to_string()).unwrap();
+            assert_eq!(rep.compression_label, compress::label(algo));
+            let dec = decrypt_from_binary(&dec_req(&bin, &out_dir, false), None, |_| {}).unwrap();
+            assert_eq!(fs::read(&dec.restored_path).unwrap(), data, "{algo:?} file");
+
+            let bin = dir.join(format!("dir_{:?}.yec", algo));
+            encrypt_to_binary(&enc_req(&folder, &bin, algo), |_| {}).unwrap();
+            let out_dir2 = dir.join(format!("out2_{:?}", algo));
+            fs::create_dir_all(&out_dir2).unwrap();
+            decrypt_from_binary(&dec_req(&bin, &out_dir2, false), None, |_| {}).unwrap();
+            assert_eq!(fs::read(out_dir2.join("proj").join("a.txt")).unwrap(), data, "{algo:?} folder");
+            assert_eq!(fs::read(out_dir2.join("proj").join("sub").join("b.txt")).unwrap(), b"small");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Writes 1.2 GiB of zeros: slow and disk-heavy, so it only runs on request
+    /// (`cargo test -- --ignored decrypting_a_bomb`).
+    #[test]
+    #[ignore]
+    fn decrypting_a_bomb_container_is_stopped_and_leaves_nothing_behind() {
+        let dir = temp_dir("bomb");
+        let src = dir.join("zeros.bin");
+        {
+            use std::io::Write;
+            let mut f = fs::File::create(&src).unwrap();
+            let chunk = vec![0u8; 8 * 1024 * 1024];
+            for _ in 0..154 {
+                f.write_all(&chunk).unwrap();
+            }
+        }
+        let bin = dir.join("zeros.yec");
+        encrypt_to_binary(&enc_req(&src, &bin, CompressionAlgo::Xz), |_| {}).unwrap();
+        fs::remove_file(&src).unwrap();
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+
+        let err = decrypt_from_binary(&dec_req(&bin, &out, false), None, |_| {}).unwrap_err();
+        assert!(err.to_string().contains("Decompression bomb"), "{err}");
+        assert!(!out.join("zeros.bin").exists(), "a stopped bomb leaves no partial file");
+
+        let ok = decrypt_from_binary(&dec_req(&bin, &out, true), None, |_| {}).unwrap();
+        assert_eq!(fs::metadata(&ok.restored_path).unwrap().len(), 154 * 8 * 1024 * 1024);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -875,6 +985,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -892,6 +1003,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: Some(vec!["vault_docs/finance/ledger.csv".into()]),
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -948,6 +1060,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -967,6 +1080,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -1018,6 +1132,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: None,
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},
@@ -1066,6 +1181,7 @@ mod tests {
                 key_passphrase: None,
                 keyfile_path: None,
                 selected_paths: Some(vec!["proj/notes.md".into()]),
+                allow_extreme_ratio: false,
             },
             None,
             |_| {},

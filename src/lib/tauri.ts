@@ -51,6 +51,8 @@ import type {
   ReadOnlyStatus,
   ContextLockStatus,
   ProximityStatus,
+  ArchiveReport,
+  AnyInspection,
   BluetoothDeviceInfo,
   PanicHotkeyStatus,
   UpdateInfo,
@@ -646,6 +648,8 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
+  inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
+  inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),
   setProximityLock: (cfg: { enabled: boolean; deviceId: string; deviceName: string; awaySeconds: number }) =>
     invoke<ProximityStatus>("set_proximity_lock", cfg),

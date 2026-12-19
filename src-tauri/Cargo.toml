@@ -61,6 +61,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 zstd = "0.14"
+liblzma = "0.4"
+bzip2 = "0.6"
+brotli = "8"
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "frame"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 ssh2 = "0.9"

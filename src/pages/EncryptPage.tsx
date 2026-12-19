@@ -1035,6 +1035,10 @@ export function EncryptPage() {
                 className="min-w-0 flex-1 rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-sm text-zinc-200 focus:border-cyan-500 focus:outline-none"
               >
                 <option value="Zstd">Zstandard (zstd · Fast)</option>
+                <option value="Xz">XZ / LZMA2 (Smallest, slow)</option>
+                <option value="Brotli">Brotli (Small, text-friendly)</option>
+                <option value="Bzip2">Bzip2 (Small, slow)</option>
+                <option value="Lz4">LZ4 (Fastest, larger)</option>
                 <option value="Deflate">Deflate (Legacy)</option>
                 <option value="None">None (Store)</option>
               </Select>

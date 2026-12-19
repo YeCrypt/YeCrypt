@@ -61,7 +61,8 @@ COMMANDS:
     -k, --key <id|label>      PQC Keypair ID, label, or fingerprint prefix
     --keyfile <path>          Optional 3FA physical keyfile
     --cipher <xchacha|aes>    AEAD cipher (default: xchacha)
-    --zstd <fast|balanced|max|deflate|none>  Compression (default: balanced)
+    --zstd <fast|balanced|max|deflate|xz|bzip2|brotli|lz4|none>  Compression (default: balanced zstd)
+    --compress <name>         Same as --zstd
     --blind                   Anonymize internal name and zero timestamps
     --shred                   Shred original source after encryption (3-pass)
     --expire-hours <hours>    Time-locked expiration deadline in hours
@@ -72,8 +73,11 @@ COMMANDS:
     -k, --key <id|label>      PQC private key ID, label, or fingerprint prefix
     --key-pass <pass>         Private key unlock passphrase
     --keyfile <path>          Optional 3FA physical keyfile
+    --allow-extreme-ratio     Skip the decompression-bomb check (trusted files only)
 
   inspect <input.yec>   Inspect unencrypted YECR header & recipients
+  inspect-archive <file>  Check a ZIP/TAR/gz/zst/xz/bz2/lz4/br file for decompression bombs
+                          without extracting it (exit code 3 when it looks dangerous)
   sign <file>           Sign a file with ML-DSA-87 + Ed25519
     -k, --key <id|label>      Signing key ID or label (required)
     -o, --output <sig>        Output .yecsig path (default: <file>.yecsig)
@@ -266,7 +270,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             _ => CipherSuite::XChaCha20Poly1305,
                         };
                     }
-                    "--zstd" => {
+                    "--zstd" | "--compress" => {
                         let v = take_opt_val(sub_args, &mut j, "--zstd")?;
                         match v.to_ascii_lowercase().as_str() {
                             "fast" => {
@@ -279,8 +283,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             }
                             "deflate" => compression_algo = CompressionAlgo::Deflate,
                             "none" | "off" => compression_algo = CompressionAlgo::None,
-                            _ => {
-                                compression_algo = CompressionAlgo::Zstd;
+                            other => {
+                                compression_algo = yecrypt_lib::crypto::compress::from_name(other).unwrap_or(CompressionAlgo::Zstd);
                                 zstd_level = ZstdLevel::Balanced;
                             }
                         }
@@ -366,10 +370,12 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let mut key_query: Option<String> = None;
             let mut key_pass: Option<String> = None;
             let mut keyfile: Option<String> = None;
+            let mut allow_extreme = false;
 
             let mut j = 0;
             while j < sub_args.len() {
                 match sub_args[j].as_str() {
+                    "--allow-extreme-ratio" => allow_extreme = true,
                     "-o" | "--output" => output_dir = take_opt_val(sub_args, &mut j, "--output")?,
                     "-p" | "--pass" => pass = Some(take_opt_val(sub_args, &mut j, "--pass")?),
                     "-k" | "--key" => key_query = Some(take_opt_val(sub_args, &mut j, "--key")?),
@@ -403,6 +409,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     key_passphrase: key_pass,
                     keyfile_path: keyfile,
                     selected_paths: None,
+                    allow_extreme_ratio: allow_extreme,
                 },
                 key_rec.as_ref(),
                 |_| {},
@@ -422,6 +429,30 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             println!("Source: {} | Compression: {}", rep.source_kind, rep.compression_label);
             println!("Recipients: {} | Keyfile 3FA: {}", rep.recipient_count, rep.has_keyfile);
             println!("Header SHA3-256: {}", rep.header_hash_hex);
+        }
+        "inspect-archive" => {
+            let inp = sub_args
+                .first()
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing <file> path".into()))?;
+            let rep = yecrypt_lib::archive_guard::inspect_archive_file(Path::new(inp))?;
+            println!("File: {}", rep.path);
+            println!("Format: {} | Verdict: {}", rep.format, rep.verdict.to_uppercase());
+            println!(
+                "Compressed: {} | Declared: {} | Measured: {}{}",
+                yecrypt_lib::crypto::compress::human(rep.compressed_size),
+                rep.declared_size.map(yecrypt_lib::crypto::compress::human).unwrap_or_else(|| "n/a".into()),
+                yecrypt_lib::crypto::compress::human(rep.measured_size),
+                if rep.complete { "" } else { " (scan stopped early)" }
+            );
+            if let Some(r) = rep.ratio {
+                println!("Expansion: {r}:1 | Entries: {} | Nested archives: {}", rep.entries, rep.nested_archives);
+            }
+            for f in &rep.findings {
+                println!("  [{:?}] {}", f.severity, f.message);
+            }
+            if rep.verdict == "dangerous" {
+                process::exit(3);
+            }
         }
         "sign" => {
             let mut file_path: Option<String> = None;

@@ -9,11 +9,7 @@ use aes_gcm::{
     Aes256Gcm, Nonce as AesNonce,
 };
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use flate2::{
-    read::DeflateDecoder,
-    write::DeflateEncoder,
-    Compression,
-};
+use crate::crypto::compress;
 use rand::rngs::SysRng;
 use rand_core::{Rng as _, UnwrapErr};
 use sha3::{Digest, Sha3_256};
@@ -395,6 +391,11 @@ fn append_dir_all_anonymized<W: Write>(
     Ok(())
 }
 
+/// More entries than this in one archive is treated as an attack, not a backup.
+const MAX_ARCHIVE_ENTRIES: u64 = 5_000_000;
+/// Most a preview may hold in memory after decompression.
+const MAX_PREVIEW_OUTPUT_BYTES: u64 = 512 * 1024 * 1024;
+
 fn prepare_payload_stream<F>(
     input_path: &Path,
     compression_algo: CompressionAlgo,
@@ -447,12 +448,7 @@ where
         }
 
         progress_cb(CryptoProgress {
-            stage: match compression_algo {
-                CompressionAlgo::Zstd => "Compressing file (Zstandard)",
-                CompressionAlgo::Deflate => "Compressing file (Deflate)",
-                CompressionAlgo::None => "Reading file",
-            }
-            .into(),
+            stage: format!("Compressing file ({})", compress::label(compression_algo)),
             percent: 15,
             processed_bytes: 0,
             total_bytes: original_size,
@@ -462,19 +458,10 @@ where
         let guard = TempFileGuard(temp_path.clone());
         let mut src = BufReader::new(File::open(input_path)?);
         let dst = CancelWriter(BufWriter::new(File::create(&temp_path)?));
-        match compression_algo {
-            CompressionAlgo::Zstd => {
-                let mut encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
-                std::io::copy(&mut src, &mut encoder)?;
-                encoder.finish()?.flush()?;
-            }
-            CompressionAlgo::Deflate => {
-                let mut encoder = DeflateEncoder::new(dst, Compression::fast());
-                std::io::copy(&mut src, &mut encoder)?;
-                encoder.finish()?.flush()?;
-            }
-            CompressionAlgo::None => unreachable!(),
-        }
+        compress::encode_with(compression_algo, zstd_level.level(), dst, |w| {
+            std::io::copy(&mut src, w)?;
+            Ok(())
+        })?;
 
         Ok((temp_path, Some(guard), SourceKind::SingleFile, metadata))
     } else if input_path.is_dir() {
@@ -504,40 +491,16 @@ where
             raw_name
         };
 
-        match compression_algo {
-            CompressionAlgo::Zstd => {
-                let encoder = zstd::stream::write::Encoder::new(dst, zstd_level.level())?;
-                let mut builder = tar::Builder::new(encoder);
-                if anonymize_metadata {
-                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
-                } else {
-                    builder.append_dir_all(&folder_name, input_path)?;
-                }
-                let encoder = builder.into_inner()?;
-                encoder.finish()?.flush()?;
+        compress::encode_with(compression_algo, zstd_level.level(), dst, |w| {
+            let mut builder = tar::Builder::new(w);
+            if anonymize_metadata {
+                append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
+            } else {
+                builder.append_dir_all(&folder_name, input_path)?;
             }
-            CompressionAlgo::Deflate => {
-                let encoder = DeflateEncoder::new(dst, Compression::fast());
-                let mut builder = tar::Builder::new(encoder);
-                if anonymize_metadata {
-                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
-                } else {
-                    builder.append_dir_all(&folder_name, input_path)?;
-                }
-                let encoder = builder.into_inner()?;
-                encoder.finish()?.flush()?;
-            }
-            CompressionAlgo::None => {
-                let mut builder = tar::Builder::new(dst);
-                if anonymize_metadata {
-                    append_dir_all_anonymized(&mut builder, &folder_name, input_path)?;
-                } else {
-                    builder.append_dir_all(&folder_name, input_path)?;
-                }
-                let mut w = builder.into_inner()?;
-                w.flush()?;
-            }
-        }
+            builder.finish()?;
+            Ok(())
+        })?;
 
         let metadata = EncryptedMetadata {
             original_name: folder_name,
@@ -852,6 +815,7 @@ fn sanitize_archive_extract(
     output_dir: &Path,
     compression_algo: CompressionAlgo,
     selected_paths: Option<&[String]>,
+    allow_extreme_ratio: bool,
 ) -> Result<(PathBuf, u64)> {
     fs::create_dir_all(output_dir)?;
     let file = BufReader::new(File::open(tar_path)?);
@@ -861,7 +825,14 @@ fn sanitize_archive_extract(
 
     let mut unpack_from = |reader: &mut dyn Read| -> Result<()> {
         let mut archive = tar::Archive::new(reader);
+        let mut seen: u64 = 0;
         for entry_res in archive.entries()? {
+            seen += 1;
+            if seen > MAX_ARCHIVE_ENTRIES {
+                return Err(YeCryptError::InvalidFormat(format!(
+                    "The archive has more than {MAX_ARCHIVE_ENTRIES} entries, which looks like an attack on the file system. Extraction was stopped."
+                )));
+            }
             let mut entry = entry_res?;
             let rel_path = entry.path()?.into_owned();
             let rel_norm = normalize_archive_rel_path(&rel_path)?;
@@ -881,20 +852,8 @@ fn sanitize_archive_extract(
         Ok(())
     };
 
-    match compression_algo {
-        CompressionAlgo::Zstd => {
-            let mut decoder = zstd::stream::read::Decoder::new(file)?;
-            unpack_from(&mut decoder)?;
-        }
-        CompressionAlgo::Deflate => {
-            let mut decoder = DeflateDecoder::new(file);
-            unpack_from(&mut decoder)?;
-        }
-        CompressionAlgo::None => {
-            let mut r = file;
-            unpack_from(&mut r)?;
-        }
-    }
+    let mut decoder = compress::guarded_decoder(compression_algo, file, allow_extreme_ratio)?;
+    unpack_from(&mut *decoder)?;
 
     Ok((top_folder.unwrap_or_else(|| output_dir.to_path_buf()), extracted_count))
 }
@@ -902,6 +861,7 @@ fn sanitize_archive_extract(
 fn list_tar_archive_entries(
     tar_path: &Path,
     compression_algo: CompressionAlgo,
+    allow_extreme_ratio: bool,
 ) -> Result<Vec<ArchiveEntryInfo>> {
     let file = BufReader::new(File::open(tar_path)?);
     let mut entries = Vec::new();
@@ -909,6 +869,11 @@ fn list_tar_archive_entries(
     let mut scan_from = |reader: &mut dyn Read| -> Result<()> {
         let mut archive = tar::Archive::new(reader);
         for entry_res in archive.entries()? {
+            if entries.len() as u64 >= MAX_ARCHIVE_ENTRIES {
+                return Err(YeCryptError::InvalidFormat(format!(
+                    "The archive has more than {MAX_ARCHIVE_ENTRIES} entries. Listing was stopped."
+                )));
+            }
             let entry = entry_res?;
             let rel_path = entry.path()?.into_owned();
             let rel_norm = normalize_archive_rel_path(&rel_path)?;
@@ -929,20 +894,8 @@ fn list_tar_archive_entries(
         Ok(())
     };
 
-    match compression_algo {
-        CompressionAlgo::Zstd => {
-            let mut decoder = zstd::stream::read::Decoder::new(file)?;
-            scan_from(&mut decoder)?;
-        }
-        CompressionAlgo::Deflate => {
-            let mut decoder = DeflateDecoder::new(file);
-            scan_from(&mut decoder)?;
-        }
-        CompressionAlgo::None => {
-            let mut r = file;
-            scan_from(&mut r)?;
-        }
-    }
+    let mut decoder = compress::guarded_decoder(compression_algo, file, allow_extreme_ratio)?;
+    scan_from(&mut *decoder)?;
 
     Ok(entries)
 }
@@ -1304,18 +1257,14 @@ where
     let mut decompressed = Zeroizing::new(Vec::<u8>::new());
     {
         let cursor = std::io::Cursor::new(raw_mem.as_slice());
-        match meta.header.compression_algo {
-            CompressionAlgo::Zstd => {
-                let mut decoder = zstd::stream::read::Decoder::new(cursor)?;
-                std::io::copy(&mut decoder, &mut *decompressed)?;
-            }
-            CompressionAlgo::Deflate => {
-                let mut decoder = DeflateDecoder::new(cursor);
-                std::io::copy(&mut decoder, &mut *decompressed)?;
-            }
-            CompressionAlgo::None => {
-                decompressed.extend_from_slice(&raw_mem);
-            }
+        // The preview lives in memory, so it is capped outright as well as by ratio.
+        let decoder = compress::guarded_decoder(meta.header.compression_algo, cursor, req.allow_extreme_ratio)?;
+        let mut limited = decoder.take(MAX_PREVIEW_OUTPUT_BYTES + 1);
+        std::io::copy(&mut limited, &mut *decompressed)?;
+        if decompressed.len() as u64 > MAX_PREVIEW_OUTPUT_BYTES {
+            return Err(YeCryptError::InvalidFormat(
+                "This file is too large to preview in memory once decompressed. Extract it to a folder instead.".into(),
+            ));
         }
     }
 
@@ -1409,7 +1358,7 @@ where
         total_bytes: payload.total_file_size,
     });
 
-    let entries = list_tar_archive_entries(&payload.plain_path, payload.header.compression_algo)?;
+    let entries = list_tar_archive_entries(&payload.plain_path, payload.header.compression_algo, req.allow_extreme_ratio)?;
 
     progress_cb(CryptoProgress {
         stage: "Done".into(),
@@ -1468,24 +1417,21 @@ where
                 .file_name()
                 .ok_or_else(|| YeCryptError::InvalidFormat("Invalid file name".into()))?;
             let target = output_dir.join(safe_name);
-            match payload.header.compression_algo {
-                CompressionAlgo::Zstd => {
-                    let src = BufReader::new(File::open(&payload.plain_path)?);
-                    let mut decoder = zstd::stream::read::Decoder::new(src)?;
-                    let mut dst = BufWriter::new(File::create(&target)?);
-                    std::io::copy(&mut decoder, &mut dst)?;
-                    dst.flush()?;
+            if payload.header.compression_algo == CompressionAlgo::None {
+                fs::copy(&payload.plain_path, &target)?;
+            } else {
+                let src = BufReader::new(File::open(&payload.plain_path)?);
+                let mut decoder =
+                    compress::guarded_decoder(payload.header.compression_algo, src, req.allow_extreme_ratio)?;
+                let mut dst = BufWriter::new(File::create(&target)?);
+                let copied = std::io::copy(&mut decoder, &mut dst);
+                if let Err(e) = copied {
+                    // A stopped bomb must not leave a half-written file behind.
+                    drop(dst);
+                    let _ = fs::remove_file(&target);
+                    return Err(e.into());
                 }
-                CompressionAlgo::Deflate => {
-                    let src = BufReader::new(File::open(&payload.plain_path)?);
-                    let mut decoder = DeflateDecoder::new(src);
-                    let mut dst = BufWriter::new(File::create(&target)?);
-                    std::io::copy(&mut decoder, &mut dst)?;
-                    dst.flush()?;
-                }
-                CompressionAlgo::None => {
-                    fs::copy(&payload.plain_path, &target)?;
-                }
+                dst.flush()?;
             }
             (target, payload.metadata.item_count)
         }
@@ -1495,6 +1441,7 @@ where
                 output_dir,
                 payload.header.compression_algo,
                 req.selected_paths.as_deref(),
+                req.allow_extreme_ratio,
             )?;
             let count = if req.selected_paths.is_some() {
                 count
@@ -1608,11 +1555,7 @@ pub fn inspect_binary(file_path: &str) -> Result<InspectReport> {
             SourceKind::FolderArchive => "Packed Folder (TAR)".into(),
         },
         compressed: header.compression_algo != CompressionAlgo::None,
-        compression_label: match header.compression_algo {
-            CompressionAlgo::None => "None".into(),
-            CompressionAlgo::Deflate => "Deflate".into(),
-            CompressionAlgo::Zstd => "Zstandard (zstd)".into(),
-        },
+        compression_label: compress::label(header.compression_algo).into(),
         chunk_size: header.chunk_size,
         header_size: header_bytes.len(),
         payload_size,

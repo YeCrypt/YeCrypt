@@ -50,6 +50,7 @@ export function DecryptPage() {
   const [queue, setQueue] = useState<QueuedBinary[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, DecryptOutcome>>({});
   const [outputDir, setOutputDir] = useState("");
+  const [allowExtreme, setAllowExtreme] = useState(false);
 
   const [passphrase, setPassphrase] = useState("");
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
@@ -270,7 +271,8 @@ export function DecryptPage() {
           keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
           keyPassphrase: effectiveKeyPass,
           keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
-        });
+          allowExtremeRatio: allowExtreme,
+});
         if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
           rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
         }
@@ -391,7 +393,8 @@ export function DecryptPage() {
         keyfilePath: singleArchiveItem.report.hasKeyfile
           ? keyfilePath.trim() || null
           : null,
-      });
+          allowExtremeRatio: allowExtreme,
+});
       if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
         rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
       }
@@ -456,7 +459,8 @@ export function DecryptPage() {
           ? keyfilePath.trim() || null
           : null,
         selectedPaths: selectedArchivePaths,
-      });
+        allowExtremeRatio: allowExtreme,
+});
       if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
         rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
       }
@@ -499,7 +503,8 @@ export function DecryptPage() {
         keyPassphrase: effectiveKeyPass,
         keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
         selectedPaths: selectedEntry ? [selectedEntry] : undefined,
-      });
+        allowExtremeRatio: allowExtreme,
+});
       if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
         rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
       }
@@ -653,6 +658,20 @@ export function DecryptPage() {
             Browse...
           </button>
         </div>
+
+        <label className="cursor-pointer flex items-start gap-2 text-[11px] leading-relaxed text-zinc-500">
+          <input
+            type="checkbox"
+            checked={allowExtreme}
+            onChange={(e) => setAllowExtreme(e.target.checked)}
+            className="cursor-pointer mt-0.5 h-3.5 w-3.5 shrink-0 accent-cyan-500"
+          />
+          <span>
+            Allow extreme compression ratios. YeCrypt stops a file that expands thousands of times past
+            1 GiB, which is how decompression bombs work. Turn this on only for a container you made or
+            trust, such as a disk image full of empty space.
+          </span>
+        </label>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
           {queue.length > 0 && !busy && (

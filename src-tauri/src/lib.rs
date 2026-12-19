@@ -42,6 +42,7 @@ pub mod protected_items;
 pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
+pub mod archive_guard;
 pub mod panic_hotkey;
 pub mod proximity;
 pub mod passkey;
@@ -605,6 +606,8 @@ pub fn run() {
             panic_hotkey::set_panic_hotkey,
             commands::get_context_lock,
             commands::set_context_lock,
+            archive_guard::inspect_archive,
+            archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,
             proximity::list_bluetooth_devices,
