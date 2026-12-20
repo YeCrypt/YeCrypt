@@ -517,6 +517,7 @@ pub fn run() {
             scheduled_backup::set_backup_schedule,
             scheduled_backup::run_backup_now,
             scheduled_backup::verify_backup_file,
+            scheduled_backup::restore_backup_file,
             scheduled_backup::clear_backup_schedule,
             integrity::verify_vault_integrity,
             integrity::compare_backup_with_vault,

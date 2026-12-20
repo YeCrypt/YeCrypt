@@ -70,6 +70,7 @@ pub fn decoy_blocked(command: &str) -> bool {
         "disable_hardware_key_vault_unlock",
         "set_memory_lock_minutes_cmd",
         "get_decoy_health",
+        "restore_backup_file",
         "test_decoy_vault",
         "refresh_decoy_vault",
         "set_browser_bridge",

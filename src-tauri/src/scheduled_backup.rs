@@ -828,6 +828,31 @@ pub async fn run_restore_test_now(app: AppHandle) -> Result<String> {
         .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }
 
+/// Restores a backup from the folder into the live vault with the saved passphrase. `merge` keeps
+/// what the vault already has and adds what is missing; otherwise the vault is replaced.
+#[tauri::command]
+pub async fn restore_backup_file(app: AppHandle, path: String, merge: bool) -> Result<crate::backup::BackupImportResult> {
+    tokio::task::spawn_blocking(move || {
+        let pass = stored_passphrase()
+            .ok_or_else(|| YeCryptError::InvalidKey("No backup passphrase is saved.".into()))?;
+        let not_ready = || YeCryptError::InvalidPath("The vault is not ready.".into());
+        let vault = app.try_state::<crate::vault::KeyVault>().ok_or_else(not_ready)?;
+        let signing = app.try_state::<crate::crypto::signatures::SigningVault>().ok_or_else(not_ready)?;
+        let notes = app.try_state::<crate::notes::NotesVault>().ok_or_else(not_ready)?;
+        let auth = app.try_state::<crate::authenticator::AuthenticatorVault>().ok_or_else(not_ready)?;
+        let passwords = app.try_state::<crate::passwords::PasswordVault>().ok_or_else(not_ready)?;
+        let envs = app.try_state::<crate::env_vault::EnvVault>().ok_or_else(not_ready)?;
+        let files = app.try_state::<crate::file_vault::FileVault>().ok_or_else(not_ready)?;
+        let mut res = crate::backup::import_full_backup(
+            &vault, &signing, &notes, &auth, &passwords, &envs, &files, &path, &pass, merge,
+        )?;
+        res.used_saved_schedule_passphrase = true;
+        Ok(res)
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
+}
+
 /// Opens a backup file with the saved passphrase, like a restore would, and reports what is in it.
 #[tauri::command]
 pub async fn verify_backup_file(path: String) -> Result<BackupVerification> {

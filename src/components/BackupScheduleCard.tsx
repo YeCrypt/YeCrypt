@@ -6,6 +6,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  Upload,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, formatBytes } from "../lib/tauri";
 import { startBgTask } from "../lib/bgTasks";
 import Select from "./Select";
+import { useMasterConfirm } from "./MasterConfirm";
 import type { BackupScheduleStatus, CloudProvider } from "../types/crypto";
 
 const INTERVALS = [
@@ -40,7 +42,7 @@ export function BackupScheduleCard() {
   const [folder, setFolder] = useState("");
   const [cloud, setCloud] = useState<CloudProvider | "">("");
   const [pass, setPass] = useState("");
-  const [busy, setBusy] = useState<"save" | "run" | "verify" | "restore" | null>(null);
+  const [busy, setBusy] = useState<"save" | "run" | "verify" | "restore" | "restoreFile" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -134,6 +136,29 @@ export function BackupScheduleCard() {
       setNotice(`Restore test passed: opened with the saved passphrase, ${v.items} items.`);
     } catch (err) {
       setError(`Restore test failed: ${String(err)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmMaster = useMasterConfirm();
+  const restore = async (path: string, name: string) => {
+    const ok = await confirmMaster({
+      title: "Restore this backup?",
+      description: `${name} will be restored into the vault with the saved backup passphrase. Items the vault already has are kept; the ones it is missing are added.`,
+      confirmLabel: "Restore",
+    });
+    if (!ok) return;
+    setBusy("restoreFile");
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api.restoreBackupFile(path, true);
+      setNotice(
+        `Restored ${name}: ${r.passwordCount} passwords, ${r.otpCount} 2FA entries, ${r.noteCount} notes, ${r.pqcKeyCount} PQC keys, ${r.signingKeyCount} signing keys, ${r.envCount} env entries, ${r.fileCount} files.`
+      );
+    } catch (err) {
+      setError(`Restore failed: ${String(err)}`);
     } finally {
       setBusy(null);
     }
@@ -342,6 +367,14 @@ export function BackupScheduleCard() {
                   className="inline-flex items-center gap-1 rounded-md border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200 hover:border-emerald-500/40 disabled:opacity-40"
                 >
                   <ShieldCheck className="h-3 w-3" /> Test restore
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null || !st.hasPassphrase}
+                  onClick={() => void restore(b.path, b.name)}
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                >
+                  {busy === "restoreFile" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />} Restore
                 </button>
               </span>
             </div>
