@@ -129,6 +129,7 @@ export function VulnScanPage() {
   const [engine, setEngine] = useState("");
   const [imageScan, setImageScan] = useState<ImageScan | null>(null);
   const [imageQuery, setImageQuery] = useState("");
+  const [imageSeverityOff, setImageSeverityOff] = useState<Set<VulnSeverity>>(new Set());
   const [online, setOnline] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [ecoFilter, setEcoFilter] = useState("all");
@@ -257,6 +258,7 @@ export function VulnScanPage() {
     setError(null);
     try {
       setImageQuery("");
+      setImageSeverityOff(new Set());
       setImageScan(await api.scanContainerImages(root, engine, [...picked]));
     } catch (err) {
       setError(String(err));
@@ -292,14 +294,14 @@ export function VulnScanPage() {
 
   const imageShown = useMemo(() => {
     const q = imageQuery.trim().toLowerCase();
-    const all = imageScan?.findings ?? [];
+    const all = (imageScan?.findings ?? []).filter((f) => !imageSeverityOff.has(f.severity));
     if (!q) return all;
     return all.filter((f) =>
       [f.package, f.version, f.id, f.ecosystem, f.summary, f.severity, ...f.cves, ...f.aliases].some((t) =>
         t.toLowerCase().includes(q),
       ),
     );
-  }, [imageScan, imageQuery]);
+  }, [imageScan, imageQuery, imageSeverityOff]);
 
   const shown = useMemo(() => {
     if (!report) return [] as VulnFinding[];
@@ -785,6 +787,35 @@ export function VulnScanPage() {
                   placeholder={`Search ${imageScan.findings.length} findings by package, CVE, image or text`}
                   className="w-full rounded-xl border border-zinc-800/80 bg-black py-2.5 pl-10 pr-3.5 text-sm text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-cyan-500/60"
                 />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {SEVERITIES.map((sev) => {
+                  const n = imageScan.findings.filter((f) => f.severity === sev).length;
+                  if (n === 0) return null;
+                  const off = imageSeverityOff.has(sev);
+                  return (
+                    <button
+                      key={sev}
+                      type="button"
+                      onClick={() =>
+                        setImageSeverityOff((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(sev)) next.delete(sev);
+                          else next.add(sev);
+                          return next;
+                        })
+                      }
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase transition ${
+                        off ? "border-zinc-800 bg-transparent text-zinc-600 line-through" : SEVERITY_STYLE[sev]
+                      }`}
+                    >
+                      {sev} {n}
+                    </button>
+                  );
+                })}
+                <span className="ml-auto text-xs text-zinc-500">
+                  Showing {imageShown.length} of {imageScan.findings.length}
+                </span>
               </div>
               {imageShown.map((f) => (
                 <FindingCard key={`${f.ecosystem}:${f.package}:${f.version}:${f.id}`} f={f} />
