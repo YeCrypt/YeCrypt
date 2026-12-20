@@ -657,6 +657,7 @@ export const api = {
   savePortBaseline: () => invoke<PortReport>("save_port_baseline"),
   scanConnections: () => invoke<ConnReport>("scan_connections"),
   checkSignatures: (paths: string[]) => invoke<SignatureInfo[]>("check_signatures", { paths }),
+  exportPortReport: (destPath: string) => invoke<void>("export_port_report", { destPath }),
   endPortProcess: (pid: number, expectedName: string) => invoke<void>("end_port_process", { pid, expectedName }),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),

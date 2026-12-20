@@ -5,6 +5,7 @@ import {
   Bookmark,
   CheckCircle2,
   Copy,
+  Download,
   Globe,
   Home,
   Laptop,
@@ -17,6 +18,7 @@ import {
   ShieldQuestion,
   Sparkles,
 } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useMasterConfirm } from "../components/MasterConfirm";
@@ -97,7 +99,7 @@ export function PortMonitorPage() {
   const [report, setReport] = useState<PortReport | null>(null);
   const [conns, setConns] = useState<ConnReport | null>(null);
   const [sigs, setSigs] = useState<Record<string, SignatureInfo>>({});
-  const [busy, setBusy] = useState<"scan" | "baseline" | "end" | null>(null);
+  const [busy, setBusy] = useState<"scan" | "baseline" | "end" | "export" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [portFilter, setPortFilter] = useState<PortFilter>("exposed");
@@ -137,6 +139,30 @@ export function PortMonitorPage() {
     try {
       setReport(await api.savePortBaseline());
       setNotice("Saved: the ports open now are the expected ones. A port that opens later will be marked New.");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const exportReport = async () => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    const dest = await save({
+      title: "Export Port Monitor report",
+      defaultPath: `port-monitor-report-${stamp}.html`,
+      filters: [
+        { name: "HTML Report", extensions: ["html"] },
+        { name: "CSV (spreadsheet)", extensions: ["csv"] },
+        { name: "JSON", extensions: ["json"] },
+      ],
+    });
+    if (!dest) return;
+    setBusy("export");
+    setError(null);
+    try {
+      await api.exportPortReport(dest);
+      setNotice(`Report saved to ${dest}`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -309,6 +335,18 @@ export function PortMonitorPage() {
             >
               <Bookmark className={`h-3.5 w-3.5 ${busy === "baseline" ? "animate-pulse" : ""}`} />
               Mark as Expected
+            </button>
+          )}
+          {report && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void exportReport()}
+              title="Save the ports, connections and signatures as an HTML, CSV or JSON file"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40 disabled:opacity-40"
+            >
+              <Download className={`h-3.5 w-3.5 ${busy === "export" ? "animate-pulse" : ""}`} />
+              {busy === "export" ? "Exporting..." : "Export Report"}
             </button>
           )}
           <button

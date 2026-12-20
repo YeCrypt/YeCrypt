@@ -628,6 +628,228 @@ fn terminate(_pid: u32) -> Result<()> {
     Err(YeCryptError::InvalidPath("Windows only.".into()))
 }
 
+// ───────────────────────────── report export ─────────────────────────────
+
+/// Everything the report shows, read fresh so the file matches the moment it is saved.
+struct ReportData {
+    ports: PortReport,
+    conns: ConnReport,
+    sigs: HashMap<String, SignatureInfo>,
+    computer: String,
+}
+
+fn gather_report(dir: &Path) -> Result<ReportData> {
+    let ports = scan(dir)?;
+    let conns = scan_conns()?;
+    let paths: Vec<String> = ports.entries.iter().filter_map(|e| e.path.clone()).chain(conns.entries.iter().filter_map(|e| e.path.clone())).collect();
+    let sigs = signatures(paths).unwrap_or_default().into_iter().map(|s| (s.path.clone(), s)).collect();
+    Ok(ReportData { ports, conns, sigs, computer: std::env::var("COMPUTERNAME").unwrap_or_default() })
+}
+
+fn sig_text(sigs: &HashMap<String, SignatureInfo>, path: &Option<String>) -> String {
+    match path.as_ref().and_then(|p| sigs.get(p)) {
+        Some(s) if s.status == "signed" => format!("Signed: {}", s.signer.as_deref().unwrap_or("unknown publisher")),
+        Some(s) if s.status == "unsigned" => "Unsigned".into(),
+        Some(s) if s.status == "invalid" => "Bad signature".into(),
+        _ => String::new(),
+    }
+}
+
+fn exposure_text(e: &str) -> &'static str {
+    match e {
+        "all" => "All networks",
+        "network" => "One network",
+        _ => "This PC only",
+    }
+}
+
+fn remote_text(k: &str) -> &'static str {
+    match k {
+        "public" => "Internet",
+        "private" => "Local network",
+        _ => "This PC",
+    }
+}
+
+/// Escapes text for HTML element content and quoted attributes.
+fn esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&#39;"),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+/// One CSV field; a leading = + - @ is neutralised so a spreadsheet does not run it as a formula.
+fn csv(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+fn render_csv(d: &ReportData) -> String {
+    let mut o = String::from("section,protocol,local_address,local_port,remote_address,remote_port,state,exposure,process,pid,path,signature,risk,new,yecrypt\n");
+    for e in &d.ports.entries {
+        let row = [
+            "listening".into(), e.protocol.clone(), e.address.clone(), e.port.to_string(), String::new(), String::new(), "Listening".into(),
+            exposure_text(&e.exposure).into(), e.process.clone(), e.pid.to_string(), e.path.clone().unwrap_or_default(),
+            sig_text(&d.sigs, &e.path), e.risk.clone().unwrap_or_default(), e.is_new.to_string(), e.is_yecrypt.to_string(),
+        ];
+        o.push_str(&row.iter().map(|f| csv(f)).collect::<Vec<_>>().join(","));
+        o.push('\n');
+    }
+    for e in &d.conns.entries {
+        let row = [
+            "connection".into(), "TCP".into(), e.local_address.clone(), e.local_port.to_string(), e.remote_address.clone(), e.remote_port.to_string(),
+            e.state.clone(), remote_text(&e.remote_kind).into(), e.process.clone(), e.pid.to_string(), e.path.clone().unwrap_or_default(),
+            sig_text(&d.sigs, &e.path), String::new(), String::new(), e.is_yecrypt.to_string(),
+        ];
+        o.push_str(&row.iter().map(|f| csv(f)).collect::<Vec<_>>().join(","));
+        o.push('\n');
+    }
+    o
+}
+
+fn render_json(d: &ReportData) -> Result<String> {
+    let v = serde_json::json!({
+        "generator": "YeCrypt Port Monitor",
+        "computer": d.computer,
+        "generatedAt": d.ports.scanned_at,
+        "baselineAt": d.ports.baseline_at,
+        "summary": {
+            "openPorts": d.ports.entries.len(),
+            "reachableFromNetwork": d.ports.exposed_count,
+            "risky": d.ports.risky_count,
+            "newSinceBaseline": d.ports.new_count,
+            "connections": d.conns.entries.len(),
+            "toTheInternet": d.conns.public_count,
+            "programs": d.conns.program_count,
+        },
+        "listening": d.ports.entries,
+        "connections": d.conns.entries,
+        "signatures": d.sigs.values().collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&v).map_err(|e| YeCryptError::Serialization(e.to_string()))
+}
+
+/// RFC 3339 → local "dd/mm/yyyy hh:mm"; unchanged if it does not parse.
+fn local_time(s: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|t| t.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string())
+        .unwrap_or_else(|_| s.to_string())
+}
+
+fn render_html(d: &ReportData) -> String {
+    let p = &d.ports;
+    let c = &d.conns;
+    let tile = |label: &str, n: usize, cls: &str| format!(r#"<div class="tile"><span>{}</span><b class="{}">{}</b></div>"#, esc(label), if n > 0 { cls } else { "" }, n);
+    let mut ports_rows = String::new();
+    for e in &p.entries {
+        ports_rows.push_str(&format!(
+            r#"<tr class="{cls}"><td class="mono">{port} <small>{proto}</small></td><td class="mono">{addr}</td><td><span class="chip {ex}">{ext}</span></td><td><b>{proc}</b> <small>PID {pid}</small>{tags}<div class="mono small">{path}</div></td><td>{sig}</td><td>{risk}</td></tr>"#,
+            cls = if e.risk.is_some() { "risky" } else { "" },
+            port = e.port,
+            proto = esc(&e.protocol),
+            addr = esc(&e.address),
+            ex = esc(&e.exposure),
+            ext = exposure_text(&e.exposure),
+            proc = esc(&e.process),
+            pid = e.pid,
+            tags = format!("{}{}", if e.is_new { r#" <span class="chip new">New</span>"# } else { "" }, if e.is_yecrypt { r#" <span class="chip own">YeCrypt</span>"# } else { "" }),
+            path = esc(e.path.as_deref().unwrap_or("")),
+            sig = esc(&sig_text(&d.sigs, &e.path)),
+            risk = esc(e.risk.as_deref().unwrap_or("")),
+        ));
+    }
+    let mut conn_rows = String::new();
+    for e in &c.entries {
+        conn_rows.push_str(&format!(
+            r#"<tr><td class="mono">{ra}:{rp}</td><td><span class="chip {rk}">{rkt}</span></td><td>{state}</td><td><b>{proc}</b> <small>PID {pid}</small><div class="mono small">{path}</div></td><td>{sig}</td></tr>"#,
+            ra = esc(&e.remote_address),
+            rp = e.remote_port,
+            rk = esc(&e.remote_kind),
+            rkt = remote_text(&e.remote_kind),
+            state = esc(&e.state),
+            proc = esc(&e.process),
+            pid = e.pid,
+            path = esc(e.path.as_deref().unwrap_or("")),
+            sig = esc(&sig_text(&d.sigs, &e.path)),
+        ));
+    }
+    let baseline = match &p.baseline_at {
+        Some(b) => format!("Compared with the ports marked as expected on {}.", esc(&local_time(b))),
+        None => "No baseline was saved, so no port is marked as new.".into(),
+    };
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Port Monitor report</title>
+<style>
+body{{background:#050507;color:#e4e4e7;font:14px/1.5 system-ui,Segoe UI,sans-serif;margin:0;padding:32px}}
+main{{max-width:1200px;margin:auto}} h1{{margin:0;font-size:24px}} h2{{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#d4d4d8;margin:0 0 12px}}
+p.sub{{color:#a1a1aa;margin:4px 0 24px}} section{{background:#09090d;border:1px solid #27272a;border-radius:16px;padding:20px;margin-bottom:20px}}
+.tiles{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}} .tile{{background:#000;border:1px solid #27272a;border-radius:12px;padding:12px 16px}}
+.tile span{{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#71717a}} .tile b{{font:700 24px ui-monospace,Consolas,monospace}}
+.warn{{color:#fcd34d}} .bad{{color:#fda4af}} .info{{color:#67e8f9}}
+table{{width:100%;border-collapse:collapse;font-size:12px}} th{{text-align:left;color:#71717a;font-weight:500;padding:6px 8px;border-bottom:1px solid #27272a}}
+td{{padding:8px;border-bottom:1px solid #18181b;vertical-align:top}} tr.risky td{{background:rgba(244,63,94,.06)}} tr.risky td:last-child{{color:#fda4af}}
+.mono{{font-family:ui-monospace,Consolas,monospace}} .small{{font-size:11px;color:#71717a;word-break:break-all}} small{{color:#71717a}}
+.chip{{display:inline-block;white-space:nowrap;border-radius:6px;padding:1px 8px;font-size:11px;background:#27272a;color:#a1a1aa}}
+.chip.all,.chip.public{{background:rgba(245,158,11,.15);color:#fcd34d}} .chip.network,.chip.private{{background:rgba(14,165,233,.15);color:#7dd3fc}}
+.chip.new{{background:rgba(6,182,212,.15);color:#67e8f9}} .chip.own{{background:rgba(99,102,241,.15);color:#a5b4fc}}
+footer{{color:#71717a;font-size:11px}}
+</style></head><body><main>
+<h1>Port Monitor report</h1>
+<p class="sub">{computer}Generated {at}. {baseline}</p>
+<section><h2>Summary</h2><div class="tiles">{t1}{t2}{t3}{t4}</div><div class="tiles" style="margin-top:12px">{t5}{t6}{t7}<div></div></div></section>
+<section><h2>Listening ports ({np})</h2><table><tr><th>Port</th><th>Address</th><th>Reach</th><th>Program</th><th>Signature</th><th>Risk</th></tr>{ports_rows}</table></section>
+<section><h2>Active connections ({nc})</h2><table><tr><th>Remote</th><th>Where</th><th>State</th><th>Program</th><th>Signature</th></tr>{conn_rows}</table></section>
+<footer>Made by YeCrypt on this PC. Addresses were not looked up online. An unsigned program is not proof of malware; a risky port is only a problem if the firewall lets the network reach it.</footer>
+</main></body></html>"#,
+        computer = if d.computer.is_empty() { String::new() } else { format!("{} · ", esc(&d.computer)) },
+        at = esc(&local_time(&p.scanned_at)),
+        baseline = baseline,
+        t1 = tile("Open ports", p.entries.len(), ""),
+        t2 = tile("Reachable from network", p.exposed_count, "warn"),
+        t3 = tile("Risky", p.risky_count, "bad"),
+        t4 = tile("New since baseline", p.new_count, "info"),
+        t5 = tile("Connections", c.entries.len(), ""),
+        t6 = tile("To the internet", c.public_count, "warn"),
+        t7 = tile("Programs", c.program_count, ""),
+        np = p.entries.len(),
+        nc = c.entries.len(),
+    )
+}
+
+/// Writes the report; the format follows the extension (.html, .json or .csv).
+pub fn export_report(dir: &Path, dest: &Path) -> Result<()> {
+    let ext = dest.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "html" | "htm" | "json" | "csv") {
+        return Err(YeCryptError::InvalidPath("Choose a .html, .json or .csv file.".into()));
+    }
+    let d = gather_report(dir)?;
+    let body = match ext.as_str() {
+        "json" => render_json(&d)?,
+        "csv" => format!("\u{feff}{}", render_csv(&d)), // BOM so Excel reads UTF-8
+        _ => render_html(&d),
+    };
+    fs::write(dest, body)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn export_port_report(paths: State<'_, ActiveVaultPaths>, dest_path: String) -> Result<()> {
+    let dir = paths.app_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || export_report(&dir, Path::new(&dest_path)))
+        .await
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
 #[tauri::command]
 pub async fn scan_connections() -> Result<ConnReport> {
     tauri::async_runtime::spawn_blocking(scan_conns)
@@ -761,6 +983,37 @@ mod tests {
         assert_eq!(map_status("Valid"), "signed");
         assert_eq!(map_status("NotSigned"), "unsigned");
         assert_eq!(map_status("HashMismatch"), "invalid");
+    }
+
+    fn sample() -> ReportData {
+        let e = build(
+            vec![raw("TCP", "0.0.0.0", 3389, 7)],
+            |_| Some(r#"C:\x\<script>alert(1)</script>.exe"#.to_string()),
+            &HashMap::new(),
+            &[],
+            None,
+        );
+        ReportData {
+            ports: PortReport { entries: e, scanned_at: "t".into(), baseline_at: None, exposed_count: 1, risky_count: 1, new_count: 0, hidden_paths: 0 },
+            conns: ConnReport { entries: vec![], scanned_at: "t".into(), public_count: 0, program_count: 0 },
+            sigs: HashMap::new(),
+            computer: "PC".into(),
+        }
+    }
+
+    #[test]
+    fn reports_escape_what_programs_control() {
+        let d = sample();
+        let html = render_html(&d);
+        assert!(!html.contains("<script>"), "program names are escaped");
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("Remote Desktop"));
+        assert_eq!(csv("=cmd|' /C calc'!A0"), "\"'=cmd|' /C calc'!A0\"", "formula neutralised");
+        assert_eq!(csv("a\"b"), "\"a\"\"b\"");
+        assert!(render_csv(&d).lines().count() == 2);
+        assert!(render_json(&d).unwrap().contains("\"risky\": 1"));
+        let bad = std::env::temp_dir().join("yec-port-report.exe");
+        assert!(export_report(&std::env::temp_dir(), &bad).is_err(), "only report extensions");
     }
 
     #[cfg(windows)]

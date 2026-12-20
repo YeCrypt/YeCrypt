@@ -616,6 +616,7 @@ pub fn run() {
             port_monitor::scan_connections,
             port_monitor::check_signatures,
             port_monitor::end_port_process,
+            port_monitor::export_port_report,
             archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,
