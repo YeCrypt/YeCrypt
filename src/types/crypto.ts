@@ -1441,3 +1441,29 @@ export interface PortReport {
   newCount: number;
   hiddenPaths: number;
 }
+
+export interface ConnEntry {
+  localAddress: string;
+  localPort: number;
+  remoteAddress: string;
+  remotePort: number;
+  state: string;
+  remoteKind: "loopback" | "private" | "public";
+  pid: number;
+  process: string;
+  path: string | null;
+  isYecrypt: boolean;
+}
+
+export interface ConnReport {
+  entries: ConnEntry[];
+  scannedAt: string;
+  publicCount: number;
+  programCount: number;
+}
+
+export interface SignatureInfo {
+  path: string;
+  status: "signed" | "unsigned" | "invalid" | "unknown";
+  signer: string | null;
+}

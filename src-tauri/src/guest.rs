@@ -46,7 +46,7 @@ const BLOCKED_PREFIXES: &[&str] = &[
     "update_", "enable_", "disable_", "activate_", "connect_", "disconnect_", "upload_",
     "download_", "restore_", "sync_", "configure_", "increment_", "switch_", "create_", "shred_",
     "strip_", "stego_embed", "encrypt_", "decrypt_", "split_", "merge_", "ephemeral_", "apply_",
-    "enqueue_", "cancel_", "recover_", "revoke_", "snooze_", "start_", "stop_", "mount_",
+    "enqueue_", "end_", "cancel_", "recover_", "revoke_", "snooze_", "start_", "stop_", "mount_",
     "dismount_", "disk_create", "disk_import", "disk_extract", "disk_delete", "disk_rename",
     "clean_", "run_", "reset_", "rotate_", "restore", "remove_", "rename_", "move_", "write_",
     "register_",
@@ -60,6 +60,7 @@ const BLOCKED_PREFIXES: &[&str] = &[
 pub fn decoy_blocked(command: &str) -> bool {
     const EXACT: &[&str] = &[
         "set_master_lock",
+        "end_port_process",
         "update_lock_policy",
         "disable_master_lock",
         "set_decoy_lock",
