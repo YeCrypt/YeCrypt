@@ -102,9 +102,25 @@ pub struct Finding {
     pub cvss: Option<f32>,
     pub malware: bool,
     pub fixed_in: Vec<String>,
+    /// Publication date of the advisory, when the database knows it.
+    #[serde(default)]
+    pub published: String,
+    #[serde(default)]
+    pub cwes: Vec<String>,
+    /// CVSS vector string (empty when none).
+    #[serde(default)]
+    pub vector: String,
+    #[serde(default)]
+    pub references: Vec<Reference>,
     /// Not in the previous scan of this folder (and its database was then available).
     #[serde(default)]
     pub is_new: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reference {
+    pub kind: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -361,6 +377,10 @@ pub fn scan_project_with(root: &Path, db_dir: &Path, online: bool) -> Result<Vul
                 cvss: adv.cvss,
                 malware: adv.malware,
                 fixed_in: osv::fixed_after(eco, adv, ver),
+                published: adv.published.clone(),
+                cwes: adv.cwes.clone(),
+                vector: adv.vector.clone(),
+                references: adv.refs.iter().map(|(k, u)| Reference { kind: k.clone(), url: u.clone() }).collect(),
                 is_new: false,
             });
         }
@@ -571,6 +591,14 @@ pub fn vuln_db_status(paths: State<'_, ActiveVaultPaths>) -> Vec<DbStatus> {
     ECOSYSTEMS.iter().map(|e| status_of(&dir, e)).collect()
 }
 
+/// The full text of one advisory. Contacts api.osv.dev with the advisory id only.
+#[tauri::command]
+pub async fn vuln_advisory_detail(id: String) -> Result<online::AdvisoryDetail> {
+    tauri::async_runtime::spawn_blocking(move || online::fetch_detail(&id))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
 #[tauri::command]
 pub fn vuln_coverage() -> Vec<LanguageCoverage> {
     coverage()
@@ -682,6 +710,7 @@ mod tests {
             malware: false,
             ranges: vec![vec![(0, "0".into()), (1, "4.17.21".into())]],
             versions: vec![],
+            ..Default::default()
         }
     }
 
@@ -800,6 +829,7 @@ mod tests {
             malware: false,
             ranges: vec![vec![(0, "0".into()), (1, "1.0".into())]],
             versions: vec![],
+            ..Default::default()
         };
         osv::save_index(&db, &index_with("PyPI", "Flask", adv)).unwrap();
         let report = scan_project(&root, &db).unwrap();

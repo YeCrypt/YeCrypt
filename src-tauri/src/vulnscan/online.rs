@@ -199,6 +199,87 @@ pub fn lookup(queries: &[Query], mut progress: impl FnMut(usize, usize)) -> Resu
     Ok(out)
 }
 
+/// Everything an advisory says about itself, for the details view.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdvisoryDetail {
+    pub id: String,
+    pub summary: String,
+    /// The long description, usually Markdown. Show it as plain text.
+    pub details: String,
+    pub published: String,
+    pub modified: String,
+    pub withdrawn: String,
+    pub aliases: Vec<String>,
+    pub related: Vec<String>,
+    pub cwes: Vec<String>,
+    /// `(type, score or vector)` as listed, e.g. `("CVSS_V3", "CVSS:3.1/...")`.
+    pub severities: Vec<(String, String)>,
+    pub references: Vec<(String, String)>,
+    pub credits: Vec<String>,
+    /// `(ecosystem, package)` pairs the advisory covers.
+    pub packages: Vec<(String, String)>,
+}
+
+fn text(v: &Value, key: &str, max: usize) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or("").chars().take(max).collect()
+}
+
+fn strings(v: &Value, key: &str, max_items: usize, max_len: usize) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).filter(|s| s.len() <= max_len).take(max_items).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Reads a full OSV record into the details view. Only text and http(s) links are kept.
+pub fn detail_from_record(v: &Value) -> AdvisoryDetail {
+    let pair = |item: &Value, a: &str, b: &str| (text(item, a, 40), text(item, b, 300));
+    let arr = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let cwes = osv::cwes_of(&[v.get("database_specific"), v.get("affected").and_then(|a| a.get(0)).and_then(|a| a.get("database_specific"))]);
+    let mut packages: Vec<(String, String)> = arr("affected")
+        .iter()
+        .filter_map(|a| a.get("package"))
+        .map(|p| (text(p, "ecosystem", 40), text(p, "name", 200)))
+        .filter(|(e, n)| !e.is_empty() && !n.is_empty())
+        .collect();
+    packages.sort();
+    packages.dedup();
+    packages.truncate(20);
+    AdvisoryDetail {
+        id: text(v, "id", 80),
+        summary: text(v, "summary", 500),
+        details: text(v, "details", 20_000),
+        published: text(v, "published", 40),
+        modified: text(v, "modified", 40),
+        withdrawn: text(v, "withdrawn", 40),
+        aliases: strings(v, "aliases", 20, 60),
+        related: strings(v, "related", 20, 60),
+        cwes,
+        severities: arr("severity").iter().map(|s| pair(s, "type", "score")).filter(|(_, s)| !s.is_empty()).take(4).collect(),
+        references: arr("references")
+            .iter()
+            .map(|r| pair(r, "type", "url"))
+            .filter(|(_, u)| u.starts_with("https://") || u.starts_with("http://"))
+            .take(40)
+            .collect(),
+        credits: arr("credits").iter().map(|c| text(c, "name", 80)).filter(|n| !n.is_empty()).take(10).collect(),
+        packages,
+    }
+}
+
+/// Fetches one advisory by id. Only the id is sent, never a package name or a project.
+pub fn fetch_detail(id: &str) -> Result<AdvisoryDetail> {
+    if !safe_id(id) {
+        return Err(YeCryptError::InvalidPath("That is not a valid advisory id.".into()));
+    }
+    let resp = client()?
+        .get(format!("{API}/vulns/{id}"))
+        .send()
+        .map_err(|e| YeCryptError::Network(format!("Could not reach osv.dev: {e}")))?;
+    Ok(detail_from_record(&read_json(resp)?))
+}
+
 /// An advisory osv.dev named but whose record could not be read.
 fn bare(id: &str) -> Adv {
     Adv {
@@ -208,8 +289,7 @@ fn bare(id: &str) -> Adv {
         severity: "unknown".into(),
         cvss: None,
         malware: id.starts_with("MAL-"),
-        ranges: Vec::new(),
-        versions: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -241,6 +321,30 @@ mod tests {
         assert_eq!(r[1].1.as_deref(), Some("tok"));
         assert!(parse_batch(&resp, 3).is_none(), "a count mismatch is rejected, not guessed");
         assert!(parse_batch(&json!({"nope":1}), 1).is_none());
+    }
+
+    #[test]
+    fn a_full_record_becomes_a_details_view() {
+        let rec = json!({
+          "id":"GHSA-xxxx","summary":"Bad thing","details":"Long **text**\nmore",
+          "published":"2024-01-02T00:00:00Z","modified":"2024-02-03T00:00:00Z",
+          "aliases":["CVE-2024-1"],"related":["CVE-2024-2"],
+          "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+          "references":[{"type":"ADVISORY","url":"https://nvd.nist.gov/vuln/detail/CVE-2024-1"},{"type":"WEB","url":"javascript:alert(1)"},{"type":"FIX","url":"http://github.com/x/y/commit/1"}],
+          "credits":[{"name":"Alice"},{"contact":["x"]}],
+          "database_specific":{"cwe_ids":["CWE-79","cwe-79","not-a-cwe"]},
+          "affected":[{"package":{"ecosystem":"npm","name":"left-pad"}},{"package":{"ecosystem":"npm","name":"left-pad"}}]
+        });
+        let d = detail_from_record(&rec);
+        assert_eq!((d.id.as_str(), d.summary.as_str()), ("GHSA-xxxx", "Bad thing"));
+        assert!(d.details.contains("more"));
+        assert_eq!(d.aliases, vec!["CVE-2024-1"]);
+        assert_eq!(d.cwes, vec!["CWE-79"]);
+        assert_eq!(d.references.len(), 2, "javascript: links are dropped: {:?}", d.references);
+        assert_eq!(d.credits, vec!["Alice"]);
+        assert_eq!(d.packages, vec![("npm".to_string(), "left-pad".to_string())]);
+        assert!(d.severities[0].1.starts_with("CVSS:3.1"));
+        assert!(detail_from_record(&json!("nonsense")).id.is_empty(), "garbage gives an empty view, not a panic");
     }
 
     #[test]

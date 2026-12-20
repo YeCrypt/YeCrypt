@@ -1488,6 +1488,11 @@ export interface VulnFinding {
   cvss: number | null;
   malware: boolean;
   fixedIn: string[];
+  published: string;
+  cwes: string[];
+  /** CVSS vector string, empty when the advisory has none. */
+  vector: string;
+  references: Array<{ kind: string; url: string }>;
   /** Not in the previous scan of this folder. */
   isNew: boolean;
 }
@@ -1526,6 +1531,22 @@ export interface VulnReport {
   resolved: number;
   /** The advisories came from osv.dev instead of the local databases. */
   online: boolean;
+}
+
+export interface VulnAdvisoryDetail {
+  id: string;
+  summary: string;
+  details: string;
+  published: string;
+  modified: string;
+  withdrawn: string;
+  aliases: string[];
+  related: string[];
+  cwes: string[];
+  severities: Array<[string, string]>;
+  references: Array<[string, string]>;
+  credits: string[];
+  packages: Array<[string, string]>;
 }
 
 export interface VulnWatchEntry {

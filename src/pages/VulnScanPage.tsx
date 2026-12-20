@@ -20,6 +20,7 @@ import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   LanguageCoverage,
+  VulnAdvisoryDetail,
   VulnDbProgress,
   VulnDbStatus,
   VulnFinding,
@@ -818,17 +819,197 @@ function FindingCard({ f }: { f: VulnFinding }) {
           {open ? "Hide details" : "Details"}
         </button>
       </div>
-      {open && (
-        <div className="mt-2 space-y-1 rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 text-[11px] text-zinc-400">
-          <p>
-            <span className="text-zinc-500">Advisory:</span> {f.id}
-            {f.aliases.length > 0 ? ` · ${f.aliases.join(", ")}` : ""}
-          </p>
-          <p>
-            <span className="text-zinc-500">Found in:</span> <span className="font-mono">{f.files.join(", ")}</span>
-          </p>
+      {open && <FindingDetails f={f} />}
+    </div>
+  );
+}
+
+const CVSS_LABELS: Record<string, Record<string, string>> = {
+  AV: { N: "Network", A: "Adjacent network", L: "Local", P: "Physical" },
+  AC: { L: "Low complexity", H: "High complexity" },
+  PR: { N: "No privileges needed", L: "Low privileges", H: "High privileges" },
+  UI: { N: "No user interaction", R: "User interaction needed" },
+  S: { U: "Scope unchanged", C: "Scope changed" },
+  C: { N: "No confidentiality impact", L: "Low confidentiality impact", H: "High confidentiality impact" },
+  I: { N: "No integrity impact", L: "Low integrity impact", H: "High integrity impact" },
+  A: { N: "No availability impact", L: "Low availability impact", H: "High availability impact" },
+};
+
+/** `CVSS:3.1/AV:N/AC:L/...` as plain phrases. Anything unfamiliar is left out. */
+function explainVector(vector: string): string[] {
+  if (!vector.startsWith("CVSS:3")) return [];
+  return vector
+    .split("/")
+    .slice(1)
+    .map((part) => {
+      const [k, v] = part.split(":");
+      return CVSS_LABELS[k]?.[v];
+    })
+    .filter((x): x is string => !!x);
+}
+
+function advisoryUrl(id: string): string | null {
+  if (/^CVE-\d{4}-\d{4,}$/.test(id)) return `https://nvd.nist.gov/vuln/detail/${id}`;
+  if (/^GHSA(-[a-z0-9]{4}){3}$/.test(id)) return `https://github.com/advisories/${id}`;
+  if (/^[A-Za-z0-9._:-]{3,80}$/.test(id)) return `https://osv.dev/vulnerability/${id}`;
+  return null;
+}
+
+function day(iso: string): string {
+  const d = new Date(iso);
+  return iso && !Number.isNaN(d.getTime()) ? d.toLocaleDateString() : "";
+}
+
+function host(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-1 sm:grid-cols-[110px_1fr]">
+      <span className="text-zinc-500">{label}</span>
+      <div className="min-w-0 text-zinc-300">{children}</div>
+    </div>
+  );
+}
+
+function LinkButton({ url, children }: { url: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={() => void api.openExternalUrl(url).catch(() => {})}
+      title={url}
+      className="rounded-md border border-zinc-800 bg-black px-2 py-0.5 font-mono text-[11px] text-cyan-300 hover:border-cyan-500/40"
+    >
+      {children}
+    </button>
+  );
+}
+
+function FindingDetails({ f }: { f: VulnFinding }) {
+  const [full, setFull] = useState<VulnAdvisoryDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ids = [f.id, ...f.cves, ...f.aliases].filter((v, i, a) => a.indexOf(v) === i);
+  const phrases = explainVector(f.vector);
+
+  const load = async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      setFull(await api.vulnAdvisoryDetail(f.id));
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-[11px]">
+      <Row label="Identifiers">
+        <div className="flex flex-wrap gap-1.5">
+          {ids.map((id) => {
+            const url = advisoryUrl(id);
+            return url ? (
+              <LinkButton key={id} url={url}>
+                {id}
+              </LinkButton>
+            ) : (
+              <span key={id} className="font-mono">
+                {id}
+              </span>
+            );
+          })}
         </div>
+      </Row>
+      {f.published && day(f.published) && <Row label="Published">{day(f.published)}</Row>}
+      {(f.cvss != null || f.vector) && (
+        <Row label="CVSS">
+          <span className="font-semibold text-zinc-100">{f.cvss != null ? f.cvss.toFixed(1) : "n/a"}</span>
+          {f.vector && <span className="ml-2 break-all font-mono text-zinc-500">{f.vector}</span>}
+          {phrases.length > 0 && <p className="mt-1 text-zinc-400">{phrases.join(" · ")}</p>}
+        </Row>
       )}
+      {f.cwes.length > 0 && (
+        <Row label="Weakness">
+          <div className="flex flex-wrap gap-1.5">
+            {f.cwes.map((c) => (
+              <LinkButton key={c} url={`https://cwe.mitre.org/data/definitions/${c.replace(/\D/g, "")}.html`}>
+                {c}
+              </LinkButton>
+            ))}
+          </div>
+        </Row>
+      )}
+      <Row label="Affected">
+        <span className="font-mono">
+          {f.package}@{f.version}
+        </span>
+        {f.fixedIn.length > 0 && <span className="ml-2 text-emerald-300">upgrade to {f.fixedIn.join(" or ")}</span>}
+      </Row>
+      <Row label="Found in">
+        <span className="font-mono">{f.files.join(", ")}</span>
+      </Row>
+      {f.references.length > 0 && (
+        <Row label="References">
+          <div className="flex flex-wrap gap-1.5">
+            {f.references.map((r) => (
+              <LinkButton key={r.url} url={r.url}>
+                {r.kind.toLowerCase()} · {host(r.url)}
+              </LinkButton>
+            ))}
+          </div>
+        </Row>
+      )}
+
+      <div className="border-t border-zinc-800 pt-2.5">
+        {!full ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void load()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+              {loading && <Loader2 className="h-3 w-3 animate-spin" />}
+              Load full description
+            </button>
+            <span className="text-zinc-500">Contacts api.osv.dev with the advisory id only.</span>
+            {err && <span className="text-rose-300">{err}</span>}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {full.withdrawn && <p className="text-amber-300">This advisory was withdrawn on {day(full.withdrawn)}.</p>}
+            {full.details ? (
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-black p-3 font-sans text-xs leading-relaxed text-zinc-300">
+                {full.details}
+              </pre>
+            ) : (
+              <p className="text-zinc-500">The advisory has no long description.</p>
+            )}
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-500">
+              {full.modified && day(full.modified) && <span>Updated {day(full.modified)}</span>}
+              {full.credits.length > 0 && <span>Credit: {full.credits.join(", ")}</span>}
+              {full.related.length > 0 && <span>Related: {full.related.join(", ")}</span>}
+              {full.packages.length > 1 && (
+                <span>
+                  Also affects:{" "}
+                  {full.packages
+                    .map(([e, n]) => `${n} (${e})`)
+                    .filter((x) => !x.startsWith(f.package))
+                    .slice(0, 6)
+                    .join(", ")}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

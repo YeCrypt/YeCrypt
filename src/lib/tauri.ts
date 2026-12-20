@@ -56,6 +56,7 @@ import type {
   LanguageCoverage,
   VulnDbProgress,
   VulnDbStatus,
+  VulnAdvisoryDetail,
   VulnReport,
   VulnWatchEntry,
   VulnWatchResult,
@@ -661,6 +662,7 @@ export const api = {
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
+  vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),
   vulnWatchList: () => invoke<VulnWatchEntry[]>("vuln_watch_list"),
   saveVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("save_vuln_watch", { rootDir }),
   deleteVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("delete_vuln_watch", { rootDir }),

@@ -625,6 +625,7 @@ pub fn run() {
             vulnscan::download_vuln_db,
             vulnscan::remove_vuln_db,
             vulnscan::export_vuln_report,
+            vulnscan::vuln_advisory_detail,
             vulnscan::watch::vuln_watch_list,
             vulnscan::watch::save_vuln_watch,
             vulnscan::watch::delete_vuln_watch,

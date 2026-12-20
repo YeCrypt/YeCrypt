@@ -25,7 +25,7 @@ const MAX_RECORD_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RECORDS: usize = 3_000_000;
 
 /// One advisory as it applies to one package.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Adv {
     pub id: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -42,6 +42,18 @@ pub struct Adv {
     pub ranges: Vec<Vec<(u8, String)>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<String>,
+    /// Publication date as OSV gives it (RFC 3339).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub published: String,
+    /// Weakness ids such as `CWE-79`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cwes: Vec<String>,
+    /// The CVSS vector string, e.g. `CVSS:3.1/AV:N/...`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vector: String,
+    /// A few links `(kind, url)`: the advisory itself, fixes, write-ups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<(String, String)>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -76,6 +88,10 @@ struct OsvRecord {
     #[serde(default)]
     withdrawn: Option<String>,
     #[serde(default)]
+    published: Option<String>,
+    #[serde(default)]
+    references: Vec<OsvRef>,
+    #[serde(default)]
     severity: Vec<OsvSeverity>,
     #[serde(default)]
     affected: Vec<OsvAffected>,
@@ -84,9 +100,17 @@ struct OsvRecord {
 }
 
 #[derive(Deserialize)]
-struct OsvSeverity {
+pub struct OsvSeverity {
     #[serde(default)]
     score: String,
+}
+
+#[derive(Deserialize)]
+struct OsvRef {
+    #[serde(rename = "type", default)]
+    kind: String,
+    #[serde(default)]
+    url: String,
 }
 
 #[derive(Deserialize)]
@@ -270,6 +294,61 @@ fn parse_events(events: &[Value]) -> Vec<(u8, String)> {
         .collect()
 }
 
+/// Weakness ids from the record or the affected entry (`database_specific.cwe_ids`).
+pub fn cwes_of(values: &[Option<&Value>]) -> Vec<String> {
+    let mut out: Vec<String> = values
+        .iter()
+        .flatten()
+        .filter_map(|v| v.get("cwe_ids").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|c| c.len() <= 20 && c.to_ascii_uppercase().starts_with("CWE-"))
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    out.sort();
+    out.dedup();
+    out.truncate(8);
+    out
+}
+
+/// The first CVSS vector the record carries, preferring version 3.
+pub fn vector_of(severities: &[OsvSeverity]) -> String {
+    severities
+        .iter()
+        .map(|s| s.score.as_str())
+        .find(|s| s.starts_with("CVSS:3"))
+        .or_else(|| severities.first().map(|s| s.score.as_str()))
+        .filter(|s| s.len() <= 120)
+        .unwrap_or("")
+        .to_string()
+}
+
+/// Up to six web links, the advisory first, then fixes and write-ups.
+fn refs_of(refs: &[OsvRef]) -> Vec<(String, String)> {
+    let rank = |k: &str| match k {
+        "ADVISORY" => 0,
+        "FIX" => 1,
+        "REPORT" | "ARTICLE" => 2,
+        "WEB" => 3,
+        _ => 4,
+    };
+    let mut v: Vec<&OsvRef> = refs
+        .iter()
+        .filter(|r| (r.url.starts_with("https://") || r.url.starts_with("http://")) && r.url.len() <= 300)
+        .collect();
+    v.sort_by_key(|r| rank(&r.kind));
+    let mut seen = Vec::new();
+    v.into_iter()
+        .filter(|r| {
+            let new = !seen.contains(&r.url);
+            seen.push(r.url.clone());
+            new
+        })
+        .take(6)
+        .map(|r| (r.kind.clone(), r.url.clone()))
+        .collect()
+}
+
 fn short(s: &str) -> String {
     let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     let mut out: String = line.chars().take(240).collect();
@@ -319,6 +398,10 @@ fn entries_of(rec: &OsvRecord, ecosystem: &str) -> Vec<(String, Adv)> {
                 malware,
                 ranges,
                 versions: a.versions.clone(),
+                published: rec.published.clone().unwrap_or_default(),
+                cwes: cwes_of(&[rec.database_specific.as_ref(), a.database_specific.as_ref()]),
+                vector: vector_of(&rec.severity),
+                refs: refs_of(&rec.references),
             },
         ));
     }
@@ -555,6 +638,24 @@ pub fn fixed_after(ecosystem: &str, adv: &Adv, installed: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn index_keeps_the_descriptive_fields() {
+        let rec = br#"{"id":"GHSA-1","aliases":["CVE-1"],"summary":"s","published":"2024-01-01T00:00:00Z",
+          "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+          "references":[{"type":"WEB","url":"https://a.example/w"},{"type":"ADVISORY","url":"https://a.example/adv"},{"type":"WEB","url":"ftp://no"}],
+          "database_specific":{"cwe_ids":["CWE-89"]},
+          "affected":[{"package":{"ecosystem":"npm","name":"Pkg"},"versions":["1.0.0"]}]}"#;
+        let e = advs_from_record(rec, "npm");
+        assert_eq!(e.len(), 1);
+        let a = &e[0].1;
+        assert_eq!(a.published, "2024-01-01T00:00:00Z");
+        assert_eq!(a.cwes, vec!["CWE-89"]);
+        assert!(a.vector.starts_with("CVSS:3.1/AV:N"));
+        assert_eq!(a.refs[0], ("ADVISORY".to_string(), "https://a.example/adv".to_string()), "the advisory link comes first");
+        assert_eq!(a.refs.len(), 2, "non-http links are dropped");
+        assert_eq!(a.cvss, Some(9.8));
+    }
+
     fn adv(ranges: Vec<Vec<(u8, &str)>>, versions: Vec<&str>) -> Adv {
         Adv {
             id: "GHSA-test".into(),
@@ -565,6 +666,7 @@ mod tests {
             malware: false,
             ranges: ranges.into_iter().map(|r| r.into_iter().map(|(k, v)| (k, v.to_string())).collect()).collect(),
             versions: versions.into_iter().map(String::from).collect(),
+            ..Default::default()
         }
     }
 
