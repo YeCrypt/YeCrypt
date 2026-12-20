@@ -28,6 +28,10 @@ pub struct StartWatchRequest {
     pub shred_original: bool,
     pub shred_passes: u8,
     pub max_failed_attempts: u8,
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    #[serde(default)]
+    pub ignore_extensions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -51,6 +55,24 @@ pub struct WatchStatus {
     pub recent_events: Vec<WatchEvent>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchRuleStatus {
+    pub id: String,
+    pub profile_name: Option<String>,
+    pub active: bool,
+    pub watch_dir: String,
+    pub output_dir: Option<String>,
+    pub key_mode: KeyMode,
+    pub cipher: CipherSuite,
+    pub recipient_count: usize,
+    pub ignore_extensions: Vec<String>,
+    pub shred_original: bool,
+    pub processed_count: u64,
+    pub last_error: Option<String>,
+    pub recent_events: Vec<WatchEvent>,
+}
+
 #[derive(Default)]
 struct WatchRuntime {
     active: bool,
@@ -64,36 +86,89 @@ struct WatchRuntime {
 }
 
 pub struct WatchFolderState {
-    runtime: Arc<Mutex<WatchRuntime>>,
+    watchers: Arc<Mutex<HashMap<String, Arc<Mutex<WatchRuntime>>>>>,
 }
 
 impl WatchFolderState {
     pub fn new_and_spawn(history: OperationHistory, cloud: CloudSyncStore) -> Self {
-        let runtime = Arc::new(Mutex::new(WatchRuntime::default()));
-        let rt_clone = Arc::clone(&runtime);
+        let watchers: Arc<Mutex<HashMap<String, Arc<Mutex<WatchRuntime>>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let w_clone = Arc::clone(&watchers);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2));
-            let _ = process_watch_cycle(&rt_clone, Some(&history), Some(&cloud));
+            let runtimes: Vec<Arc<Mutex<WatchRuntime>>> = {
+                let Ok(guard) = w_clone.lock() else {
+                    continue;
+                };
+                guard.values().map(Arc::clone).collect()
+            };
+            for rt in runtimes {
+                let _ = process_watch_cycle(&rt, Some(&history), Some(&cloud));
+            }
         });
-        Self { runtime }
+        Self { watchers }
+    }
+
+    pub fn list_rules(&self) -> Vec<WatchRuleStatus> {
+        let Ok(guard) = self.watchers.lock() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (id, rt_arc) in guard.iter() {
+            let Ok(rt) = rt_arc.lock() else {
+                continue;
+            };
+            let Some(ref cfg) = rt.config else {
+                continue;
+            };
+            out.push(WatchRuleStatus {
+                id: id.clone(),
+                profile_name: cfg.profile_name.clone(),
+                active: rt.active,
+                watch_dir: cfg.watch_dir.clone(),
+                output_dir: cfg.output_dir.clone(),
+                key_mode: cfg.key_mode,
+                cipher: cfg.cipher,
+                recipient_count: cfg.recipient_public_keys.len(),
+                ignore_extensions: cfg.ignore_extensions.clone(),
+                shred_original: cfg.shred_original,
+                processed_count: rt.processed_count,
+                last_error: rt.last_error.clone(),
+                recent_events: rt.recent_events.clone(),
+            });
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
     }
 
     pub fn status(&self) -> WatchStatus {
-        let guard = self.runtime.lock().unwrap();
+        let rules = self.list_rules();
+        if rules.is_empty() {
+            return WatchStatus {
+                active: false,
+                watch_dir: None,
+                output_dir: None,
+                processed_count: 0,
+                last_error: None,
+                recent_events: Vec::new(),
+            };
+        }
+        let active = rules.iter().any(|r| r.active);
+        let first = rules.iter().find(|r| r.active).unwrap_or(&rules[0]);
+        let mut events: Vec<WatchEvent> = rules.iter().flat_map(|r| r.recent_events.clone()).collect();
+        events.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        events.truncate(25);
         WatchStatus {
-            active: guard.active,
-            watch_dir: guard.config.as_ref().map(|c| c.watch_dir.clone()),
-            output_dir: guard
-                .config
-                .as_ref()
-                .and_then(|c| c.output_dir.clone()),
-            processed_count: guard.processed_count,
-            last_error: guard.last_error.clone(),
-            recent_events: guard.recent_events.clone(),
+            active,
+            watch_dir: Some(first.watch_dir.clone()),
+            output_dir: first.output_dir.clone(),
+            processed_count: rules.iter().map(|r| r.processed_count).sum(),
+            last_error: rules.iter().find_map(|r| r.last_error.clone()),
+            recent_events: events,
         }
     }
 
-    pub fn start(&self, mut req: StartWatchRequest) -> Result<WatchStatus> {
+    pub fn start_rule(&self, id: Option<String>, mut req: StartWatchRequest) -> Result<Vec<WatchRuleStatus>> {
         let watch_path = Path::new(&req.watch_dir);
         if !watch_path.is_dir() {
             return Err(YeCryptError::InvalidPath(
@@ -124,32 +199,87 @@ impl WatchFolderState {
             ));
         }
 
+        req.ignore_extensions = req
+            .ignore_extensions
+            .into_iter()
+            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
+
+        let rule_id = id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("watch_{}", chrono::Utc::now().timestamp_millis()));
+
         let pass = req.passphrase.take().map(Zeroizing::new);
-        {
+        let rt_arc = {
             let mut guard = self
-                .runtime
+                .watchers
                 .lock()
                 .map_err(|_| YeCryptError::PqcError("Watch lock poisoned".into()))?;
-            guard.active = true;
-            guard.config = Some(req);
-            guard.passphrase_zeroized = pass;
-            guard.processed.clear();
-            guard.pending_sizes.clear();
-            guard.last_error = None;
+            Arc::clone(
+                guard
+                    .entry(rule_id)
+                    .or_insert_with(|| Arc::new(Mutex::new(WatchRuntime::default()))),
+            )
+        };
+        {
+            let mut rt = rt_arc
+                .lock()
+                .map_err(|_| YeCryptError::PqcError("Watch rule lock poisoned".into()))?;
+            rt.active = true;
+            rt.config = Some(req);
+            rt.passphrase_zeroized = pass;
+            rt.processed.clear();
+            rt.pending_sizes.clear();
+            rt.last_error = None;
         }
+        Ok(self.list_rules())
+    }
+
+    pub fn stop_rule(&self, id: &str) -> Vec<WatchRuleStatus> {
+        if let Ok(guard) = self.watchers.lock() {
+            if let Some(rt_arc) = guard.get(id) {
+                if let Ok(mut rt) = rt_arc.lock() {
+                    rt.active = false;
+                    rt.passphrase_zeroized = None;
+                }
+            }
+        }
+        self.list_rules()
+    }
+
+    pub fn remove_rule(&self, id: &str) -> Vec<WatchRuleStatus> {
+        if let Ok(mut guard) = self.watchers.lock() {
+            if let Some(rt_arc) = guard.remove(id) {
+                if let Ok(mut rt) = rt_arc.lock() {
+                    rt.active = false;
+                    rt.passphrase_zeroized = None;
+                }
+            }
+        }
+        self.list_rules()
+    }
+
+    pub fn start(&self, req: StartWatchRequest) -> Result<WatchStatus> {
+        self.start_rule(Some("default".into()), req)?;
         Ok(self.status())
     }
 
     pub fn stop(&self) -> WatchStatus {
-        if let Ok(mut guard) = self.runtime.lock() {
-            guard.active = false;
-            guard.passphrase_zeroized = None;
+        if let Ok(guard) = self.watchers.lock() {
+            for rt_arc in guard.values() {
+                if let Ok(mut rt) = rt_arc.lock() {
+                    rt.active = false;
+                    rt.passphrase_zeroized = None;
+                }
+            }
         }
         self.status()
     }
 }
 
-fn should_ignore_file(path: &Path) -> bool {
+fn should_ignore_file(path: &Path, custom_ignore_exts: &[String]) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return true;
     };
@@ -157,7 +287,7 @@ fn should_ignore_file(path: &Path) -> bool {
     if name.starts_with('.') || name.starts_with('~') {
         return true;
     }
-    lower.ends_with(".yec")
+    if lower.ends_with(".yec")
         || lower.ends_with(".bin")
         || lower.ends_with(".yesig")
         || lower.ends_with(".yec-backup")
@@ -165,6 +295,12 @@ fn should_ignore_file(path: &Path) -> bool {
         || lower.ends_with(".crdownload")
         || lower.ends_with(".part")
         || lower.contains(".yec.part")
+    {
+        return true;
+    }
+    custom_ignore_exts
+        .iter()
+        .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
 fn process_watch_cycle(
@@ -210,7 +346,7 @@ fn process_watch_cycle(
     let mut next_sizes: HashMap<String, u64> = HashMap::new();
     for entry in read_dir.flatten() {
         let path = entry.path();
-        if !path.is_file() || should_ignore_file(&path) {
+        if !path.is_file() || should_ignore_file(&path, &cfg.ignore_extensions) {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -387,6 +523,8 @@ mod tests {
                 shred_original: true,
                 shred_passes: 1,
                 max_failed_attempts: 0,
+                profile_name: None,
+                ignore_extensions: vec![],
             });
         }
 

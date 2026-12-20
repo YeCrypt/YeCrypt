@@ -4,18 +4,21 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
   FolderOpen,
-  Play,
+  Plus,
   ShieldAlert,
   Square,
+  Trash2,
 } from "lucide-react";
 import { loadEncryptionPresets, type EncryptionPreset } from "../lib/presets";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   CipherSuite,
+  Contact,
   KdfPreset,
   KeyMode,
   KeyPairSummary,
+  WatchRuleStatus,
   WatchStatus,
 } from "../types/crypto";
 
@@ -34,8 +37,13 @@ export function WatchFolderPage() {
   const [selectedPresetId, setSelectedPresetId] = useState("");
 
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [rules, setRules] = useState<WatchRuleStatus[]>([]);
   const [selectedKeyIds, setSelectedKeyIds] = useState<string[]>([]);
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [externalKeys, setExternalKeys] = useState<string[]>([]);
+  const [profileName, setProfileName] = useState("");
+  const [ignoreExtsInput, setIgnoreExtsInput] = useState(".tmp, .part, .crdownload");
   const [cipher, setCipher] = useState<CipherSuite>("XChaCha20Poly1305");
   const [keyMode, setKeyMode] = useState<KeyMode>("PqcHybrid");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
@@ -56,14 +64,13 @@ export function WatchFolderPage() {
 
   const refreshStatus = useCallback(async () => {
     try {
-      const s = await api.getWatchStatus();
+      const [s, r] = await Promise.all([api.getWatchStatus(), api.listWatchRules()]);
       setStatus(s);
-      if (s.watchDir && !watchDir) setWatchDir(s.watchDir);
-      if (s.outputDir && !outputDir) setOutputDir(s.outputDir);
+      setRules(r);
     } catch {
       // ignore background poll errors
     }
-  }, [watchDir, outputDir]);
+  }, []);
 
   useEffect(() => {
     api
@@ -73,6 +80,7 @@ export function WatchFolderPage() {
         if (list[0]) setSelectedKeyIds([list[0].id]);
       })
       .catch(() => {});
+    api.listContacts().then(setContacts).catch(() => {});
     void refreshStatus();
     const id = window.setInterval(() => {
       void refreshStatus();
@@ -122,11 +130,18 @@ export function WatchFolderPage() {
       ...keys
         .filter((k) => selectedKeyIds.includes(k.id))
         .map((k) => k.publicKeyB64),
+      ...contacts
+        .filter((c) => selectedContactIds.includes(c.id))
+        .map((c) => c.publicKeyB64),
       ...externalKeys,
     ];
+    const ignoreExtensions = ignoreExtsInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     setBusy(true);
     try {
-      const next = await api.startWatchFolder({
+      const nextRules = await api.startWatchRule({
         watchDir: watchDir.trim(),
         outputDir: outputDir.trim() || null,
         extension,
@@ -139,9 +154,15 @@ export function WatchFolderPage() {
         shredOriginal,
         shredPasses,
         maxFailedAttempts: selfDestroy ? maxFailedAttempts : 0,
+        profileName: profileName.trim() || null,
+        ignoreExtensions,
       });
-      setStatus(next);
-      setNotice("Watch Folder active. New files dropped in it will be auto-encrypted.");
+      setRules(nextRules);
+      setStatus(await api.getWatchStatus());
+      setNotice(`Watch rule "${profileName.trim() || watchDir.trim()}" active.`);
+      setWatchDir("");
+      setOutputDir("");
+      setProfileName("");
     } catch (err) {
       setError(String(err));
     } finally {
@@ -149,17 +170,24 @@ export function WatchFolderPage() {
     }
   };
 
-  const handleStop = async () => {
+  const handleStopAll = async () => {
     setBusy(true);
     try {
       const next = await api.stopWatchFolder();
       setStatus(next);
-      setNotice("Watch Folder stopped.");
+      setRules(await api.listWatchRules());
+      setNotice("All watch rules stopped.");
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const toggleContact = (id: string) => {
+    setSelectedContactIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
   };
 
   const toggleKey = (id: string) => {
@@ -218,6 +246,32 @@ export function WatchFolderPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Profile / Rule Name (optional)
+            </label>
+            <input
+              type="text"
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="e.g. OneDrive · Alice"
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Ignore Extensions (comma-separated)
+            </label>
+            <input
+              type="text"
+              value={ignoreExtsInput}
+              onChange={(e) => setIgnoreExtsInput(e.target.value)}
+              placeholder=".tmp, .log, .bak"
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
               Watched Folder
             </label>
             <div className="flex gap-2">
@@ -230,9 +284,8 @@ export function WatchFolderPage() {
               />
               <button
                 type="button"
-                disabled={status.active}
                 onClick={() => void handlePickDir("watch")}
-                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-400/50 disabled:opacity-40"
+                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-400/50"
               >
                 <FolderOpen className="h-4 w-4" />
               </button>
@@ -316,35 +369,62 @@ export function WatchFolderPage() {
         </div>
 
         {keyMode !== "Passphrase" && (
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-400">
-              PQC Recipients ({selectedKeyIds.length} selected)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {keys.map((k) => {
-                const active = selectedKeyIds.includes(k.id);
-                return (
-                  <button
-                    key={k.id}
-                    type="button"
-                    disabled={status.active}
-                    onClick={() => toggleKey(k.id)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                      active
-                        ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
-                        : "border-zinc-800 bg-black text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {k.label}
-                  </button>
-                );
-              })}
-              {keys.length === 0 && (
-                <span className="text-xs text-zinc-500">
-                  No PQC keys in vault — generate one or use PassphraseOnly mode.
-                </span>
-              )}
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-zinc-400">
+                Own PQC Keys ({selectedKeyIds.length} selected)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {keys.map((k) => {
+                  const active = selectedKeyIds.includes(k.id);
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => toggleKey(k.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                        active
+                          ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
+                          : "border-zinc-800 bg-black text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {k.label}
+                    </button>
+                  );
+                })}
+                {keys.length === 0 && (
+                  <span className="text-xs text-zinc-500">
+                    No PQC keys in vault — generate one or select a Contact key below.
+                  </span>
+                )}
+              </div>
             </div>
+            {contacts.length > 0 && (
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-zinc-400">
+                  Contact Recipients ({selectedContactIds.length} selected — ideal for OneDrive / Google Drive)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {contacts.map((c) => {
+                    const active = selectedContactIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => toggleContact(c.id)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                          active
+                            ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-300"
+                            : "border-zinc-800 bg-black text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -397,30 +477,93 @@ export function WatchFolderPage() {
           </label>
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
-          {status.active ? (
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-zinc-800/60 pt-3">
+          {status.active && (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void handleStop()}
-              className="flex items-center gap-2 rounded-xl bg-rose-500 px-5 py-2.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-40"
+              onClick={() => void handleStopAll()}
+              className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
             >
               <Square className="h-3.5 w-3.5" />
-              Stop Watching
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={busy || !watchDir}
-              onClick={() => void handleStart()}
-              className="flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Start Watching Folder
+              Stop All
             </button>
           )}
+          <button
+            type="button"
+            disabled={busy || !watchDir}
+            onClick={() => void handleStart()}
+            className="flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add & Start Watch Rule
+          </button>
         </div>
       </section>
+
+      {rules.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Watched Folders ({rules.length})
+          </h3>
+          <div className="space-y-2.5">
+            {rules.map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/60 px-4 py-3 text-xs"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        r.active ? "animate-pulse bg-emerald-400" : "bg-zinc-600"
+                      }`}
+                    />
+                    <span className="font-semibold text-white">
+                      {r.profileName || r.watchDir}
+                    </span>
+                    <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                      {r.keyMode} · {r.recipientCount} key(s)
+                    </span>
+                    {r.shredOriginal && (
+                      <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">
+                        Auto-Shred
+                      </span>
+                    )}
+                    <span className="text-[11px] text-zinc-400">
+                      {r.processedCount} processed
+                    </span>
+                  </div>
+                  <p className="truncate font-mono text-[11px] text-zinc-500">
+                    {r.watchDir} {r.outputDir ? `→ ${r.outputDir}` : ""}
+                    {r.ignoreExtensions.length > 0
+                      ? ` · ignore: ${r.ignoreExtensions.map((e) => `.${e}`).join(", ")}`
+                      : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {r.active && (
+                    <button
+                      type="button"
+                      onClick={() => void api.stopWatchRule(r.id).then(setRules)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-amber-400/40"
+                    >
+                      <Square className="h-3 w-3" /> Stop
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void api.removeWatchRule(r.id).then(setRules)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3 w-3" /> Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recent Auto-Encrypted Events */}
       {status.recentEvents.length > 0 && (

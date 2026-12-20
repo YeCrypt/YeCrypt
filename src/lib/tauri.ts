@@ -149,6 +149,7 @@ import type {
   VaultProfileInfo,
   VerifyLockResult,
   VerifySignatureReport,
+  WatchRuleStatus,
   WatchStatus,
   WindowsIntegrationStatus,
 } from "../types/crypto";
@@ -460,6 +461,11 @@ export const api = {
   startWatchFolder: (req: StartWatchRequest) =>
     invoke<WatchStatus>("start_watch_folder", { req }),
   stopWatchFolder: () => invoke<WatchStatus>("stop_watch_folder"),
+  listWatchRules: () => invoke<WatchRuleStatus[]>("list_watch_rules"),
+  startWatchRule: (req: StartWatchRequest, id?: string) =>
+    invoke<WatchRuleStatus[]>("start_watch_rule", { id: id ?? null, req }),
+  stopWatchRule: (id: string) => invoke<WatchRuleStatus[]>("stop_watch_rule", { id }),
+  removeWatchRule: (id: string) => invoke<WatchRuleStatus[]>("remove_watch_rule", { id }),
   getSecurityAudit: () => invoke<SecurityAuditReport>("get_security_audit"),
   createFolderManifest: (
     folderPath: string,

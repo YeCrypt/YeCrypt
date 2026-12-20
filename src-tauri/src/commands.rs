@@ -1614,6 +1614,36 @@ pub fn stop_watch_folder(watcher: State<'_, WatchFolderState>) -> WatchStatus {
 }
 
 #[tauri::command]
+pub fn list_watch_rules(watcher: State<'_, WatchFolderState>) -> Vec<crate::watcher::WatchRuleStatus> {
+    watcher.list_rules()
+}
+
+#[tauri::command]
+pub fn start_watch_rule(
+    watcher: State<'_, WatchFolderState>,
+    id: Option<String>,
+    req: StartWatchRequest,
+) -> Result<Vec<crate::watcher::WatchRuleStatus>> {
+    watcher.start_rule(id, req)
+}
+
+#[tauri::command]
+pub fn stop_watch_rule(
+    watcher: State<'_, WatchFolderState>,
+    id: String,
+) -> Vec<crate::watcher::WatchRuleStatus> {
+    watcher.stop_rule(&id)
+}
+
+#[tauri::command]
+pub fn remove_watch_rule(
+    watcher: State<'_, WatchFolderState>,
+    id: String,
+) -> Vec<crate::watcher::WatchRuleStatus> {
+    watcher.remove_rule(&id)
+}
+
+#[tauri::command]
 pub fn get_security_audit(
     paths: State<'_, ActiveVaultPaths>,
     vault: State<'_, KeyVault>,

@@ -32,6 +32,24 @@ export interface EncryptRequest {
   expiresAtUnix?: number;
   shredOnExpiry?: boolean;
   anonymizeMetadata?: boolean;
+  profileName?: string | null;
+  ignoreExtensions?: string[];
+}
+
+export interface WatchRuleStatus {
+  id: string;
+  profileName: string | null;
+  active: boolean;
+  watchDir: string;
+  outputDir: string | null;
+  keyMode: KeyMode;
+  cipher: CipherSuite;
+  recipientCount: number;
+  ignoreExtensions: string[];
+  shredOriginal: boolean;
+  processedCount: number;
+  lastError: string | null;
+  recentEvents: WatchEvent[];
 }
 
 export interface DecryptRequest {
@@ -750,6 +768,24 @@ export interface StartWatchRequest {
   expiresAtUnix?: number;
   shredOnExpiry?: boolean;
   anonymizeMetadata?: boolean;
+  profileName?: string | null;
+  ignoreExtensions?: string[];
+}
+
+export interface WatchRuleStatus {
+  id: string;
+  profileName: string | null;
+  active: boolean;
+  watchDir: string;
+  outputDir: string | null;
+  keyMode: KeyMode;
+  cipher: CipherSuite;
+  recipientCount: number;
+  ignoreExtensions: string[];
+  shredOriginal: boolean;
+  processedCount: number;
+  lastError: string | null;
+  recentEvents: WatchEvent[];
 }
 
 export interface WatchEvent {
