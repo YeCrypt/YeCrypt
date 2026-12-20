@@ -115,6 +115,16 @@ COMMANDS:
     mv <c> <from> <to>        -p <pass> [--protect-hidden <p>]
     rm <c> <disk_path>        -p <pass> [--protect-hidden <p>]
 
+  git-credential <get|store|erase>  Git credential helper backed by Password Vault
+  shell [<id|project>]  Launch an isolated terminal with .yec-env.toml vars, SSH_AUTH_SOCK & no history
+    --profile <name>          Profile from .yec-env.toml
+    --config <path>           Explicit .yec-env.toml path
+    --shell <exe>             Shell binary (pwsh, powershell, cmd)
+    --ssh-pipe <pipe>         Override SSH_AUTH_SOCK pipe (default: \\.\pipe\openssh-ssh-agent)
+    --no-ssh                  Do not set SSH_AUTH_SOCK
+    --env-pipe                Expose YEC_ENV_FILE via Windows Named Pipe
+    --clean-env               Strip inherited host env vars
+
   hash <file...>        Hash files (default sha256, sha256sum-compatible output)
     --algo <a,b|all>          sha256, sha3-256, blake3, md5, crc32, ... or 'all'
     --json                    Machine-readable output
@@ -784,7 +794,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         "disk" => {
             run_disk_cli(sub_args)?;
         }
-        "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" => {
+        "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" | "shell" => {
             vaults::run(cmd, sub_args, &vault_dir)?;
         }
         other => {

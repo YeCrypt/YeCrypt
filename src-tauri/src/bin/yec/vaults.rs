@@ -188,6 +188,7 @@ pub fn run(cmd: &str, args: &[String], vault_dir: &PathBuf) -> Result<()> {
         "env" => cmd_env(args, vault_dir),
         "totp" => cmd_totp(args, vault_dir),
         "git-credential" => cmd_git_credential(args, vault_dir),
+        "shell" => cmd_shell(args, vault_dir),
         other => Err(YeCryptError::InvalidPath(format!("Unknown command '{other}'"))),
     }
 }
@@ -852,6 +853,152 @@ fn cmd_git_credential(args: &[String], vault_dir: &PathBuf) -> Result<()> {
             "Unknown git-credential action '{other}'. Expected: get, store, erase"
         ))),
     }
+}
+
+fn find_default_shell() -> String {
+    if cfg!(target_os = "windows") {
+        if Command::new("pwsh").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+            "pwsh".to_string()
+        } else {
+            "powershell.exe".to_string()
+        }
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string())
+    }
+}
+
+fn cmd_shell(args: &[String], vault_dir: &PathBuf) -> Result<()> {
+    let a = parse(
+        args,
+        &values_with(&["--environment", "--only", "--profile", "--config", "--shell", "--ssh-pipe"]),
+        &["--clean-env", "--no-ssh", "--env-pipe"],
+    )?;
+
+    let config_path = find_yec_env_toml(a.opt("--config"))?;
+    let profile_name = a.opt("--profile");
+    let profile_cfg = if let Some(ref cfg_path) = config_path {
+        let raw = std::fs::read_to_string(cfg_path)?;
+        parse_yec_env_toml(&raw, profile_name)?
+    } else if let Some(p) = profile_name {
+        return Err(YeCryptError::InvalidPath(format!(
+            "--profile '{p}' requested but no .yec-env.toml was found"
+        )));
+    } else {
+        EnvProfileConfig::default()
+    };
+
+    let mut vars: Vec<(String, String)> = Vec::new();
+    let query_opt = a.pos.first().cloned().or_else(|| profile_cfg.project.clone());
+    if let Some(ref query) = query_opt {
+        let mut ctx = Ctx::new(&a, vault_dir);
+        if ctx.key_query.is_none() {
+            ctx.key_query = profile_cfg.key.clone();
+        }
+        let vault = EnvVault::load(vault_dir.clone())?;
+        let ids: Vec<String> = vault.list_metadata()?.into_iter().map(|m| m.id).collect();
+        let key = ctx.key_record()?;
+        let entry_pass = ctx.entry_pass()?;
+        let env_filter = a.opt("--environment").or(profile_cfg.environment.as_deref());
+        let e = match resolve_id(&ids, query) {
+            Ok(id) => vault.decrypt_entry(&id, &key, ctx.key_pass(), entry_pass)?,
+            Err(_) => {
+                let mut all = Vec::new();
+                for m in vault.list_metadata()? {
+                    if let Ok(entry) = vault.decrypt_entry(&m.id, &key, ctx.key_pass(), entry_pass) {
+                        all.push(entry);
+                    }
+                }
+                pick_env_entry(all, query, env_filter)?
+            }
+        };
+        let only: Option<Vec<String>> = a
+            .opt("--only")
+            .map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect())
+            .or(profile_cfg.only);
+        vars = parse_dotenv(&e.content)
+            .into_iter()
+            .filter(|(k, _)| only.as_ref().map_or(true, |o| o.iter().any(|n| n == k)))
+            .collect();
+    }
+
+    let temp_dir = std::env::temp_dir().join(format!(
+        "yec-shell-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&temp_dir)?;
+
+    let mut pipe_path: Option<String> = None;
+    #[cfg(target_os = "windows")]
+    let mut _pipe_thread: Option<std::thread::JoinHandle<()>> = None;
+    if a.flag("--env-pipe") && !vars.is_empty() {
+        let mut dotenv_buf = String::new();
+        for (k, v) in &vars {
+            let escaped = v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+            dotenv_buf.push_str(&format!("{k}=\"{escaped}\"\n"));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let (p, jh) = spawn_dotenv_named_pipe(dotenv_buf.into_bytes())?;
+            pipe_path = Some(p);
+            _pipe_thread = Some(jh);
+        }
+    }
+
+    let shell_bin = a.opt("--shell").map(str::to_string).unwrap_or_else(find_default_shell);
+    let shell_lower = shell_bin.to_ascii_lowercase();
+    let mut command = Command::new(&shell_bin);
+    if shell_lower.contains("pwsh") || shell_lower.contains("powershell") {
+        command.args([
+            "-NoLogo",
+            "-NoExit",
+            "-Command",
+            "Set-PSReadLineOption -HistorySaveStyle SaveNothing -ErrorAction SilentlyContinue; function prompt { '[yec-isolated] ' + (Get-Location) + '> ' }",
+        ]);
+    } else if shell_lower.contains("cmd") {
+        command.args(["/K", "prompt [yec-isolated] $P$G"]);
+    }
+
+    if a.flag("--clean-env") {
+        command.env_clear();
+        for keep in ["PATH", "PATHEXT", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE"] {
+            if let Some(v) = std::env::var_os(keep) {
+                command.env(keep, v);
+            }
+        }
+    }
+    for (k, v) in &vars {
+        command.env(k, v);
+    }
+    if let Some(ref p) = pipe_path {
+        command.env("YEC_ENV_FILE", p);
+    }
+    if !a.flag("--no-ssh") {
+        let ssh_pipe = a
+            .opt("--ssh-pipe")
+            .unwrap_or(r"\\.\pipe\openssh-ssh-agent");
+        command.env("SSH_AUTH_SOCK", ssh_pipe);
+    }
+    command.env("YEC_ISOLATED_SHELL", "1");
+    command.env("HISTFILE", temp_dir.join("empty_hist"));
+    command.env("HISTSIZE", "0");
+    command.env("SAVEHIST", "0");
+    for secret in ["YEC_KEY_PASS", "YEC_ENTRY_PASS", "YEC_VAULT_PASSPHRASE"] {
+        command.env_remove(secret);
+    }
+
+    eprintln!(
+        "Starting isolated YeCrypt shell ({}) — {} env var(s), SSH_AUTH_SOCK={}, history disabled.",
+        shell_bin,
+        vars.len(),
+        if a.flag("--no-ssh") { "off" } else { a.opt("--ssh-pipe").unwrap_or(r"\\.\pipe\openssh-ssh-agent") }
+    );
+    let status = command.status()?;
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    std::process::exit(status.code().unwrap_or(1));
 }
 
 fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
