@@ -73,6 +73,7 @@ import type {
   VaultItemFields,
   VaultItemMetadata,
   DecryptedVaultItem,
+  PortMonitorStatus,
   UpdateInfo,
   EnableAtRestResult,
   HelloAvailability,
@@ -720,6 +721,22 @@ export const api = {
   deleteVaultItem: (itemId: string) =>
     invoke<void>("delete_vault_item", { itemId }),
   clearVaultItems: () => invoke<number>("clear_vault_items"),
+  getPortMonitorStatus: () => invoke<PortMonitorStatus>("get_port_monitor_status"),
+  setPortMonitorConfig: (
+    enabled: boolean,
+    intervalSecs: number,
+    alertUnsignedListening: boolean,
+    alertUnusualConnections: boolean
+  ) =>
+    invoke<PortMonitorStatus>("set_port_monitor_config", {
+      enabled,
+      intervalSecs,
+      alertUnsignedListening,
+      alertUnusualConnections,
+    }),
+  dismissPortAlert: (id: string) =>
+    invoke<PortMonitorStatus>("dismiss_port_alert", { id }),
+  clearPortAlerts: () => invoke<PortMonitorStatus>("clear_port_alerts"),
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
   vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),

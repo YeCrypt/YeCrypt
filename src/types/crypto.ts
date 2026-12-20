@@ -1478,6 +1478,26 @@ export interface DecryptedVaultItem {
   updatedAt: string;
 }
 
+export interface PortAlert {
+  id: string;
+  timestamp: string;
+  kind: "unsigned_listening" | "unusual_connection";
+  process: string;
+  pid: number;
+  path: string | null;
+  address: string;
+  port: number;
+  detail: string;
+}
+
+export interface PortMonitorStatus {
+  enabled: boolean;
+  intervalSecs: number;
+  alertUnsignedListening: boolean;
+  alertUnusualConnections: boolean;
+  alerts: PortAlert[];
+}
+
 export interface UpdateInfo {
   current: string;
   available: boolean;

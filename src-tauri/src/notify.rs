@@ -29,6 +29,7 @@ pub enum Category {
     FailedUnlocks,
     JobsFinished,
     VulnFound,
+    PortAlert,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub struct NotifyConfig {
     pub jobs_finished: bool,
     #[serde(default = "yes")]
     pub vuln_found: bool,
+    #[serde(default = "yes")]
+    pub port_alert: bool,
 }
 
 fn yes() -> bool {
@@ -61,6 +64,7 @@ impl Default for NotifyConfig {
             failed_unlocks: true,
             jobs_finished: true,
             vuln_found: true,
+            port_alert: true,
         }
     }
 }
@@ -74,6 +78,7 @@ impl NotifyConfig {
             Category::FailedUnlocks => self.failed_unlocks,
             Category::JobsFinished => self.jobs_finished,
             Category::VulnFound => self.vuln_found,
+            Category::PortAlert => self.port_alert,
         }
     }
 }

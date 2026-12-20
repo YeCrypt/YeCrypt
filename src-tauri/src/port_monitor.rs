@@ -6,10 +6,11 @@
 //! A baseline (protocol, port, program name) can be saved so a port that opens later is marked as
 //! new. It is a snapshot, not a firewall or an antivirus.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -885,6 +886,304 @@ pub async fn save_port_baseline(paths: State<'_, ActiveVaultPaths>) -> Result<Po
     tauri::async_runtime::spawn_blocking(move || save_baseline(&dir))
         .await
         .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
+// ───────────────────── background real-time watcher ─────────────────────
+
+const WATCHER_CFG_FILE: &str = "port_monitor.json";
+const MAX_ALERTS: usize = 50;
+const UNUSUAL_REMOTE_PORTS: &[u16] = &[22, 23, 445, 3306, 3389, 5432, 5900, 6379, 27017];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortMonitorConfig {
+    pub enabled: bool,
+    pub interval_secs: u64,
+    pub alert_unsigned_listening: bool,
+    pub alert_unusual_connections: bool,
+}
+
+impl Default for PortMonitorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_secs: 15,
+            alert_unsigned_listening: true,
+            alert_unusual_connections: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortAlert {
+    pub id: String,
+    pub timestamp: String,
+    pub kind: String,
+    pub process: String,
+    pub pid: u32,
+    pub path: Option<String>,
+    pub address: String,
+    pub port: u16,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortMonitorStatus {
+    pub enabled: bool,
+    pub interval_secs: u64,
+    pub alert_unsigned_listening: bool,
+    pub alert_unusual_connections: bool,
+    pub alerts: Vec<PortAlert>,
+}
+
+pub struct PortWatcherState {
+    dir: PathBuf,
+    cfg: Mutex<PortMonitorConfig>,
+    alerts: Mutex<Vec<PortAlert>>,
+    seen: Mutex<HashSet<String>>,
+}
+
+impl PortWatcherState {
+    pub fn load(dir: PathBuf) -> Self {
+        let cfg = std::fs::read_to_string(dir.join(WATCHER_CFG_FILE))
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        Self {
+            dir,
+            cfg: Mutex::new(cfg),
+            alerts: Mutex::new(Vec::new()),
+            seen: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn save_cfg(&self, cfg: &PortMonitorConfig) -> Result<()> {
+        let json = serde_json::to_string_pretty(cfg)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        std::fs::write(self.dir.join(WATCHER_CFG_FILE), json)?;
+        Ok(())
+    }
+
+    pub fn status(&self) -> PortMonitorStatus {
+        let cfg = self.cfg.lock().map(|c| c.clone()).unwrap_or_default();
+        let alerts = self.alerts.lock().map(|a| a.clone()).unwrap_or_default();
+        PortMonitorStatus {
+            enabled: cfg.enabled,
+            interval_secs: cfg.interval_secs,
+            alert_unsigned_listening: cfg.alert_unsigned_listening,
+            alert_unusual_connections: cfg.alert_unusual_connections,
+            alerts,
+        }
+    }
+
+    fn push_alert(&self, key: String, alert: PortAlert) -> bool {
+        {
+            let Ok(mut s) = self.seen.lock() else {
+                return false;
+            };
+            if s.len() > 500 {
+                s.clear();
+            }
+            if !s.insert(key) {
+                return false;
+            }
+        }
+        if let Ok(mut list) = self.alerts.lock() {
+            list.insert(0, alert);
+            if list.len() > MAX_ALERTS {
+                list.truncate(MAX_ALERTS);
+            }
+        }
+        true
+    }
+}
+
+pub fn spawn_watcher(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    std::thread::spawn(move || {
+        let mut last_run = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let Some(state) = app.try_state::<PortWatcherState>() else {
+                continue;
+            };
+            let cfg = state.cfg.lock().map(|c| c.clone()).unwrap_or_default();
+            if !cfg.enabled {
+                continue;
+            }
+            let interval = cfg.interval_secs.clamp(5, 300);
+            if last_run.elapsed().as_secs() < interval {
+                continue;
+            }
+            last_run = std::time::Instant::now();
+
+            let mut candidate_paths: Vec<String> = Vec::new();
+            let listening = if cfg.alert_unsigned_listening {
+                scan(&state.dir).map(|r| r.entries).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let conns = if cfg.alert_unusual_connections {
+                scan_conns().map(|r| r.entries).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+
+            for e in &listening {
+                if e.exposure != "local" && !e.is_yecrypt {
+                    if let Some(p) = &e.path {
+                        candidate_paths.push(p.clone());
+                    }
+                }
+            }
+            for c in &conns {
+                if c.remote_kind == "public" && !c.is_yecrypt {
+                    if let Some(p) = &c.path {
+                        candidate_paths.push(p.clone());
+                    }
+                }
+            }
+            candidate_paths.sort();
+            candidate_paths.dedup();
+
+            let sig_map: HashMap<String, String> = signatures(candidate_paths)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| (s.path, s.status))
+                .collect();
+
+            let now = chrono::Utc::now().to_rfc3339();
+            let mut emitted = false;
+
+            for e in listening {
+                if e.exposure == "local" || e.is_yecrypt {
+                    continue;
+                }
+                let Some(ref p) = e.path else { continue };
+                let status = sig_map.get(p).map(String::as_str).unwrap_or("unknown");
+                if status == "unsigned" || status == "invalid" {
+                    let key = format!("listen:{}:{}:{}", e.process, e.port, e.protocol);
+                    let alert = PortAlert {
+                        id: format!("pa-{}-{}", chrono::Utc::now().timestamp_millis(), e.port),
+                        timestamp: now.clone(),
+                        kind: "unsigned_listening".into(),
+                        process: e.process.clone(),
+                        pid: e.pid,
+                        path: e.path.clone(),
+                        address: e.address.clone(),
+                        port: e.port,
+                        detail: format!(
+                            "Unsigned process {} ({}) opened {} port {} ({})",
+                            e.process, status, e.protocol, e.port, e.exposure
+                        ),
+                    };
+                    if state.push_alert(key.clone(), alert) {
+                        emitted = true;
+                        crate::notify::notify(
+                            &app,
+                            crate::notify::Category::PortAlert,
+                            &key,
+                            "YeCrypt: Port Monitor alert",
+                            "An unsigned process opened a network listening port. Open Port Monitor to review.",
+                        );
+                    }
+                }
+            }
+
+            for c in conns {
+                if c.remote_kind != "public" || c.is_yecrypt {
+                    continue;
+                }
+                let status = c
+                    .path
+                    .as_ref()
+                    .and_then(|p| sig_map.get(p))
+                    .map(String::as_str)
+                    .unwrap_or("unknown");
+                let risky_port = UNUSUAL_REMOTE_PORTS.contains(&c.remote_port);
+                if status == "unsigned" || status == "invalid" || risky_port {
+                    let key = format!("conn:{}:{}:{}", c.process, c.remote_address, c.remote_port);
+                    let reason = if status == "unsigned" || status == "invalid" {
+                        format!("unsigned ({status})")
+                    } else {
+                        "sensitive remote port".into()
+                    };
+                    let alert = PortAlert {
+                        id: format!("pa-{}-{}", chrono::Utc::now().timestamp_millis(), c.remote_port),
+                        timestamp: now.clone(),
+                        kind: "unusual_connection".into(),
+                        process: c.process.clone(),
+                        pid: c.pid,
+                        path: c.path.clone(),
+                        address: c.remote_address.clone(),
+                        port: c.remote_port,
+                        detail: format!(
+                            "{} ({}) connected to {}:{}",
+                            c.process, reason, c.remote_address, c.remote_port
+                        ),
+                    };
+                    if state.push_alert(key.clone(), alert) {
+                        emitted = true;
+                        crate::notify::notify(
+                            &app,
+                            crate::notify::Category::PortAlert,
+                            &key,
+                            "YeCrypt: Unusual connection",
+                            "An unsigned or unusual public network connection was detected. Open Port Monitor to review.",
+                        );
+                    }
+                }
+            }
+
+            if emitted {
+                let _ = app.emit("port-monitor://alert", ());
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub fn get_port_monitor_status(state: State<'_, PortWatcherState>) -> PortMonitorStatus {
+    state.status()
+}
+
+#[tauri::command]
+pub fn set_port_monitor_config(
+    state: State<'_, PortWatcherState>,
+    enabled: bool,
+    interval_secs: u64,
+    alert_unsigned_listening: bool,
+    alert_unusual_connections: bool,
+) -> Result<PortMonitorStatus> {
+    let cfg = PortMonitorConfig {
+        enabled,
+        interval_secs: interval_secs.clamp(5, 300),
+        alert_unsigned_listening,
+        alert_unusual_connections,
+    };
+    state.save_cfg(&cfg)?;
+    if let Ok(mut g) = state.cfg.lock() {
+        *g = cfg;
+    }
+    Ok(state.status())
+}
+
+#[tauri::command]
+pub fn dismiss_port_alert(state: State<'_, PortWatcherState>, id: String) -> PortMonitorStatus {
+    if let Ok(mut list) = state.alerts.lock() {
+        list.retain(|a| a.id != id);
+    }
+    state.status()
+}
+
+#[tauri::command]
+pub fn clear_port_alerts(state: State<'_, PortWatcherState>) -> PortMonitorStatus {
+    if let Ok(mut list) = state.alerts.lock() {
+        list.clear();
+    }
+    state.status()
 }
 
 #[cfg(test)]

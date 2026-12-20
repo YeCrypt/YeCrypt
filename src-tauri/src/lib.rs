@@ -294,6 +294,9 @@ pub fn run() {
             app.manage(mini_hotkey);
             panic_hotkey::apply_all(app.handle());
             mini_vault::init_window(app.handle());
+            let port_watcher = port_monitor::PortWatcherState::load(app_data_dir.clone());
+            app.manage(port_watcher);
+            port_monitor::spawn_watcher(app.handle().clone());
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -651,6 +654,10 @@ pub fn run() {
             port_monitor::check_signatures,
             port_monitor::end_port_process,
             port_monitor::export_port_report,
+            port_monitor::get_port_monitor_status,
+            port_monitor::set_port_monitor_config,
+            port_monitor::dismiss_port_alert,
+            port_monitor::clear_port_alerts,
             vulnscan::vuln_scan_project,
             vulnscan::vuln_db_status,
             vulnscan::vuln_coverage,

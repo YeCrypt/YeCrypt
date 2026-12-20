@@ -1,7 +1,10 @@
+import Select from "../components/Select";
 import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   BadgeCheck,
+  Bell,
   Bookmark,
   CheckCircle2,
   Copy,
@@ -22,7 +25,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useMasterConfirm } from "../components/MasterConfirm";
-import type { ConnEntry, ConnReport, PortEntry, PortReport, SignatureInfo } from "../types/crypto";
+import type { ConnEntry, ConnReport, PortEntry, PortMonitorStatus, PortReport, SignatureInfo } from "../types/crypto";
 
 type Tab = "listening" | "connections";
 type PortFilter = "exposed" | "all" | "new" | "risky";
@@ -105,6 +108,7 @@ export function PortMonitorPage() {
   const [portFilter, setPortFilter] = useState<PortFilter>("exposed");
   const [connFilter, setConnFilter] = useState<ConnFilter>("public");
   const [query, setQuery] = useState("");
+  const [monitorStatus, setMonitorStatus] = useState<PortMonitorStatus | null>(null);
   const confirmMaster = useMasterConfirm();
   useAutoDismiss(error, () => setError(null), 8000);
   useAutoDismiss(notice, () => setNotice(null), 5000);
@@ -193,7 +197,29 @@ export function PortMonitorPage() {
 
   useEffect(() => {
     void scan();
+    void api.getPortMonitorStatus().then(setMonitorStatus).catch(() => {});
+    const unlisten = listen("port-monitor://alert", () => {
+      void api.getPortMonitorStatus().then(setMonitorStatus).catch(() => {});
+    });
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
   }, []);
+
+  const updateMonitorConfig = async (patch: Partial<PortMonitorStatus>) => {
+    if (!monitorStatus) return;
+    try {
+      const next = await api.setPortMonitorConfig(
+        patch.enabled ?? monitorStatus.enabled,
+        patch.intervalSecs ?? monitorStatus.intervalSecs,
+        patch.alertUnsignedListening ?? monitorStatus.alertUnsignedListening,
+        patch.alertUnusualConnections ?? monitorStatus.alertUnusualConnections
+      );
+      setMonitorStatus(next);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   const sigOf = (path: string | null): SignatureInfo | undefined | null => (path ? sigs[path] : null);
   const q = query.trim().toLowerCase();
@@ -301,6 +327,131 @@ export function PortMonitorPage() {
           </p>
         </div>
       </header>
+
+      {monitorStatus && (
+        <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                  monitorStatus.enabled
+                    ? "bg-cyan-500/15 text-cyan-400"
+                    : "bg-zinc-900 text-zinc-500"
+                }`}
+              >
+                <Bell className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-semibold text-white">
+                  Real-Time Background Monitor &amp; Windows Alerts
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  Periodically checks for unsigned processes opening network listening ports or making unusual public connections.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <label className="flex cursor-pointer items-center gap-2 text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={monitorStatus.enabled}
+                  onChange={(e) => void updateMonitorConfig({ enabled: e.target.checked })}
+                  className="h-4 w-4 accent-cyan-500"
+                />
+                Enabled
+              </label>
+              <Select
+                value={monitorStatus.intervalSecs}
+                onChange={(e) => void updateMonitorConfig({ intervalSecs: Number(e.target.value) })}
+                aria-label="Scan interval"
+                className="rounded-lg border border-zinc-800 bg-black px-2.5 py-1 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+              >
+                <option value={5}>Every 5s</option>
+                <option value={15}>Every 15s</option>
+                <option value={30}>Every 30s</option>
+                <option value={60}>Every 60s</option>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 border-t border-zinc-800/60 pt-2.5 text-[11px] text-zinc-300">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={monitorStatus.alertUnsignedListening}
+                onChange={(e) =>
+                  void updateMonitorConfig({ alertUnsignedListening: e.target.checked })
+                }
+                className="accent-cyan-500"
+              />
+              Alert on unsigned listening ports
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={monitorStatus.alertUnusualConnections}
+                onChange={(e) =>
+                  void updateMonitorConfig({ alertUnusualConnections: e.target.checked })
+                }
+                className="accent-cyan-500"
+              />
+              Alert on unsigned / risky public connections
+            </label>
+          </div>
+
+          {monitorStatus.alerts.length > 0 && (
+            <div className="space-y-2 border-t border-zinc-800/60 pt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-300">
+                  Recent Alerts ({monitorStatus.alerts.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void api.clearPortAlerts().then(setMonitorStatus)}
+                  className="text-[11px] text-zinc-400 hover:text-white"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                {monitorStatus.alerts.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-amber-200">{a.detail}</p>
+                      <p className="truncate font-mono text-[10px] text-zinc-500">
+                        PID {a.pid} · {a.path ?? "Unknown path"} ·{" "}
+                        {new Date(a.timestamp).toLocaleTimeString()}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {a.pid > 4 && (
+                        <button
+                          type="button"
+                          onClick={() => void endProcess(a.pid, a.process)}
+                          className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                        >
+                          End
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void api.dismissPortAlert(a.id).then(setMonitorStatus)}
+                        className="rounded-lg border border-zinc-800 px-2 py-1 text-[11px] text-zinc-400 hover:text-white"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
