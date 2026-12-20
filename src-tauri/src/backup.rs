@@ -114,6 +114,9 @@ pub struct BackupExportResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupImportResult {
+    /// True when the typed passphrase failed and the one saved for scheduled backups opened it.
+    #[serde(default)]
+    pub used_saved_schedule_passphrase: bool,
     pub pqc_key_count: usize,
     pub signing_key_count: usize,
     pub note_count: usize,
@@ -239,7 +242,25 @@ pub fn import_full_backup(
     merge: bool,
 ) -> Result<BackupImportResult> {
     let raw = fs::read(Path::new(src_path))?;
-    let payload = decrypt_backup_bytes(&raw, passphrase)?;
+    // Scheduled backups are encrypted with the passphrase saved for them, which is easy to confuse
+    // with the one typed in Settings. When the typed one fails, try the saved one before giving up.
+    let mut used_saved_schedule_passphrase = false;
+    let payload = match decrypt_backup_bytes(&raw, passphrase) {
+        Ok(p) => p,
+        Err(YeCryptError::AuthenticationFailed) => {
+            match crate::scheduled_backup::stored_passphrase().filter(|s| s != passphrase) {
+                Some(saved) => match decrypt_backup_bytes(&raw, &saved) {
+                    Ok(p) => {
+                        used_saved_schedule_passphrase = true;
+                        p
+                    }
+                    Err(_) => return Err(YeCryptError::AuthenticationFailed),
+                },
+                None => return Err(YeCryptError::AuthenticationFailed),
+            }
+        }
+        Err(e) => return Err(e),
+    };
 
     let pqc_key_count = payload.pqc_keys.len();
     let signing_key_count = payload.signing_keys.len();
@@ -258,6 +279,7 @@ pub fn import_full_backup(
     files.restore(payload.file_entries, merge)?;
 
     Ok(BackupImportResult {
+        used_saved_schedule_passphrase,
         pqc_key_count,
         signing_key_count,
         note_count,

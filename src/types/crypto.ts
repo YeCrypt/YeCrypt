@@ -609,6 +609,7 @@ export interface BackupExportResult {
 }
 
 export interface BackupImportResult {
+  usedSavedSchedulePassphrase?: boolean;
   pqcKeyCount: number;
   signingKeyCount: number;
   noteCount: number;

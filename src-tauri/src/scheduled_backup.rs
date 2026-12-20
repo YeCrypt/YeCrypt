@@ -437,6 +437,17 @@ pub fn run_core(
     if temp {
         let _ = crate::crypto::shredder::shred_path(&dest, 1);
     }
+    // An empty vault (wiped, or a fresh profile) must never push the good backups out of the
+    // folder: after `keep` empty runs the last real one would be pruned.
+    let outcome = outcome.and_then(|b| {
+        if total(&exported) == 0 {
+            Err(YeCryptError::InvalidKey(
+                "The vault is empty, so no backup was made and the older backups were kept.".into(),
+            ))
+        } else {
+            Ok(b)
+        }
+    });
     let bytes = match outcome {
         Ok(b) => b,
         Err(e) => {
@@ -493,7 +504,8 @@ impl BackupScheduler {
     }
 }
 
-fn stored_passphrase() -> Option<String> {
+/// The passphrase saved for scheduled backups, if one is saved.
+pub(crate) fn stored_passphrase() -> Option<String> {
     crate::hello::read_named(CREDENTIAL_TARGET)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
@@ -1011,6 +1023,32 @@ mod tests {
         let last = bad.len() - 1;
         bad[last] ^= 1;
         assert!(verify_backup_bytes(&bad, pass, None).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_empty_vault_never_replaces_or_prunes_real_backups() {
+        let base = std::env::temp_dir().join(format!("yec-sched3-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let out_dir = base.join("backups");
+        fs::create_dir_all(&out_dir).unwrap();
+        let good = out_dir.join(format!("{NAME_PREFIX}20261201-100000{NAME_SUFFIX}"));
+        fs::write(&good, b"real backup").unwrap();
+        let empty_dir = base.join("empty");
+        fs::create_dir_all(&empty_dir).unwrap();
+        let v = KeyVault::load(empty_dir.clone()).unwrap();
+        let s = SigningVault::load(empty_dir.clone()).unwrap();
+        let n = NotesVault::load(empty_dir.clone()).unwrap();
+        let a = AuthenticatorVault::load_or_init(empty_dir.join("authenticator_vault.json")).unwrap();
+        let p = PasswordVault::load(empty_dir.clone()).unwrap();
+        let e = EnvVault::load(empty_dir.clone()).unwrap();
+        let stores = Stores { vault: &v, signing: &s, notes: &n, auth: &a, passwords: &p, envs: &e, files: &no_files() };
+        for i in 0..3 {
+            let t = at("2026-12-18T10:00:00Z") + Duration::hours(i);
+            assert!(run_core(&stores, Some(&out_dir), 1, "SchedulePass99", t).is_err());
+        }
+        assert!(good.exists(), "the real backup survives");
+        assert_eq!(list_backups(&out_dir).len(), 1);
         let _ = fs::remove_dir_all(&base);
     }
 

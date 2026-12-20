@@ -360,7 +360,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     }
     const dest = await save({
       title: "Export Full Vault Backup",
-      defaultPath: "yecrypt-vault-backup.yec-backup",
+      // A dated name, so a new export never silently replaces an older backup made with another passphrase.
+      defaultPath: `yecrypt-vault-backup-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.yec-backup`,
       filters: [{ name: "YeCrypt Vault Backup", extensions: ["yec-backup"] }],
     });
     if (!dest) return;
@@ -394,7 +395,10 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     try {
       const res = await api.importVaultBackup(src, backupPass, backupMerge);
       setMessage(
-        `Vault restored (${backupMerge ? "merged" : "replaced"}): ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, ${res.noteCount} secure notes, and ${res.otpCount} 2FA entries active.`
+        `Vault restored (${backupMerge ? "merged" : "replaced"}): ${res.passwordCount} passwords, ${res.pqcKeyCount} PQC keys, ${res.signingKeyCount} signing keys, ${res.noteCount} secure notes, and ${res.otpCount} 2FA entries.` +
+          (res.usedSavedSchedulePassphrase
+            ? " This is a scheduled backup: it opened with the passphrase saved for scheduled backups, not the one typed here."
+            : "")
       );
     } catch (err) {
       setError(String(err));
