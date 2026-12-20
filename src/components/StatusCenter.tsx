@@ -58,16 +58,16 @@ export function StatusCenter() {
         title="Status center"
         aria-label="Status center"
         aria-expanded={open}
-        className={`relative flex items-center justify-center rounded-xl border p-2 transition ${
+        className={`relative flex items-center justify-center rounded-lg border p-1.5 transition ${
           open
-            ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
-            : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-cyan-500/40"
+            ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-300"
+            : "border-zinc-800/80 bg-zinc-950/90 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
         }`}
       >
         {active > 0 ? (
-          <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
         ) : (
-          <ListChecks className="h-4 w-4" />
+          <ListChecks className="h-3.5 w-3.5" />
         )}
         {active > 0 && (
           <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-400 px-1 text-[9px] font-bold text-black">
@@ -131,7 +131,7 @@ export function StatusCenter() {
                     }}
                   >
                     <span className="block truncate text-xs font-medium text-zinc-100">{t.label}</span>
-                    <span className="block break-words text-[10px] text-zinc-500">
+                    <span className="block wrap-break-word text-[10px] text-zinc-500">
                       {t.status === "running" ? "Running in the background" : t.message}
                     </span>
                   </button>

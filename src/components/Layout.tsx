@@ -75,18 +75,6 @@ interface NavSection {
 
 const navSections: NavSection[] = [
   {
-    title: null,
-    items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard, end: true }],
-  },
-  {
-    title: "System",
-    items: [
-      { to: "/settings", label: "Settings", icon: Settings },
-      { to: "/trash", label: "Trash", icon: Trash2 },
-      { to: "/about", label: "About", icon: Info },
-    ],
-  },
-  {
     title: "Core Crypto",
     items: [
       { to: "/encrypt", label: "Encrypt", icon: Lock },
@@ -177,7 +165,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
     window.addEventListener("yecrypt://read-only", sync);
     return () => window.removeEventListener("yecrypt://read-only", sync);
   }, []);
-  const [menuOpen, setMenuOpen] = useState(false);
   const appHotkeys = useAppHotkeys();
   const [rotation, setRotation] = useState<{ attention: number; overdue: number }>({
     attention: 0,
@@ -202,8 +189,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
       return false;
     }
   });
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
   const showTip = (label: string) => (e: React.SyntheticEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     setTip({ label, top: r.top + r.height / 2, left: r.right + 10 });
@@ -266,7 +251,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
   };
 
   useEffect(() => {
-    setMenuOpen(false);
     const parentSection = navSections.find(
       (s) => s.title && s.items.some((item) => item.to === pathname)
     );
@@ -308,23 +292,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
     };
   }, [pathname]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
   let activeSection: string | null = null;
   let activeLabel = "Dashboard";
   let ActiveIcon: LucideIcon = LayoutDashboard;
@@ -470,6 +437,91 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
               </>
             )}
           </button>
+        </div>
+
+        {/* Fixed top quick row: Dashboard - Settings - Trash - About */}
+        <div
+          className={`px-3 pb-2 ${
+            sidebarHidden ? "flex flex-col gap-1" : "flex items-center gap-1"
+          }`}
+        >
+          <NavLink
+            to="/"
+            end
+            onMouseEnter={showTip("Dashboard")}
+            onFocus={showTip("Dashboard")}
+            onMouseLeave={hideTip}
+            onBlur={hideTip}
+            onClick={hideTip}
+            aria-label="Dashboard"
+            title="Dashboard"
+            className={({ isActive }) =>
+              `flex flex-1 items-center justify-center rounded-lg py-1.5 transition-all ${
+                isActive
+                  ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 ring-1 ring-cyan-500/25"
+                  : "text-zinc-500 hover:bg-zinc-900/70 hover:text-zinc-200"
+              }`
+            }
+          >
+            <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
+          </NavLink>
+          <NavLink
+            to="/settings"
+            onMouseEnter={showTip("Settings")}
+            onFocus={showTip("Settings")}
+            onMouseLeave={hideTip}
+            onBlur={hideTip}
+            onClick={hideTip}
+            aria-label="Settings"
+            title="Settings"
+            className={({ isActive }) =>
+              `flex flex-1 items-center justify-center rounded-lg py-1.5 transition-all ${
+                isActive
+                  ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 ring-1 ring-cyan-500/25"
+                  : "text-zinc-500 hover:bg-zinc-900/70 hover:text-zinc-200"
+              }`
+            }
+          >
+            <Settings className="h-3.5 w-3.5 shrink-0" />
+          </NavLink>
+          <NavLink
+            to="/trash"
+            onMouseEnter={showTip("Trash")}
+            onFocus={showTip("Trash")}
+            onMouseLeave={hideTip}
+            onBlur={hideTip}
+            onClick={hideTip}
+            aria-label="Trash"
+            title="Trash"
+            className={({ isActive }) =>
+              `flex flex-1 items-center justify-center rounded-lg py-1.5 transition-all ${
+                isActive
+                  ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 ring-1 ring-cyan-500/25"
+                  : "text-zinc-500 hover:bg-zinc-900/70 hover:text-zinc-200"
+              }`
+            }
+          >
+            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+          </NavLink>
+          <NavLink
+            to="/about"
+            onMouseEnter={showTip("About")}
+            onFocus={showTip("About")}
+            onMouseLeave={hideTip}
+            onBlur={hideTip}
+            onClick={hideTip}
+            aria-label="About"
+            title="About"
+            className={({ isActive }) =>
+              `flex flex-1 items-center justify-center rounded-lg py-1.5 transition-all ${
+                isActive
+                  ? "bg-linear-to-r from-cyan-500/15 to-indigo-500/15 text-cyan-300 ring-1 ring-cyan-500/25"
+                  : "text-zinc-500 hover:bg-zinc-900/70 hover:text-zinc-200"
+              }`
+            }
+          >
+            <Info className="h-3.5 w-3.5 shrink-0" />
+          </NavLink>
         </div>
 
         <nav
@@ -633,97 +685,35 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                 <span className="text-zinc-500">TOTP</span>
               </button>
             </div>
+            <button
+              type="button"
+              onClick={toggleManualPrivacy}
+              aria-label="Privacy Blur"
+              title={`Privacy Screen Blur (${manualPrivacy ? "ON" : "OFF"})`}
+              className={`relative flex items-center justify-center rounded-lg border p-1.5 transition ${
+                manualPrivacy
+                  ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-300"
+                  : "border-zinc-800/80 bg-zinc-950/90 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+              }`}
+            >
+              {privacyBlur ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+            </button>
             {lockEnabled && (
               <button
                 type="button"
                 onClick={onLockNow}
-                title="Panic Lock & Clear Clipboard (Ctrl+Shift+L)"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-cyan-300 transition hover:border-cyan-500/40"
+                aria-label="Lock"
+                title={`Panic Lock & Clear Clipboard (${appHotkeys.inAppPanic})`}
+                className="relative flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-950/90 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span>Lock</span>
               </button>
             )}
             <StatusCenter />
-            <div ref={menuRef} className="relative ml-1">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                title="YeCrypt Menu"
-                className={`flex items-center justify-center rounded-xl border p-1 transition ${
-                  menuOpen
-                    ? "border-cyan-500/40 bg-cyan-500/10"
-                    : "border-transparent hover:border-zinc-800 hover:bg-zinc-900"
-                }`}
-              >
-                <img
-                  src={yecryptIcon}
-                  alt="YeCrypt"
-                  className="h-7 w-7 select-none object-contain"
-                />
-              </button>
-
-              {menuOpen && (
-                <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-zinc-800 bg-[#09090d] p-1.5 shadow-2xl">
-                  <div className="border-b border-zinc-800/70 px-3 py-2">
-                    <p className="text-xs font-semibold text-white">YeCrypt Vault</p>
-                    <p className="text-[10px] text-zinc-500">Post-Quantum Suite v0.1.0</p>
-                  </div>
-
-                  <div className="py-1">
-                    {[
-                      { to: "/", label: "Dashboard", icon: LayoutDashboard },
-                      { to: "/settings", label: "Settings", icon: Settings },
-                      { to: "/about", label: "About YeCrypt", icon: Info },
-                    ].map((item) => {
-                      const ItemIcon = item.icon;
-                      return (
-                        <button
-                          key={item.to}
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            navigate(item.to);
-                          }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
-                        >
-                          <ItemIcon className="h-3.5 w-3.5 text-zinc-400" />
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="border-t border-zinc-800/70 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleManualPrivacy();
-                      }}
-                      title="Privacy Screen Blur — blurs 2FA codes, Secure Notes, and sensitive fields (also auto-triggers when window loses focus)"
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 hover:text-cyan-300"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        {privacyBlur ? (
-                          <EyeOff className="h-3.5 w-3.5 text-cyan-400" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5 text-zinc-400" />
-                        )}
-                        <span>Privacy Blur</span>
-                      </span>
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                          manualPrivacy
-                            ? "bg-cyan-500/20 text-cyan-300"
-                            : "bg-zinc-800 text-zinc-500"
-                        }`}
-                      >
-                        {manualPrivacy ? "ON" : "OFF"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         </header>
 
