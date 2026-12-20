@@ -998,6 +998,17 @@ export const api = {
   checkSignatures: (paths: string[]) => invoke<SignatureInfo[]>("check_signatures", { paths }),
   exportPortReport: (destPath: string) => invoke<void>("export_port_report", { destPath }),
   endPortProcess: (pid: number, expectedName: string) => invoke<void>("end_port_process", { pid, expectedName }),
+  listFirewallBlocks: () =>
+    invoke<{ name: string; program: string; direction: string }[]>("list_firewall_blocks"),
+  blockProcessFirewall: (programPath: string, processName: string) =>
+    invoke<{ name: string; program: string; direction: string }[]>("block_process_firewall", {
+      programPath,
+      processName,
+    }),
+  unblockProcessFirewall: (programPath: string) =>
+    invoke<{ name: string; program: string; direction: string }[]>("unblock_process_firewall", {
+      programPath,
+    }),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),

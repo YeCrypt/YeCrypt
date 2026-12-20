@@ -18,6 +18,8 @@ import {
   RadioTower,
   RefreshCw,
   ShieldAlert,
+  ShieldBan,
+  ShieldOff,
   ShieldQuestion,
   Sparkles,
 } from "lucide-react";
@@ -102,7 +104,8 @@ export function PortMonitorPage() {
   const [report, setReport] = useState<PortReport | null>(null);
   const [conns, setConns] = useState<ConnReport | null>(null);
   const [sigs, setSigs] = useState<Record<string, SignatureInfo>>({});
-  const [busy, setBusy] = useState<"scan" | "baseline" | "end" | "export" | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [firewallBlocks, setFirewallBlocks] = useState<{ name: string; program: string; direction: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [portFilter, setPortFilter] = useState<PortFilter>("exposed");
@@ -126,9 +129,14 @@ export function PortMonitorPage() {
     setBusy("scan");
     setError(null);
     try {
-      const [p, c] = await Promise.all([api.scanPorts(), api.scanConnections()]);
+      const [p, c, fw] = await Promise.all([
+        api.scanPorts(),
+        api.scanConnections(),
+        api.listFirewallBlocks().catch(() => []),
+      ]);
       setReport(p);
       setConns(c);
+      setFirewallBlocks(fw);
       loadSignatures([...p.entries.map((e) => e.path), ...c.entries.map((e) => e.path)]);
     } catch (e) {
       setError(String(e));
@@ -255,31 +263,73 @@ export function PortMonitorPage() {
 
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setNotice("Copied."));
 
-  const actions = (pid: number, process: string, isYecrypt: boolean, text: string) => (
-    <div className="flex shrink-0 items-center gap-2">
-      <button
-        type="button"
-        onClick={() => copy(text)}
-        title="Copy details"
-        aria-label="Copy details"
-        className="rounded-lg border border-zinc-800 p-1.5 text-cyan-300 transition hover:border-cyan-500/40"
-      >
-        <Copy className="h-3.5 w-3.5" />
-      </button>
-      {pid > 4 && !isYecrypt && (
+  const isFirewallBlocked = (path: string | null) =>
+    Boolean(path && firewallBlocks.some((r) => r.program.toLowerCase() === path.toLowerCase()));
+
+  const toggleFirewallBlock = async (path: string, process: string) => {
+    setBusy(`fw-${process}`);
+    setError(null);
+    try {
+      if (isFirewallBlocked(path)) {
+        const next = await api.unblockProcessFirewall(path);
+        setFirewallBlocks(next);
+        setNotice(`Removed Windows Firewall block for ${process}.`);
+      } else {
+        const next = await api.blockProcessFirewall(path, process);
+        setFirewallBlocks(next);
+        setNotice(`Blocked ${process} (inbound & outbound) in Windows Firewall.`);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const actions = (pid: number, process: string, isYecrypt: boolean, text: string, path: string | null) => {
+    const blocked = isFirewallBlocked(path);
+    return (
+      <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
-          disabled={busy !== null}
-          onClick={() => void endProcess(pid, process)}
-          title="End process"
-          aria-label="End process"
-          className="rounded-lg border border-zinc-800 p-1.5 text-rose-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 disabled:opacity-40"
+          onClick={() => copy(text)}
+          title="Copy details"
+          aria-label="Copy details"
+          className="rounded-lg border border-zinc-800 p-1.5 text-cyan-300 transition hover:border-cyan-500/40"
         >
-          <OctagonX className="h-3.5 w-3.5" />
+          <Copy className="h-3.5 w-3.5" />
         </button>
-      )}
-    </div>
-  );
+        {path && !isYecrypt && (
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void toggleFirewallBlock(path, process)}
+            title={blocked ? "Unblock in Windows Firewall" : "Block network access in Windows Firewall"}
+            aria-label={blocked ? "Unblock in Windows Firewall" : "Block in Windows Firewall"}
+            className={`rounded-lg border p-1.5 transition disabled:opacity-40 ${
+              blocked
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                : "border-zinc-800 text-amber-300 hover:border-amber-500/40 hover:bg-amber-500/10"
+            }`}
+          >
+            {blocked ? <ShieldOff className="h-3.5 w-3.5" /> : <ShieldBan className="h-3.5 w-3.5" />}
+          </button>
+        )}
+        {pid > 4 && !isYecrypt && (
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void endProcess(pid, process)}
+            title="End process"
+            aria-label="End process"
+            className="rounded-lg border border-zinc-800 p-1.5 text-rose-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 disabled:opacity-40"
+          >
+            <OctagonX className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const owner = (process: string, pid: number, path: string | null, isYecrypt: boolean, extra?: React.ReactNode) => (
     <div className="min-w-0 flex-1">
@@ -428,6 +478,16 @@ export function PortMonitorPage() {
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {a.path && (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => void toggleFirewallBlock(a.path!, a.process)}
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300 hover:bg-amber-500/20 disabled:opacity-40"
+                        >
+                          {isFirewallBlocked(a.path) ? "Unblock" : "Block FW"}
+                        </button>
+                      )}
                       {a.pid > 4 && (
                         <button
                           type="button"
@@ -616,7 +676,7 @@ export function PortMonitorPage() {
                             </span>
                           ),
                         )}
-                        {actions(e.pid, e.process, e.isYecrypt, `${e.protocol} ${e.address}:${e.port} — ${e.process} (PID ${e.pid})${e.path ? ` — ${e.path}` : ""}`)}
+                        {actions(e.pid, e.process, e.isYecrypt, `${e.protocol} ${e.address}:${e.port} — ${e.process} (PID ${e.pid})${e.path ? ` — ${e.path}` : ""}`, e.path)}
                       </div>
                       {e.risk && (
                         <p className="mt-2 flex items-start gap-1.5 border-t border-zinc-800/60 pt-2 text-[11px] text-rose-300">
@@ -653,7 +713,7 @@ export function PortMonitorPage() {
                           {rk.label}
                         </span>
                         {owner(e.process, e.pid, e.path, e.isYecrypt)}
-                        {actions(e.pid, e.process, e.isYecrypt, `${e.process} (PID ${e.pid}) → ${e.remoteAddress}:${e.remotePort} [${e.state}]${e.path ? ` — ${e.path}` : ""}`)}
+                        {actions(e.pid, e.process, e.isYecrypt, `${e.process} (PID ${e.pid}) → ${e.remoteAddress}:${e.remotePort} [${e.state}]${e.path ? ` — ${e.path}` : ""}`, e.path)}
                       </div>
                     </li>
                   );

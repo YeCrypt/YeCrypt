@@ -888,6 +888,221 @@ pub async fn save_port_baseline(paths: State<'_, ActiveVaultPaths>) -> Result<Po
         .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
 }
 
+// ───────────────────── Windows Firewall quick-block ─────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirewallRuleInfo {
+    pub name: String,
+    pub program: String,
+    pub direction: String,
+}
+
+#[cfg(target_os = "windows")]
+fn run_netsh(args: &[&str]) -> std::io::Result<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new("netsh");
+    cmd.args(args).creation_flags(CREATE_NO_WINDOW);
+    cmd.output()
+}
+
+#[cfg(target_os = "windows")]
+fn run_netsh_elevated(script_cmds: &[String]) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let joined = script_cmds.join(" && ");
+    let escaped = joined.replace('\'', "''");
+    let ps = format!(
+        "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c {escaped}' -Verb RunAs -WindowStyle Hidden -Wait"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| YeCryptError::InvalidPath(format!("Could not request elevation: {e}")))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(YeCryptError::InvalidPath(
+            "Windows Firewall change was cancelled or requires Administrator permission.".into(),
+        ))
+    }
+}
+
+fn firewall_rule_name(program_path: &str, process_name: &str, dir: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in program_path.to_ascii_lowercase().as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    let clean: String = process_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(20)
+        .collect();
+    let label = if clean.is_empty() { "app" } else { clean.as_str() };
+    format!("YeCrypt-Block-{label}-{:08X}-{dir}", (h & 0xffff_ffff) as u32)
+}
+
+#[cfg(target_os = "windows")]
+fn list_yecrypt_firewall_rules() -> Result<Vec<FirewallRuleInfo>> {
+    let out = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=all", "verbose"])
+        .map_err(|e| YeCryptError::InvalidPath(format!("netsh failed: {e}")))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut rules = Vec::new();
+    let mut cur_name: Option<String> = None;
+    let mut cur_prog = String::new();
+    let mut cur_dir = String::new();
+
+    let flush = |name: &mut Option<String>, prog: &mut String, dir: &mut String, out_v: &mut Vec<FirewallRuleInfo>| {
+        if let Some(n) = name.take() {
+            if n.starts_with("YeCrypt-Block-") && !prog.is_empty() {
+                out_v.push(FirewallRuleInfo {
+                    name: n,
+                    program: prog.clone(),
+                    direction: dir.clone(),
+                });
+            }
+        }
+        prog.clear();
+        dir.clear();
+    };
+
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            flush(&mut cur_name, &mut cur_prog, &mut cur_dir, &mut rules);
+            continue;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if key == "rule name" || key == "nome da regra" {
+                flush(&mut cur_name, &mut cur_prog, &mut cur_dir, &mut rules);
+                cur_name = Some(val);
+            } else if key == "program" || key == "programa" {
+                cur_prog = val;
+            } else if key == "direction" || key == "direção" || key == "direcao" {
+                cur_dir = val;
+            }
+        }
+    }
+    flush(&mut cur_name, &mut cur_prog, &mut cur_dir, &mut rules);
+    Ok(rules)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn list_yecrypt_firewall_rules() -> Result<Vec<FirewallRuleInfo>> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_os = "windows")]
+fn block_program_in_firewall(program_path: &str, process_name: &str) -> Result<Vec<FirewallRuleInfo>> {
+    let trimmed = program_path.trim();
+    if trimmed.is_empty() || !Path::new(trimmed).exists() {
+        return Err(YeCryptError::InvalidPath(
+            "Executable path is unavailable for this process.".into(),
+        ));
+    }
+    let name = Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(process_name);
+    if let Some(why) = refuse_reason(0, name, std::process::id()) {
+        return Err(YeCryptError::InvalidPath(why));
+    }
+
+    let in_name = firewall_rule_name(trimmed, name, "in");
+    let out_name = firewall_rule_name(trimmed, name, "out");
+    let direct_in = run_netsh(&[
+        "advfirewall", "firewall", "add", "rule",
+        &format!("name={in_name}"),
+        "dir=in", "action=block",
+        &format!("program={trimmed}"),
+        "enable=yes",
+    ]);
+    let ok_direct = direct_in.as_ref().map(|o| o.status.success()).unwrap_or(false);
+    if ok_direct {
+        let _ = run_netsh(&[
+            "advfirewall", "firewall", "add", "rule",
+            &format!("name={out_name}"),
+            "dir=out", "action=block",
+            &format!("program={trimmed}"),
+            "enable=yes",
+        ]);
+    } else {
+        let cmds = vec![
+            format!("netsh advfirewall firewall add rule name=\"{in_name}\" dir=in action=block program=\"{trimmed}\" enable=yes"),
+            format!("netsh advfirewall firewall add rule name=\"{out_name}\" dir=out action=block program=\"{trimmed}\" enable=yes"),
+        ];
+        run_netsh_elevated(&cmds)?;
+    }
+    list_yecrypt_firewall_rules()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn block_program_in_firewall(_program_path: &str, _process_name: &str) -> Result<Vec<FirewallRuleInfo>> {
+    Err(YeCryptError::InvalidPath("Windows Firewall is Windows-only.".into()))
+}
+
+#[cfg(target_os = "windows")]
+fn unblock_program_in_firewall(program_path: &str) -> Result<Vec<FirewallRuleInfo>> {
+    let trimmed = program_path.trim();
+    let name = Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("app");
+    let in_name = firewall_rule_name(trimmed, name, "in");
+    let out_name = firewall_rule_name(trimmed, name, "out");
+
+    let direct_in = run_netsh(&[
+        "advfirewall", "firewall", "delete", "rule",
+        &format!("name={in_name}"),
+    ]);
+    let ok_direct = direct_in.as_ref().map(|o| o.status.success()).unwrap_or(false);
+    if ok_direct {
+        let _ = run_netsh(&[
+            "advfirewall", "firewall", "delete", "rule",
+            &format!("name={out_name}"),
+        ]);
+    } else {
+        let cmds = vec![
+            format!("netsh advfirewall firewall delete rule name=\"{in_name}\""),
+            format!("netsh advfirewall firewall delete rule name=\"{out_name}\""),
+        ];
+        run_netsh_elevated(&cmds)?;
+    }
+    list_yecrypt_firewall_rules()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn unblock_program_in_firewall(_program_path: &str) -> Result<Vec<FirewallRuleInfo>> {
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn list_firewall_blocks() -> Result<Vec<FirewallRuleInfo>> {
+    tauri::async_runtime::spawn_blocking(list_yecrypt_firewall_rules)
+        .await
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn block_process_firewall(program_path: String, process_name: String) -> Result<Vec<FirewallRuleInfo>> {
+    tauri::async_runtime::spawn_blocking(move || block_program_in_firewall(&program_path, &process_name))
+        .await
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn unblock_process_firewall(program_path: String) -> Result<Vec<FirewallRuleInfo>> {
+    tauri::async_runtime::spawn_blocking(move || unblock_program_in_firewall(&program_path))
+        .await
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+}
+
 // ───────────────────── background real-time watcher ─────────────────────
 
 const WATCHER_CFG_FILE: &str = "port_monitor.json";
