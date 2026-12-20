@@ -784,7 +784,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         "disk" => {
             run_disk_cli(sub_args)?;
         }
-        "hash" | "notes" | "passwords" | "env" | "totp" => {
+        "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" => {
             vaults::run(cmd, sub_args, &vault_dir)?;
         }
         other => {

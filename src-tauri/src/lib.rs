@@ -43,12 +43,14 @@ pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
+pub mod clipboard_guard;
 pub mod passphrase_policy;
 pub mod port_monitor;
 pub mod panic_hotkey;
 pub mod mini_vault;
 pub mod proximity;
 pub mod passkey;
+pub mod ssh_agent;
 pub mod updater;
 pub mod hello;
 pub mod vault_diff;
@@ -297,6 +299,8 @@ pub fn run() {
             let port_watcher = port_monitor::PortWatcherState::load(app_data_dir.clone());
             app.manage(port_watcher);
             port_monitor::spawn_watcher(app.handle().clone());
+            app.manage(ssh_agent::SshAgentManager::new(app.handle().clone()));
+            app.manage(clipboard_guard::ClipboardGuardState::start(app.handle().clone()));
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -616,6 +620,19 @@ pub fn run() {
             file_vault::update_file_entry,
             file_vault::delete_file_entry,
             file_vault::run_ssh_agent_add,
+            ssh_agent::ssh_agent_status,
+            ssh_agent::ssh_agent_start,
+            ssh_agent::ssh_agent_stop,
+            ssh_agent::ssh_agent_load_key,
+            ssh_agent::ssh_agent_unload_key,
+            ssh_agent::ssh_agent_unload_all,
+            ssh_agent::get_git_integration_status,
+            ssh_agent::configure_git_ssh_signing,
+            ssh_agent::configure_git_credential_helper,
+            clipboard_guard::clipboard_guard_status,
+            clipboard_guard::clipboard_guard_configure,
+            clipboard_guard::clipboard_guard_dismiss,
+            clipboard_guard::clipboard_guard_take_pending_secret,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,

@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   ShieldAlert,
+  Terminal,
   Trash2,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
@@ -80,6 +81,8 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [agentStatus, setAgentStatus] = useState<Awaited<ReturnType<typeof api.sshAgentStatus>> | null>(null);
+  const [gitStatus, setGitStatus] = useState<Awaited<ReturnType<typeof api.getGitIntegrationStatus>> | null>(null);
   useAutoDismiss(error, () => setError(null), 7000);
   useAutoDismiss(notice, () => setNotice(null), 6000);
 
@@ -98,10 +101,18 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
       setKeys(k);
       setEntries(e);
       setSelectedKeyId((cur) => cur || k[0]?.id || "");
+      if (tab === "ssh") {
+        const [ag, gt] = await Promise.all([
+          api.sshAgentStatus().catch(() => null),
+          api.getGitIntegrationStatus().catch(() => null),
+        ]);
+        if (ag) setAgentStatus(ag);
+        if (gt) setGitStatus(gt);
+      }
     } catch (err) {
       setError(String(err));
     }
-  }, []);
+  }, [tab]);
 
   useEffect(() => {
     void load();
@@ -223,6 +234,23 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
     if (!(await prot.guard(m.id))) return;
     await run(m.id, async () => {
       const { key, pass } = secretArgs(m);
+      const st = await api.sshAgentLoadKey({
+        entryId: m.id,
+        keyId: key.id,
+        keyPassphrase: pass,
+        entryPassphrase,
+        confirmEachUse,
+      });
+      if (key.hasPassphrase && pass) rememberKeyPassphrase(key.id, pass);
+      setAgentStatus(st);
+      setNotice(`"${m.label}" loaded into YeCrypt SSH Agent (${st.pipeName}).`);
+    });
+  };
+
+  const addToSystemAgent = async (m: FileEntryMetadata) => {
+    if (!(await prot.guard(m.id))) return;
+    await run(m.id, async () => {
+      const { key, pass } = secretArgs(m);
       const minutes = Number(lifetime);
       const message = await api.runSshAgentAdd({
         entryId: m.id,
@@ -234,6 +262,30 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
       });
       if (key.hasPassphrase && pass) rememberKeyPassphrase(key.id, pass);
       setNotice(message);
+    });
+  };
+
+  const toggleBuiltInAgent = async () => {
+    await run("agent-toggle", async () => {
+      const st = agentStatus?.running ? await api.sshAgentStop() : await api.sshAgentStart();
+      setAgentStatus(st);
+      setNotice(st.running ? `YeCrypt SSH Agent listening on ${st.pipeName}` : "YeCrypt SSH Agent stopped.");
+    });
+  };
+
+  const setupGitSigning = async (publicKey: string, labelName: string) => {
+    await run("git-sign", async () => {
+      const st = await api.configureGitSshSigning(publicKey);
+      setGitStatus(st);
+      setNotice(`Git commit/tag signing configured with "${labelName}" (gpg.format = ssh).`);
+    });
+  };
+
+  const setupGitCreds = async () => {
+    await run("git-cred", async () => {
+      const st = await api.configureGitCredentialHelper();
+      setGitStatus(st);
+      setNotice("Git credential.helper configured to use yec git-credential.");
     });
   };
 
@@ -297,6 +349,115 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
           {tab === "ssh" ? "Add SSH Key" : "Store File"}
         </button>
       </header>
+
+      {tab === "ssh" && (
+        <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-300">
+                <Terminal className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-white">Built-in Windows SSH Agent & Git Integration</h2>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      agentStatus?.running
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                        : "border-zinc-700 bg-zinc-900 text-zinc-400"
+                    }`}
+                  >
+                    {agentStatus?.running ? "Running" : "Stopped"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  Serves unlocked Ed25519 keys on <code className="text-zinc-300">{agentStatus?.pipeName ?? "\\\\.\\pipe\\openssh-ssh-agent"}</code> without writing private keys to disk.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {agentStatus && agentStatus.keys.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void run("unload-all", async () => setAgentStatus(await api.sshAgentUnloadAll()))}
+                  className={btn}
+                >
+                  Unload All ({agentStatus.keys.length})
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void toggleBuiltInAgent()}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                  agentStatus?.running
+                    ? "border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                    : "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
+                }`}
+              >
+                {agentStatus?.running ? "Stop Agent" : "Start SSH Agent"}
+              </button>
+            </div>
+          </div>
+
+          {agentStatus && agentStatus.keys.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-zinc-800/80 bg-black/50 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Loaded in RAM ({agentStatus.keys.length})
+              </p>
+              {agentStatus.keys.map((k) => (
+                <div key={k.entryId} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-zinc-200">{k.label}</span>
+                    <span className="font-mono text-[10px] text-zinc-500">{k.fingerprint}</span>
+                    {k.confirmEachUse && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        Confirm each use
+                      </span>
+                    )}
+                    <span className="text-[10px] text-zinc-500">{k.signCount} sign(s)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void run(k.entryId, async () => setAgentStatus(await api.sshAgentUnloadKey(k.entryId)))}
+                    className="text-[11px] text-zinc-400 hover:text-rose-300"
+                  >
+                    Unload
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {gitStatus?.gitAvailable && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/40 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-zinc-400">
+                <span>
+                  Commit signing:{" "}
+                  <strong className={gitStatus.gpgFormat === "ssh" && gitStatus.commitGpgsign === "true" ? "text-emerald-300" : "text-zinc-200"}>
+                    {gitStatus.gpgFormat === "ssh" && gitStatus.commitGpgsign === "true" ? "SSH enabled" : "Not configured"}
+                  </strong>
+                </span>
+                <span>
+                  Credential helper:{" "}
+                  <strong className={gitStatus.credentialHelper?.includes("git-credential") ? "text-emerald-300" : "text-zinc-200"}>
+                    {gitStatus.credentialHelper ?? "None"}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void setupGitCreds()}
+                className={btn}
+              >
+                Enable Git Credential Helper
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="grid gap-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 md:grid-cols-3">
         <div>
@@ -527,8 +688,26 @@ function FilesVaultPage({ tab }: { tab: Tab }) {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
                     >
                       {busy === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-                      Load into ssh-agent
+                      Load into YeCrypt Agent
                     </button>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void addToSystemAgent(m)}
+                      className={btn}
+                    >
+                      Load into OS ssh-agent
+                    </button>
+                    {m.publicKey && gitStatus?.gitAvailable && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void setupGitSigning(m.publicKey!, m.label)}
+                        className={btn}
+                      >
+                        Use for Git Signing
+                      </button>
+                    )}
                     <button type="button" onClick={() => void copyPublic(m)} className={btn}>
                       {copied === m.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-cyan-400" />}
                       {copied === m.id ? "Copied" : "Copy public key"}

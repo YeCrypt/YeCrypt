@@ -639,6 +639,160 @@ export const api = {
     lifetimeMinutes: number | null;
     confirmEachUse: boolean;
   }) => invoke<string>("run_ssh_agent_add", params),
+  sshAgentStatus: () =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_status"),
+  sshAgentStart: (pipeName?: string) =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_start", { pipeName: pipeName ?? null }),
+  sshAgentStop: () =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_stop"),
+  sshAgentLoadKey: (params: {
+    entryId: string;
+    keyId: string;
+    keyPassphrase: string | null;
+    entryPassphrase: string;
+    confirmEachUse: boolean;
+  }) =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_load_key", params),
+  sshAgentUnloadKey: (entryId: string) =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_unload_key", { entryId }),
+  sshAgentUnloadAll: () =>
+    invoke<{
+      running: boolean;
+      pipeName: string;
+      keys: {
+        entryId: string;
+        label: string;
+        fingerprint: string;
+        comment: string;
+        confirmEachUse: boolean;
+        loadedAt: string;
+        signCount: number;
+      }[];
+    }>("ssh_agent_unload_all"),
+  getGitIntegrationStatus: () =>
+    invoke<{
+      gitAvailable: boolean;
+      gpgFormat: string | null;
+      signingKey: string | null;
+      commitGpgsign: string | null;
+      credentialHelper: string | null;
+    }>("get_git_integration_status"),
+  configureGitSshSigning: (publicKey: string) =>
+    invoke<{
+      gitAvailable: boolean;
+      gpgFormat: string | null;
+      signingKey: string | null;
+      commitGpgsign: string | null;
+      credentialHelper: string | null;
+    }>("configure_git_ssh_signing", { publicKey }),
+  configureGitCredentialHelper: () =>
+    invoke<{
+      gitAvailable: boolean;
+      gpgFormat: string | null;
+      signingKey: string | null;
+      commitGpgsign: string | null;
+      credentialHelper: string | null;
+    }>("configure_git_credential_helper"),
+  clipboardGuardStatus: () =>
+    invoke<{
+      enabled: boolean;
+      autoClearSeconds: number;
+      notify: boolean;
+      alertsCount: number;
+      pendingAlert: {
+        id: string;
+        kind: string;
+        preview: string;
+        detectedAt: string;
+        autoClearSeconds: number;
+        cleared: boolean;
+      } | null;
+    }>("clipboard_guard_status"),
+  clipboardGuardConfigure: (enabled: boolean, autoClearSeconds: number, notify: boolean) =>
+    invoke<{
+      enabled: boolean;
+      autoClearSeconds: number;
+      notify: boolean;
+      alertsCount: number;
+      pendingAlert: {
+        id: string;
+        kind: string;
+        preview: string;
+        detectedAt: string;
+        autoClearSeconds: number;
+        cleared: boolean;
+      } | null;
+    }>("clipboard_guard_configure", { enabled, autoClearSeconds, notify }),
+  clipboardGuardDismiss: (clearClipboard: boolean) =>
+    invoke<{
+      enabled: boolean;
+      autoClearSeconds: number;
+      notify: boolean;
+      alertsCount: number;
+      pendingAlert: null;
+    }>("clipboard_guard_dismiss", { clearClipboard }),
+  clipboardGuardTakePendingSecret: () =>
+    invoke<[string, string] | null>("clipboard_guard_take_pending_secret"),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),

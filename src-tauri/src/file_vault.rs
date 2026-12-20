@@ -549,6 +549,64 @@ pub fn generate_ed25519(comment: &str) -> Result<(Zeroizing<String>, SshKeyInfo)
     Ok((Zeroizing::new(pem), info))
 }
 
+/// Extracts `(public_blob, ed25519_seed, comment)` from an unencrypted OpenSSH Ed25519 private key.
+pub fn extract_ed25519_seed_from_openssh(pem: &str) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>, String)> {
+    let body: String = pem
+        .lines()
+        .map(str::trim)
+        .skip_while(|l| *l != PEM_BEGIN)
+        .skip(1)
+        .take_while(|l| *l != PEM_END)
+        .collect();
+    if body.is_empty() {
+        return Err(YeCryptError::InvalidFormat("Not an OpenSSH private key".into()));
+    }
+    let raw = Zeroizing::new(
+        B64.decode(body.as_bytes())
+            .map_err(|_| YeCryptError::InvalidFormat("Invalid SSH key encoding".into()))?,
+    );
+    if !raw.starts_with(MAGIC) {
+        return Err(YeCryptError::InvalidFormat("Unsupported SSH key container".into()));
+    }
+    let mut r = Reader(&raw[MAGIC.len()..]);
+    let cipher = r.string()?.to_vec();
+    let _kdf = r.string()?;
+    let _kdf_opts = r.string()?;
+    if cipher != b"none" {
+        return Err(YeCryptError::InvalidFormat(
+            "Passphrase-protected OpenSSH keys must be decrypted before loading into the built-in SSH agent.".into(),
+        ));
+    }
+    if r.u32()? != 1 {
+        return Err(YeCryptError::InvalidFormat("Only single-key files are supported".into()));
+    }
+    let pub_blob = r.string()?.to_vec();
+    let priv_block = r.string()?;
+    let mut pr = Reader(priv_block);
+    let check1 = pr.u32()?;
+    let check2 = pr.u32()?;
+    if check1 != check2 {
+        return Err(YeCryptError::InvalidFormat("Corrupted OpenSSH private key checksum".into()));
+    }
+    let alg = pr.string()?;
+    if alg != b"ssh-ed25519" {
+        return Err(YeCryptError::InvalidFormat(format!(
+            "Built-in SSH agent currently supports ssh-ed25519 keys (found {})",
+            String::from_utf8_lossy(alg)
+        )));
+    }
+    let _pub_inner = pr.string()?;
+    let secret = pr.string()?;
+    if secret.len() < 32 {
+        return Err(YeCryptError::InvalidFormat("Invalid Ed25519 secret length".into()));
+    }
+    let mut seed = Zeroizing::new([0u8; 32]);
+    seed.copy_from_slice(&secret[..32]);
+    let comment_bytes = pr.string()?;
+    let comment = String::from_utf8_lossy(comment_bytes).to_string();
+    Ok((pub_blob, seed, comment))
+}
+
 // ───────────────────────────── commands ─────────────────────────────
 
 #[tauri::command]
@@ -686,7 +744,7 @@ pub async fn import_ssh_key(
     Ok(meta)
 }
 
-async fn decrypt_entry_logged(
+pub async fn decrypt_entry_logged(
     vault: &crate::vault::KeyVault,
     files: &FileVault,
     access: &crate::access_log::AccessLog,

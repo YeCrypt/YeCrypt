@@ -187,6 +187,7 @@ pub fn run(cmd: &str, args: &[String], vault_dir: &PathBuf) -> Result<()> {
         "passwords" => cmd_passwords(args, vault_dir),
         "env" => cmd_env(args, vault_dir),
         "totp" => cmd_totp(args, vault_dir),
+        "git-credential" => cmd_git_credential(args, vault_dir),
         other => Err(YeCryptError::InvalidPath(format!("Unknown command '{other}'"))),
     }
 }
@@ -796,6 +797,61 @@ fn spawn_dotenv_named_pipe(dotenv_bytes: Vec<u8>) -> Result<(String, std::thread
     });
 
     Ok((pipe_name, jh))
+}
+
+fn cmd_git_credential(args: &[String], vault_dir: &PathBuf) -> Result<()> {
+    let (sub, rest) = sub_and_rest(args, "git-credential")?;
+    match sub {
+        "get" => {
+            let a = parse(rest, COMMON_VALUES, &[])?;
+            let stdin_data = read_stdin()?;
+            let mut host = String::new();
+            let mut username = String::new();
+            for line in stdin_data.lines() {
+                let line = line.trim();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once('=') {
+                    match k.trim() {
+                        "host" => host = v.trim().to_ascii_lowercase(),
+                        "username" => username = v.trim().to_ascii_lowercase(),
+                        _ => {}
+                    }
+                }
+            }
+            if host.is_empty() {
+                return Ok(());
+            }
+            let ctx = Ctx::new(&a, vault_dir);
+            let Ok(key) = ctx.key_record() else {
+                return Ok(());
+            };
+            let Ok(entry_pass) = ctx.entry_pass() else {
+                return Ok(());
+            };
+            let vault = PasswordVault::load(vault_dir.clone())?;
+            for m in vault.list_metadata()? {
+                let Ok(entry) = vault.decrypt_entry(&m.id, &key, ctx.key_pass(), entry_pass) else {
+                    continue;
+                };
+                let url_l = entry.url.to_ascii_lowercase();
+                let svc_l = entry.service.to_ascii_lowercase();
+                let host_match = url_l.contains(&host) || svc_l.contains(&host);
+                let user_match = username.is_empty() || entry.username.to_ascii_lowercase() == username;
+                if host_match && user_match && !entry.password.is_empty() {
+                    println!("username={}", entry.username);
+                    println!("password={}", entry.password);
+                    break;
+                }
+            }
+            Ok(())
+        }
+        "store" | "erase" => Ok(()),
+        other => Err(YeCryptError::InvalidPath(format!(
+            "Unknown git-credential action '{other}'. Expected: get, store, erase"
+        ))),
+    }
 }
 
 fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {

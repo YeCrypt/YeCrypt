@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { listen } from "@tauri-apps/api/event";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
@@ -237,6 +238,26 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [appHotkeys.toggleSidebar, appHotkeys.commandPalette]);
+
+  const [clipAlert, setClipAlert] = useState<{
+    id: string;
+    kind: string;
+    preview: string;
+    autoClearSeconds: number;
+    cleared: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<typeof clipAlert>("clipboard-guard-alert", (event) => {
+      setClipAlert(event.payload ?? null);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const toggleSection = (title: string) => {
     setCollapsedSections((prev) => {
@@ -744,6 +765,50 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
           </div>
         </main>
       </div>
+      {clipAlert && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-amber-500/40 bg-[#0d0d14]/95 p-4 text-xs shadow-2xl backdrop-blur">
+          <p className="font-semibold text-amber-200">
+            Clipboard Guard: {clipAlert.kind}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-zinc-400">
+            {clipAlert.preview}
+            {clipAlert.cleared
+              ? " (cleared from clipboard)"
+              : clipAlert.autoClearSeconds > 0
+                ? ` · auto-clears in ${clipAlert.autoClearSeconds}s`
+                : ""}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const taken = await api.clipboardGuardTakePendingSecret().catch(() => null);
+                if (taken) {
+                  sessionStorage.setItem(
+                    "yec_clipboard_guard_draft",
+                    JSON.stringify({ kind: taken[0], secret: taken[1] })
+                  );
+                }
+                setClipAlert(null);
+                navigate("/vault-items");
+              }}
+              className="rounded-lg bg-cyan-400 px-3 py-1.5 font-semibold text-black hover:brightness-110"
+            >
+              Save to Vault
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void api.clipboardGuardDismiss(true);
+                setClipAlert(null);
+              }}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800"
+            >
+              Clear & Dismiss
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
