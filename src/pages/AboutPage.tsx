@@ -32,7 +32,7 @@ const cryptoStack = [
   },
   {
     label: "Password & Env Vaults",
-    value: "PQC Logins · Import/Export Bitwarden, 1Password, KeePass (CSV/XML), Chrome, Proton · .env & 200+ Lang Code Scanner",
+    value: "PQC Logins · Structured Templates (Cards, Passports/IDs, API Keys & Identities with Browser Autofill) · Import/Export Bitwarden, 1Password, KeePass (CSV/XML), Chrome, Proton · .env & 200+ Lang Code Scanner",
   },
   {
     label: "2FA, Hardware Keys & Shamir",
@@ -88,6 +88,7 @@ const shortcuts = [
   { keys: "Ctrl + K", action: "Search every tool and run actions: lock, generate password, new note, guest mode" },
   { keys: "Drop a file", action: "Drop it anywhere to open Encrypt or Decrypt" },
   { keys: "Ctrl + B", action: "Collapse or expand the sidebar" },
+  { keys: "Ctrl + Shift + Space", action: "Open floating Quick Vault (search passwords, copy 2FA, generate quantum-safe secrets)" },
   { keys: "Ctrl + Shift + L", action: "Panic lock: clear clipboard, wipe sessions, cancel running tasks" },
 ];
 

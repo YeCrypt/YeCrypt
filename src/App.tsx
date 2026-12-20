@@ -4,6 +4,7 @@ import { HashRouter, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
+import { matchesShortcut, useAppHotkeys } from "./lib/hotkeys";
 import { MasterConfirmProvider } from "./components/MasterConfirm";
 import { JobsProvider } from "./lib/jobs";
 import { SessionProvider, useVaultSession } from "./lib/session";
@@ -55,6 +56,7 @@ const WatchFolderPage = lazy(() => import("./pages/WatchFolderPage").then((m) =>
 
 function AppShell() {
   const navigate = useNavigate();
+  const appHotkeys = useAppHotkeys();
   const { clearSession } = useVaultSession();
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
@@ -161,14 +163,14 @@ function AppShell() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+      if (matchesShortcut(e, appHotkeys.inAppPanic)) {
         e.preventDefault();
         triggerPanicLock();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [triggerPanicLock]);
+  }, [triggerPanicLock, appHotkeys.inAppPanic]);
 
   // Sleep, Windows session lock or network loss (configured in Settings > Security).
   useEffect(() => {

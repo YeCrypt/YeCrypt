@@ -8,6 +8,7 @@ import {
   CalendarClock,
   BrushCleaning,
   Cloud,
+  CreditCard,
   Archive,
   Eraser,
   FileSearch,
@@ -146,6 +147,13 @@ const quickActionGroups = [
         desc: "Logins & generator",
         icon: LockKeyhole,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/vault-items",
+        title: "Cards, IDs & Keys",
+        desc: "Cards, passports & API keys",
+        icon: CreditCard,
+        accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
         to: "/authenticator",

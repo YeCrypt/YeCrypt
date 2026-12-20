@@ -55,6 +55,7 @@ import {
 import yecryptIcon from "../assets/yecrypt-icon.png";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
+import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
 import { api } from "../lib/tauri";
 import { StatusCenter } from "./StatusCenter";
 import { GlobalFileDrop } from "./GlobalFileDrop";
@@ -177,6 +178,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
     return () => window.removeEventListener("yecrypt://read-only", sync);
   }, []);
   const [menuOpen, setMenuOpen] = useState(false);
+  const appHotkeys = useAppHotkeys();
   const [rotation, setRotation] = useState<{ attention: number; overdue: number }>({
     attention: 0,
     overdue: 0,
@@ -239,20 +241,17 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-        const key = e.key.toLowerCase();
-        if (key === "b") {
-          e.preventDefault();
-          toggleSidebar();
-        } else if (key === "k") {
-          e.preventDefault();
-          setSearchOpen(true);
-        }
+      if (matchesShortcut(e, appHotkeys.toggleSidebar)) {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (matchesShortcut(e, appHotkeys.commandPalette)) {
+        e.preventDefault();
+        setSearchOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [appHotkeys.toggleSidebar, appHotkeys.commandPalette]);
 
   const toggleSection = (title: string) => {
     setCollapsedSections((prev) => {
@@ -466,7 +465,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
               <>
                 <span className="flex-1 text-left">Search tools...</span>
                 <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
-                  Ctrl K
+                  {appHotkeys.commandPalette}
                 </kbd>
               </>
             )}

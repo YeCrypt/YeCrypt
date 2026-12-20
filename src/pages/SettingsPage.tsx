@@ -1,13 +1,18 @@
 import Select from "../components/Select";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
+  Bell,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Flame,
   FolderSync,
+  Globe,
   HardDrive,
+  Keyboard,
   Layers,
   Loader2,
   Lock,
@@ -30,6 +35,7 @@ import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { PanicHotkeyCard } from "../components/PanicHotkeyCard";
 import { MiniVaultHotkeyCard } from "../components/MiniVaultHotkeyCard";
+import { InAppHotkeysCard } from "../components/InAppHotkeysCard";
 import { ProximityLockCard } from "../components/ProximityLockCard";
 import { UpdateCard } from "../components/UpdateCard";
 import { GuestModeCard } from "../components/GuestModeCard";
@@ -64,14 +70,29 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   // The app uses a hash router, so the query string lives after the "#".
   const initialTab = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
   const [activeTab, setActiveTab] = useState<
-    "access" | "protection" | "vault" | "desktop" | "license"
+    | "lock"
+    | "unlock"
+    | "protection"
+    | "hotkeys"
+    | "desktop"
+    | "notifications"
+    | "extension"
+    | "backups"
+    | "vault"
+    | "license"
   >(
     initialTab === "vault" ||
+      initialTab === "backups" ||
       initialTab === "desktop" ||
+      initialTab === "notifications" ||
+      initialTab === "extension" ||
       initialTab === "license" ||
-      initialTab === "protection"
+      initialTab === "protection" ||
+      initialTab === "hotkeys" ||
+      initialTab === "unlock" ||
+      initialTab === "lock"
       ? initialTab
-      : "access"
+      : "lock"
   );
   const [lockCfg, setLockCfg] = useState<LockConfigPublic>({
     enabled: false,
@@ -108,13 +129,41 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [vaultCounts, setVaultCounts] = useState({
     keys: 0,
     passwords: 0,
+    items: 0,
     envs: 0,
     totp: 0,
     notes: 0,
   });
   const [confirmClearKind, setConfirmClearKind] = useState<
-    "keys" | "passwords" | "envs" | "totp" | "notes" | null
+    "keys" | "passwords" | "items" | "envs" | "totp" | "notes" | null
   >(null);
+  const [settingsQuery, setSettingsQuery] = useState("");
+  const [slideDir, setSlideDir] = useState<"right" | "left">("right");
+  const navRef = useRef<HTMLElement | null>(null);
+  const tabOrder = [
+    "lock",
+    "unlock",
+    "protection",
+    "hotkeys",
+    "desktop",
+    "notifications",
+    "extension",
+    "backups",
+    "vault",
+    "license",
+  ] as const;
+  const activeIndex = tabOrder.indexOf(activeTab);
+  const selectTab = (next: (typeof tabOrder)[number]) => {
+    if (next === activeTab) return;
+    const prevIdx = tabOrder.indexOf(activeTab);
+    const nextIdx = tabOrder.indexOf(next);
+    setSlideDir(nextIdx > prevIdx ? "right" : "left");
+    setActiveTab(next);
+    window.requestAnimationFrame(() => {
+      const btn = navRef.current?.querySelector<HTMLButtonElement>(`[data-tab-id="${next}"]`);
+      btn?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    });
+  };
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,13 +191,15 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     Promise.all([
       api.listKeys().catch(() => []),
       api.listPasswordMetadata().catch(() => []),
+      api.listVaultItemMetadata().catch(() => []),
       api.listEnvMetadata().catch(() => []),
       api.listOtpCodes().catch(() => []),
       api.listNotesMetadata().catch(() => []),
-    ]).then(([keys, pw, env, otp, notes]) => {
+    ]).then(([keys, pw, items, env, otp, notes]) => {
       setVaultCounts({
         keys: keys.length,
         passwords: pw.length,
+        items: items.length,
         envs: env.length,
         totp: otp.length,
         notes: notes.length,
@@ -157,7 +208,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   };
 
   const handleClearVaultRecords = async (
-    kind: "keys" | "passwords" | "envs" | "totp" | "notes"
+    kind: "keys" | "passwords" | "items" | "envs" | "totp" | "notes"
   ) => {
     setError(null);
     setMessage(null);
@@ -171,6 +222,9 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       } else if (kind === "passwords") {
         removed = await api.clearPasswordVault();
         label = "Password Vault";
+      } else if (kind === "items") {
+        removed = await api.clearVaultItems();
+        label = "Cards, IDs & Keys";
       } else if (kind === "envs") {
         removed = await api.clearEnvVault();
         label = "Env Variables Vault";
@@ -408,53 +462,144 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     }
   };
 
+  const navGroups = [
+    {
+      group: "Security & Access",
+      tabs: [
+        {
+          id: "lock" as const,
+          label: "Lock",
+          desc: "Master Lock & Duress Decoy",
+          keywords: "master lock passphrase timeout decoy duress",
+          icon: Lock,
+          badge: lockCfg.enabled ? "On" : "Off",
+        },
+        {
+          id: "unlock" as const,
+          label: "Unlock",
+          desc: "Windows Hello, FIDO2 & Recovery",
+          keywords: "biometric windows hello fido2 yubikey recovery key",
+          icon: Unlock,
+          badge: undefined,
+        },
+        {
+          id: "protection" as const,
+          label: "Protection",
+          desc: "At-rest, context, proximity, wipe",
+          keywords: "encryption at rest context proximity clipboard guest self-destroy",
+          icon: ShieldHalf,
+          badge: atRest?.enabled ? "Encrypted" : undefined,
+        },
+        {
+          id: "hotkeys" as const,
+          label: "Hotkeys",
+          desc: "Panic lock & Quick Vault shortcuts",
+          keywords: "hotkey shortcut panic quick vault mini vault ctrl shift",
+          icon: Keyboard,
+          badge: undefined,
+        },
+      ],
+    },
+    {
+      group: "Integrations & Data",
+      tabs: [
+        {
+          id: "desktop" as const,
+          label: "Desktop",
+          desc: "Explorer integration & USB mode",
+          keywords: "explorer context menu file association portable usb storage",
+          icon: Monitor,
+          badge: portable?.mode === "exe-adjacent" ? "USB" : undefined,
+        },
+        {
+          id: "notifications" as const,
+          label: "Notifications",
+          desc: "Windows security & audit alerts",
+          keywords: "notifications alerts windows toast rotation breach",
+          icon: Bell,
+          badge: undefined,
+        },
+        {
+          id: "extension" as const,
+          label: "Extension",
+          desc: "Chrome, Edge, Brave & Firefox bridge",
+          keywords: "browser extension chrome firefox edge brave bridge autofill passkey",
+          icon: Globe,
+          badge: undefined,
+        },
+        {
+          id: "backups" as const,
+          label: "Backups",
+          desc: "Schedules & .yec-backup export",
+          keywords: "backup schedule restore export import .yec-backup",
+          icon: Archive,
+          badge: undefined,
+        },
+        {
+          id: "vault" as const,
+          label: "Vaults",
+          desc: "Multi-vault profiles & clear data",
+          keywords: "multi-vault profile clear records reset",
+          icon: Layers,
+          badge: profiles.length > 1 ? `${profiles.length}` : undefined,
+        },
+      ],
+    },
+    {
+      group: "Application",
+      tabs: [
+        {
+          id: "license" as const,
+          label: "Updates & License",
+          desc: "App version, updates & YeDawa key",
+          keywords: "update version github release license pro key",
+          icon: Sparkles,
+          badge: licenseStatus?.activated && licenseStatus?.valid ? "Pro" : undefined,
+        },
+      ],
+    },
+  ];
+
+  const q = settingsQuery.trim().toLowerCase();
+
   return (
     <div className="space-y-6">
-      <header className="space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-800/80 pb-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">
             Settings
           </h2>
           <p className="mt-1 text-sm text-zinc-400">
-            How the app locks and unlocks, how your data is protected, backups, the desktop and your license.
+            Configure vault access, hardware security, shortcuts, browser integration, backups, and updates.
           </p>
         </div>
-
-        <nav className="flex flex-wrap gap-2 border-b border-zinc-800/80 pb-3">
-          {(
-            [
-              { id: "access", label: "Lock & Unlock", icon: Lock },
-              { id: "protection", label: "Protection", icon: ShieldHalf },
-              { id: "vault", label: "Backup & Data", icon: Archive },
-              { id: "desktop", label: "Desktop & Storage", icon: Monitor },
-              { id: "license", label: "License", icon: Sparkles },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                }}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                  active
-                    ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.12)]"
-                    : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-                }`}
-              >
-                <Icon
-                  className={`h-3.5 w-3.5 ${
-                    active ? "text-cyan-400" : "text-zinc-500"
-                  }`}
-                />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-[#09090d] px-3 py-2">
+          <input
+            type="search"
+            value={settingsQuery}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSettingsQuery(val);
+              const lq = val.trim().toLowerCase();
+              if (lq) {
+                for (const g of navGroups) {
+                  const hit = g.tabs.find(
+                    (t) =>
+                      t.label.toLowerCase().includes(lq) ||
+                      t.desc.toLowerCase().includes(lq) ||
+                      t.keywords.toLowerCase().includes(lq)
+                  );
+                  if (hit) {
+                    selectTab(hit.id);
+                    break;
+                  }
+                }
+              }
+            }}
+            placeholder="Jump to setting..."
+            className="w-52 bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+          />
+        </div>
       </header>
 
       {busy && (
@@ -478,10 +623,92 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </div>
       )}
 
-      {activeTab === "access" && (
+      <div className="space-y-6">
+        <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3.5">
+          <button
+            type="button"
+            disabled={activeIndex <= 0}
+            onClick={() => activeIndex > 0 && selectTab(tabOrder[activeIndex - 1])}
+            title="Previous tab"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-zinc-800/80 bg-[#09090d] text-zinc-400 transition hover:border-zinc-700 hover:text-white disabled:opacity-30"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <nav
+            ref={navRef}
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+          {navGroups.flatMap((g) =>
+            g.tabs
+              .filter(
+                (t) =>
+                  !q ||
+                  t.label.toLowerCase().includes(q) ||
+                  t.desc.toLowerCase().includes(q) ||
+                  t.keywords.toLowerCase().includes(q)
+              )
+              .map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    data-tab-id={tab.id}
+                    type="button"
+                    title={tab.desc}
+                    onClick={() => selectTab(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.12)]"
+                        : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        active ? "text-cyan-400" : "text-zinc-500"
+                      }`}
+                    />
+                    <span>{tab.label}</span>
+                    {tab.badge && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          active
+                            ? "bg-cyan-500/20 text-cyan-300"
+                            : "bg-zinc-800 text-zinc-400"
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+          )}
+        </nav>
+          <button
+            type="button"
+            disabled={activeIndex >= tabOrder.length - 1}
+            onClick={() =>
+              activeIndex < tabOrder.length - 1 && selectTab(tabOrder[activeIndex + 1])
+            }
+            title="Next tab"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-zinc-800/80 bg-[#09090d] text-zinc-400 transition hover:border-zinc-700 hover:text-white disabled:opacity-30"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="overflow-x-hidden">
+          <div
+            key={activeTab}
+            className={`space-y-5 ${
+              slideDir === "right" ? "animate-slide-from-right" : "animate-slide-from-left"
+            }`}
+          >
+      {activeTab === "lock" && (
         <>
-      <p className="-mt-2 text-xs text-zinc-500">
-        <span className="font-semibold text-zinc-300">Lock & Unlock</span> Set the passphrase that guards the app and choose the ways to open it: Windows Hello, a security key or a recovery key.
+      <p className="text-xs text-zinc-500">
+        <span className="font-semibold text-zinc-300">Lock</span> Set the Master Lock passphrase, inactivity timeout, and optional duress decoy vault.
       </p>
           {/* Master Lock Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
@@ -652,11 +879,15 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </div>
         )}
       </section>
+        </>
+      )}
 
+      {activeTab === "unlock" && (
+        <>
+      <p className="text-xs text-zinc-500">
+        <span className="font-semibold text-zinc-300">Unlock</span> Configure alternative unlock methods: Windows Hello, FIDO2 / YubiKey hardware keys, and Recovery Key.
+      </p>
       <BiometricUnlockCard lockCfg={lockCfg} onChange={setLockCfg} />
-
-      <BrowserExtensionCard />
-
 
       {/* Hardware Security Keys (YubiKey / FIDO2) */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
@@ -823,16 +1054,13 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       {activeTab === "protection" && (
         <>
-      <p className="-mt-2 text-xs text-zinc-500">
+      <p className="text-xs text-zinc-500">
         <span className="font-semibold text-zinc-300">Protection</span> What happens to your data at rest, when the screen locks, after wrong attempts, and while someone else is looking.
       </p>
       <AtRestCard lockCfg={lockCfg} onChange={setLockCfg} />
 
       <ContextLockCard lockCfg={lockCfg} />
-      <PanicHotkeyCard />
-      <MiniVaultHotkeyCard />
       <ProximityLockCard />
-      <UpdateCard />
 
       {/* Dedicated Self-Destroy Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
@@ -933,9 +1161,37 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </>
       )}
 
+      {activeTab === "hotkeys" && (
+        <>
+          <p className="text-xs text-zinc-500">
+            <span className="font-semibold text-zinc-300">Hotkeys</span> Global shortcuts work from any program; in-app shortcuts apply while YeCrypt is focused.
+          </p>
+          <PanicHotkeyCard />
+          <MiniVaultHotkeyCard />
+          <InAppHotkeysCard />
+        </>
+      )}
+
+      {activeTab === "notifications" && (
+        <>
+          <p className="text-xs text-zinc-500">
+            <span className="font-semibold text-zinc-300">Notifications</span> Choose which security events trigger Windows desktop notifications.
+          </p>
+          <NotificationsCard />
+        </>
+      )}
+
+      {activeTab === "extension" && (
+        <>
+          <p className="text-xs text-zinc-500">
+            <span className="font-semibold text-zinc-300">Extension</span> Connect YeCrypt to Chrome, Edge, Brave, or Firefox via the local native bridge.
+          </p>
+          <BrowserExtensionCard />
+        </>
+      )}
+
       {activeTab === "desktop" && (
         <>
-          <NotificationsCard />
           {/* Windows Explorer Integration */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
@@ -1092,7 +1348,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
         </>
       )}
 
-      {activeTab === "vault" && (
+      {activeTab === "backups" && (
         <>
           <BackupScheduleCard />
           {/* Full Vault Backup (.yec-backup) */}
@@ -1171,7 +1427,11 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
         </div>
       </section>
+        </>
+      )}
 
+      {activeTab === "vault" && (
+        <>
       {/* Clear Vault Records */}
       <section className="space-y-4 rounded-2xl border border-rose-500/25 bg-[#09090d] p-5 shadow-xl">
         <div className="flex items-center gap-3">
@@ -1202,6 +1462,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 label: "Password Vault",
                 count: vaultCounts.passwords,
                 unit: "login(s)",
+              },
+              {
+                kind: "items",
+                label: "Cards, IDs & Keys",
+                count: vaultCounts.items,
+                unit: "item(s)",
               },
               {
                 kind: "envs",
@@ -1325,6 +1591,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
 
       {activeTab === "license" && (
         <>
+          <UpdateCard />
           {/* YeDawa Offline License */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1426,6 +1693,9 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       </section>
         </>
       )}
+          </div>
+        </div>
+      </div>
 
       <PasswordGeneratorModal
         open={showGenModal}
@@ -1443,6 +1713,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             ? "Clear PQC Key Vault"
             : confirmClearKind === "passwords"
             ? "Clear Password Vault"
+            : confirmClearKind === "items"
+            ? "Clear Cards, IDs & Keys"
             : confirmClearKind === "envs"
             ? "Clear Env Variables Vault"
             : confirmClearKind === "totp"
@@ -1459,6 +1731,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             ? vaultCounts.keys
             : confirmClearKind === "passwords"
             ? vaultCounts.passwords
+            : confirmClearKind === "items"
+            ? vaultCounts.items
             : confirmClearKind === "envs"
             ? vaultCounts.envs
             : confirmClearKind === "totp"
