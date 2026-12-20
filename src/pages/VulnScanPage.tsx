@@ -9,6 +9,7 @@ import {
   FolderSearch,
   Loader2,
   PackageSearch,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Skull,
@@ -419,6 +420,18 @@ export function VulnScanPage() {
 
       {tab === "results" && report && (
         <>
+          {report.findings.length > 0 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by package, CVE or description"
+                className="w-full rounded-xl border border-zinc-800/80 bg-[#09090d] py-2.5 pl-10 pr-3.5 text-sm text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-cyan-500/60"
+              />
+            </div>
+          )}
+
           {/* Summary */}
           <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Packages checked" value={report.packagesTotal} />
@@ -534,12 +547,6 @@ export function VulnScanPage() {
                   />
                   Hide dev-only
                 </label>
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search"
-                  className="w-36 rounded-lg border border-zinc-800 bg-black px-2.5 py-1 text-xs text-zinc-200 outline-none focus:border-cyan-500/60"
-                />
               </div>
 
               <div className="space-y-2">
