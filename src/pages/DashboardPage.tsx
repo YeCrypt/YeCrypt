@@ -43,6 +43,7 @@ import {
   FileKey,
   Terminal,
   Code2,
+  PackageSearch,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import type {
@@ -225,6 +226,13 @@ const quickActionGroups = [
         desc: "Hardcoded secrets",
         icon: Code2,
         accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/vuln-scan",
+        title: "Dependency Scanner",
+        desc: "CVEs in your lockfiles",
+        icon: PackageSearch,
+        accent: "text-rose-400 bg-rose-500/10",
       },
       {
         to: "/ssh",

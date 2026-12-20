@@ -43,6 +43,7 @@ import {
   FileKey,
   Terminal,
   Code2,
+  PackageSearch,
   ShieldQuestion,
   Split,
   Users,
@@ -119,6 +120,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/env", label: "Env Variables", icon: FileCode2 },
       { to: "/code-scan", label: "Code Scanner", icon: Code2 },
+      { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
       { to: "/ssh", label: "SSH Keys", icon: Terminal },
     ],
   },

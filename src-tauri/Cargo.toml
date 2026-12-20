@@ -56,6 +56,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 hex = "0.4"
 base64 = "0.23"
 walkdir = "3"
+regex = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 chrono = { version = "0.4", features = ["serde"] }

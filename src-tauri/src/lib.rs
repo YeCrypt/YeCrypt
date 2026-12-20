@@ -51,6 +51,7 @@ pub mod passkey;
 pub mod updater;
 pub mod hello;
 pub mod vault_diff;
+pub mod vulnscan;
 pub mod vault;
 pub mod watcher;
 pub mod webdav_mount;
@@ -617,6 +618,12 @@ pub fn run() {
             port_monitor::check_signatures,
             port_monitor::end_port_process,
             port_monitor::export_port_report,
+            vulnscan::vuln_scan_project,
+            vulnscan::vuln_db_status,
+            vulnscan::vuln_coverage,
+            vulnscan::download_vuln_db,
+            vulnscan::remove_vuln_db,
+            vulnscan::export_vuln_report,
             archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,

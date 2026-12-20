@@ -1,0 +1,711 @@
+//! Dependency vulnerability scanner for development projects.
+//!
+//! It finds the dependency lists a project's package managers wrote (Cargo.lock, package-lock.json,
+//! poetry.lock, go.mod, pom.xml, ...), reads the exact pinned versions, and checks them against an
+//! offline copy of the OSV advisory database. Nothing about the projects leaves the machine: the
+//! only network traffic is the database download, which the person starts per ecosystem.
+//!
+//! What it is not: it does not read your code to see whether a vulnerable function is actually
+//! called, and it cannot judge a version range it was not given. A clean report means "no known
+//! advisory for the versions pinned in the files that were found", nothing more.
+
+pub mod lockfiles;
+pub mod osv;
+pub mod version;
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, State};
+use walkdir::WalkDir;
+
+use crate::error::{Result, YeCryptError};
+use crate::ActiveVaultPaths;
+
+/// An ecosystem OSV publishes a database for. `id` is both the OSV name and the dump's folder.
+pub struct Ecosystem {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+pub const ECOSYSTEMS: &[Ecosystem] = &[
+    Ecosystem { id: "npm", label: "npm" },
+    Ecosystem { id: "PyPI", label: "PyPI (Python)" },
+    Ecosystem { id: "crates.io", label: "crates.io (Rust)" },
+    Ecosystem { id: "Go", label: "Go modules" },
+    Ecosystem { id: "Maven", label: "Maven Central (JVM)" },
+    Ecosystem { id: "NuGet", label: "NuGet (.NET)" },
+    Ecosystem { id: "RubyGems", label: "RubyGems" },
+    Ecosystem { id: "Packagist", label: "Packagist (PHP)" },
+    Ecosystem { id: "Pub", label: "pub.dev (Dart / Flutter)" },
+    Ecosystem { id: "Hex", label: "Hex (Elixir / Erlang)" },
+    Ecosystem { id: "Hackage", label: "Hackage (Haskell)" },
+    Ecosystem { id: "CRAN", label: "CRAN (R)" },
+    Ecosystem { id: "Bioconductor", label: "Bioconductor (R)" },
+    Ecosystem { id: "SwiftURL", label: "Swift packages" },
+    Ecosystem { id: "Julia", label: "Julia General registry" },
+    Ecosystem { id: "ConanCenter", label: "ConanCenter (C / C++)" },
+];
+
+fn ecosystem(id: &str) -> Option<&'static Ecosystem> {
+    ECOSYSTEMS.iter().find(|e| e.id == id)
+}
+
+fn db_dir(paths: &ActiveVaultPaths) -> PathBuf {
+    paths.app_data_dir.join("osv")
+}
+
+// ───── what the report holds ─────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LockfileInfo {
+    pub path: String,
+    pub kind: String,
+    pub packages: usize,
+    pub dev_packages: usize,
+    pub skipped: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EcosystemSummary {
+    pub id: String,
+    pub label: String,
+    pub packages: usize,
+    pub db_ready: bool,
+    pub db_updated: Option<String>,
+    pub advisories: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub ecosystem: String,
+    pub package: String,
+    pub version: String,
+    pub dev: Option<bool>,
+    pub files: Vec<String>,
+    pub id: String,
+    pub cves: Vec<String>,
+    pub aliases: Vec<String>,
+    pub summary: String,
+    pub severity: String,
+    pub cvss: Option<f32>,
+    pub malware: bool,
+    pub fixed_in: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub critical: usize,
+    pub high: usize,
+    pub moderate: usize,
+    pub low: usize,
+    pub unknown: usize,
+    pub malware: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VulnReport {
+    pub root: String,
+    pub scanned_at: String,
+    pub files: Vec<LockfileInfo>,
+    pub ecosystems: Vec<EcosystemSummary>,
+    pub packages_total: usize,
+    pub vulnerable_packages: usize,
+    pub skipped: usize,
+    pub counts: Counts,
+    pub findings: Vec<Finding>,
+    /// Things the person should know about the result (files too large, limits reached...).
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbStatus {
+    pub id: String,
+    pub label: String,
+    pub ready: bool,
+    pub updated: Option<String>,
+    pub advisories: usize,
+    pub packages: usize,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbProgress {
+    pub ecosystem: String,
+    pub stage: String,
+    pub percent: u8,
+    pub detail: String,
+}
+
+// ───── finding the files ─────
+
+const IGNORED_DIRS: &[&str] = &[
+    "node_modules", ".git", ".hg", ".svn", "target", "vendor", "dist", "build", "out", ".venv", "venv",
+    "env", "__pycache__", ".tox", ".gradle", ".idea", ".vscode", "Pods", ".dart_tool", ".pub-cache",
+    "obj", "bin", "deps", "_build", "site-packages", ".yarn", ".pnpm-store", ".next", ".nuxt", ".cache",
+    ".cargo", "bower_components", ".bundle", ".stack-work", "dist-newstyle", ".terraform",
+];
+const MAX_DEPTH: usize = 12;
+const MAX_LOCKFILES: usize = 400;
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+fn is_ignored(name: &str) -> bool {
+    IGNORED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
+}
+
+fn severity_rank(s: &str) -> u8 {
+    match s {
+        "critical" => 4,
+        "high" => 3,
+        "moderate" => 2,
+        "low" => 1,
+        _ => 0,
+    }
+}
+
+struct Seen {
+    name: String,
+    files: Vec<String>,
+    any_prod: bool,
+    any_dev: bool,
+    any_unknown: bool,
+}
+
+/// Scans the project under `root` against the databases in `db_dir`.
+pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
+    if !root.is_dir() {
+        return Err(YeCryptError::InvalidPath(root.display().to_string()));
+    }
+    let mut notes = Vec::new();
+    let mut files = Vec::new();
+    let mut skipped_total = 0usize;
+    // (ecosystem, normalized name, version) -> where it was seen
+    let mut seen: BTreeMap<(String, String, String), Seen> = BTreeMap::new();
+
+    let walker = WalkDir::new(root)
+        .max_depth(MAX_DEPTH)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && is_ignored(&e.file_name().to_string_lossy())));
+    for entry in walker.filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Some(kind) = lockfiles::kind_of(entry.path()) else { continue };
+        let rel = entry
+            .path()
+            .strip_prefix(root)
+            .unwrap_or(entry.path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        if files.len() >= MAX_LOCKFILES {
+            notes.push(format!("Stopped after {MAX_LOCKFILES} dependency files; narrow the folder to scan the rest."));
+            break;
+        }
+        match entry.metadata() {
+            Ok(m) if m.len() > MAX_FILE_BYTES => {
+                notes.push(format!("{rel} is larger than 64 MiB and was not read."));
+                continue;
+            }
+            Err(_) => continue,
+            _ => {}
+        }
+        let Ok(bytes) = fs::read(entry.path()) else {
+            notes.push(format!("{rel} could not be read."));
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        let parsed = lockfiles::parse(kind, &file_name, &text);
+        skipped_total += parsed.skipped;
+        files.push(LockfileInfo {
+            path: rel.clone(),
+            kind: kind.label().to_string(),
+            packages: parsed.deps.len(),
+            dev_packages: parsed.deps.iter().filter(|d| d.dev == Some(true)).count(),
+            skipped: parsed.skipped,
+        });
+        for d in parsed.deps {
+            let key = (d.ecosystem.to_string(), osv::normalize(d.ecosystem, &d.name), d.version.clone());
+            let s = seen.entry(key).or_insert_with(|| Seen {
+                name: d.name.clone(),
+                files: Vec::new(),
+                any_prod: false,
+                any_dev: false,
+                any_unknown: false,
+            });
+            if !s.files.contains(&rel) {
+                s.files.push(rel.clone());
+            }
+            match d.dev {
+                Some(true) => s.any_dev = true,
+                Some(false) => s.any_prod = true,
+                None => s.any_unknown = true,
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+
+    // One summary per ecosystem that appears, and the lookups against its database.
+    let mut per_eco: BTreeMap<String, usize> = BTreeMap::new();
+    for (eco, _, _) in seen.keys() {
+        *per_eco.entry(eco.clone()).or_default() += 1;
+    }
+    let mut ecosystems = Vec::new();
+    let mut indexes: HashMap<String, Option<std::sync::Arc<osv::Index>>> = HashMap::new();
+    for (eco, count) in &per_eco {
+        let meta = osv::meta(db_dir, eco);
+        let idx = osv::load(db_dir, eco)?;
+        ecosystems.push(EcosystemSummary {
+            id: eco.clone(),
+            label: ecosystem(eco).map(|e| e.label.to_string()).unwrap_or_else(|| eco.clone()),
+            packages: *count,
+            db_ready: idx.is_some(),
+            db_updated: meta.as_ref().map(|m| m.fetched_at.clone()),
+            advisories: meta.as_ref().map(|m| m.advisories).unwrap_or(0),
+        });
+        indexes.insert(eco.clone(), idx);
+    }
+
+    let mut findings = Vec::new();
+    for ((eco, norm, ver), s) in &seen {
+        let Some(Some(index)) = indexes.get(eco) else { continue };
+        let Some(advs) = index.packages.get(norm) else { continue };
+        let dev = if s.any_prod {
+            Some(false)
+        } else if s.any_dev && !s.any_unknown {
+            Some(true)
+        } else {
+            None
+        };
+        let mut done: Vec<&str> = Vec::new();
+        for adv in advs {
+            if done.contains(&adv.id.as_str()) || !osv::is_affected(adv, ver) {
+                continue;
+            }
+            done.push(&adv.id);
+            let mut cves: Vec<String> = adv.aliases.iter().filter(|a| a.starts_with("CVE-")).cloned().collect();
+            cves.sort();
+            findings.push(Finding {
+                ecosystem: eco.clone(),
+                package: s.name.clone(),
+                version: ver.clone(),
+                dev,
+                files: s.files.clone(),
+                id: adv.id.clone(),
+                cves,
+                aliases: adv.aliases.iter().filter(|a| !a.starts_with("CVE-")).cloned().collect(),
+                summary: adv.summary.clone(),
+                severity: adv.severity.clone(),
+                cvss: adv.cvss,
+                malware: adv.malware,
+                fixed_in: osv::fixed_after(adv, ver),
+            });
+        }
+    }
+    findings.sort_by(|a, b| {
+        b.malware
+            .cmp(&a.malware)
+            .then(severity_rank(&b.severity).cmp(&severity_rank(&a.severity)))
+            .then(b.cvss.partial_cmp(&a.cvss).unwrap_or(std::cmp::Ordering::Equal))
+            .then(a.package.cmp(&b.package))
+            .then(a.id.cmp(&b.id))
+    });
+
+    let mut counts = Counts::default();
+    for f in &findings {
+        if f.malware {
+            counts.malware += 1;
+        }
+        match f.severity.as_str() {
+            "critical" => counts.critical += 1,
+            "high" => counts.high += 1,
+            "moderate" => counts.moderate += 1,
+            "low" => counts.low += 1,
+            _ => counts.unknown += 1,
+        }
+    }
+    let mut vulnerable: Vec<(&str, &str, &str)> =
+        findings.iter().map(|f| (f.ecosystem.as_str(), f.package.as_str(), f.version.as_str())).collect();
+    vulnerable.sort();
+    vulnerable.dedup();
+
+    if files.is_empty() {
+        notes.push("No dependency files were found. Supported files are listed under \"Language coverage\".".into());
+    }
+    if skipped_total > 0 {
+        notes.push(format!(
+            "{skipped_total} dependencies name no exact version (ranges, git or path sources) and could not be checked."
+        ));
+    }
+
+    Ok(VulnReport {
+        root: root.display().to_string(),
+        scanned_at: chrono::Utc::now().to_rfc3339(),
+        files,
+        ecosystems,
+        packages_total: seen.len(),
+        vulnerable_packages: vulnerable.len(),
+        skipped: skipped_total,
+        counts,
+        findings,
+        notes,
+    })
+}
+
+// ───── language coverage ─────
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageCoverage {
+    pub language: &'static str,
+    /// `scanned`, `partial` or `none`.
+    pub status: &'static str,
+    pub managers: &'static str,
+    pub note: &'static str,
+}
+
+const NO_FEED: &str = "No public advisory database covers this package manager.";
+
+pub fn coverage() -> Vec<LanguageCoverage> {
+    let c = |language, status, managers, note| LanguageCoverage { language, status, managers, note };
+    vec![
+        c("JavaScript", "scanned", "npm, Yarn, pnpm, Bun", "package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml, bun.lock"),
+        c("TypeScript", "scanned", "npm, Yarn, pnpm, Bun", "Same files as JavaScript"),
+        c("Python", "scanned", "pip, Pipenv, Poetry, uv, PDM", "requirements*.txt (pinned with ==), Pipfile.lock, poetry.lock, uv.lock, pdm.lock"),
+        c("Java", "scanned", "Maven, Gradle", "pom.xml and build.gradle list direct dependencies only; gradle.lockfile and libs.versions.toml add detail"),
+        c("C#", "scanned", "NuGet, Paket", "packages.lock.json, *.csproj, packages.config, Directory.Packages.props, paket.lock"),
+        c("C++", "scanned", "Conan", "conan.lock, conanfile.txt. vcpkg and CMake FetchContent have no advisory feed"),
+        c("C", "scanned", "Conan", "conan.lock, conanfile.txt. Libraries vendored as source are not detected"),
+        c("Go", "scanned", "Go modules", "go.mod (also reports the Go toolchain itself)"),
+        c("Rust", "scanned", "Cargo", "Cargo.lock"),
+        c("PHP", "scanned", "Composer", "composer.lock"),
+        c("Ruby", "scanned", "Bundler", "Gemfile.lock"),
+        c("Swift", "scanned", "Swift Package Manager", "Package.resolved. CocoaPods has no advisory feed"),
+        c("Kotlin", "scanned", "Gradle, Maven", "gradle.lockfile, build.gradle(.kts), libs.versions.toml, pom.xml"),
+        c("Dart", "scanned", "pub", "pubspec.lock (Flutter included)"),
+        c("R", "scanned", "renv", "renv.lock, for CRAN and Bioconductor packages"),
+        c("Julia", "scanned", "Pkg", "Manifest.toml"),
+        c("Elixir", "scanned", "Mix (Hex)", "mix.lock"),
+        c("Erlang", "scanned", "rebar3 (Hex)", "rebar.lock"),
+        c("Haskell", "scanned", "Cabal, Stack", "cabal.project.freeze, stack.yaml.lock"),
+        c("F#", "scanned", "NuGet, Paket", "Same files as C#"),
+        c("Visual Basic", "scanned", "NuGet", "Same files as C#"),
+        c("Solidity", "scanned", "npm", "Contracts depend on npm packages (OpenZeppelin and others), so the npm files apply"),
+        c("Scala", "partial", "sbt", "build.sbt lists direct dependencies only"),
+        c("Clojure", "partial", "Leiningen, deps.edn", "project.clj and deps.edn list direct dependencies only"),
+        c("Groovy", "partial", "Gradle, Maven", "Direct dependencies from build.gradle and pom.xml"),
+        c("Objective-C", "none", "CocoaPods, Carthage", NO_FEED),
+        c("Perl", "none", "CPAN", NO_FEED),
+        c("Lua", "none", "LuaRocks", NO_FEED),
+        c("OCaml", "none", "opam", NO_FEED),
+        c("Zig", "none", "Zig package manager", NO_FEED),
+        c("Nim", "none", "Nimble", NO_FEED),
+        c("Crystal", "none", "Shards", NO_FEED),
+        c("Fortran", "none", "fpm", NO_FEED),
+        c("Ada", "none", "Alire", NO_FEED),
+        c("COBOL", "none", "none in common use", "No package manager to read."),
+        c("Assembly", "none", "none", "No package manager to read."),
+        c("MATLAB", "none", "MATLAB Add-Ons", NO_FEED),
+        c("Delphi / Object Pascal", "none", "Boss, GetIt", NO_FEED),
+        c("SQL", "none", "none", "No package manager to read."),
+        c("Bash / Shell", "none", "none", "No package manager to read."),
+        c("PowerShell", "none", "PowerShell Gallery", NO_FEED),
+        c("Common Lisp", "none", "Quicklisp, ASDF", NO_FEED),
+        c("Scheme / Racket", "none", "raco", NO_FEED),
+        c("Prolog", "none", "SWI-Prolog packs", NO_FEED),
+        c("D", "none", "DUB", NO_FEED),
+        c("Elm", "none", "elm packages", NO_FEED),
+        c("Apex", "none", "Salesforce packages", NO_FEED),
+        c("ABAP", "none", "abapGit", NO_FEED),
+        c("Smalltalk", "none", "Metacello", NO_FEED),
+        c("V", "none", "vpm", NO_FEED),
+    ]
+}
+
+// ───── Markdown export ─────
+
+fn markdown(r: &VulnReport) -> String {
+    let mut s = String::new();
+    s.push_str(&format!("# Dependency vulnerability report\n\n- Project: `{}`\n- Scanned: {}\n", r.root, r.scanned_at));
+    s.push_str(&format!(
+        "- Packages checked: {}  \n- Vulnerable packages: {}\n- Findings: {} critical, {} high, {} moderate, {} low, {} unrated; {} malicious\n\n",
+        r.packages_total, r.vulnerable_packages, r.counts.critical, r.counts.high, r.counts.moderate, r.counts.low,
+        r.counts.unknown, r.counts.malware
+    ));
+    for e in r.ecosystems.iter().filter(|e| !e.db_ready) {
+        s.push_str(&format!("> No offline database for {}: its {} packages were not checked.\n", e.label, e.packages));
+    }
+    if r.findings.is_empty() {
+        s.push_str("\nNo known advisories for the versions pinned in the files that were scanned.\n");
+    } else {
+        s.push_str("\n| Severity | Package | Version | Advisory | Fixed in | Scope |\n|---|---|---|---|---|---|\n");
+        for f in &r.findings {
+            let id = if f.cves.is_empty() { f.id.clone() } else { format!("{} ({})", f.id, f.cves.join(", ")) };
+            let scope = match f.dev {
+                Some(true) => "dev",
+                Some(false) => "runtime",
+                None => "unknown",
+            };
+            let sev = if f.malware { "MALWARE".to_string() } else { f.severity.clone() };
+            let fixed = if f.fixed_in.is_empty() { "no fix listed".to_string() } else { f.fixed_in.join(", ") };
+            let cell = |t: &str| t.replace('|', "\\|").replace('\n', " ");
+            s.push_str(&format!(
+                "| {} | {} ({}) | {} | {} | {} | {} |\n",
+                sev,
+                cell(&f.package),
+                f.ecosystem,
+                cell(&f.version),
+                cell(&id),
+                cell(&fixed),
+                scope
+            ));
+        }
+    }
+    if !r.notes.is_empty() {
+        s.push_str("\n## Notes\n\n");
+        for n in &r.notes {
+            s.push_str(&format!("- {n}\n"));
+        }
+    }
+    s
+}
+
+// ───── commands ─────
+
+fn status_of(dir: &Path, e: &Ecosystem) -> DbStatus {
+    let meta = osv::meta(dir, e.id);
+    DbStatus {
+        id: e.id.to_string(),
+        label: e.label.to_string(),
+        ready: meta.is_some(),
+        updated: meta.as_ref().map(|m| m.fetched_at.clone()),
+        advisories: meta.as_ref().map(|m| m.advisories).unwrap_or(0),
+        packages: meta.as_ref().map(|m| m.packages).unwrap_or(0),
+        bytes: meta.as_ref().map(|m| m.bytes).unwrap_or(0),
+    }
+}
+
+#[tauri::command]
+pub async fn vuln_scan_project(paths: State<'_, ActiveVaultPaths>, root_dir: String) -> Result<VulnReport> {
+    let dir = db_dir(&paths);
+    tauri::async_runtime::spawn_blocking(move || scan_project(Path::new(&root_dir), &dir))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn vuln_db_status(paths: State<'_, ActiveVaultPaths>) -> Vec<DbStatus> {
+    let dir = db_dir(&paths);
+    ECOSYSTEMS.iter().map(|e| status_of(&dir, e)).collect()
+}
+
+#[tauri::command]
+pub fn vuln_coverage() -> Vec<LanguageCoverage> {
+    coverage()
+}
+
+/// Downloads and indexes the OSV database for each ecosystem, reporting progress as events.
+#[tauri::command]
+pub async fn download_vuln_db(
+    app: AppHandle,
+    paths: State<'_, ActiveVaultPaths>,
+    ecosystems: Vec<String>,
+) -> Result<Vec<DbStatus>> {
+    let mut wanted = Vec::new();
+    for id in &ecosystems {
+        let e = ecosystem(id).ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown ecosystem: {id}")))?;
+        if !wanted.iter().any(|w: &&Ecosystem| w.id == e.id) {
+            wanted.push(e);
+        }
+    }
+    let dir = db_dir(&paths);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<DbStatus>> {
+        for e in &wanted {
+            let emit = |stage: &str, percent: u8, detail: String| {
+                let _ = app.emit(
+                    "vuln://db-progress",
+                    DbProgress { ecosystem: e.id.to_string(), stage: stage.to_string(), percent, detail },
+                );
+            };
+            let part = osv::zip_part_path(&dir, e.id);
+            emit("downloading", 0, "Connecting to osv.dev".into());
+            let result = (|| {
+                osv::download(e.id, &part, |got, total| {
+                    let percent = total.filter(|t| *t > 0).map(|t| (got * 100 / t).min(100) as u8).unwrap_or(0);
+                    let mb = got as f64 / 1_048_576.0;
+                    emit("downloading", percent, format!("{mb:.1} MiB"));
+                })?;
+                emit("indexing", 0, "Reading advisories".into());
+                let index = osv::build_index(&part, e.id, |n| emit("indexing", 50, format!("{n} advisories read")))?;
+                emit("indexing", 90, "Saving the index".into());
+                osv::save_index(&dir, &index)
+            })();
+            let _ = fs::remove_file(&part);
+            match result {
+                Ok(meta) => emit("done", 100, format!("{} advisories", meta.advisories)),
+                Err(err) => {
+                    emit("error", 0, err.to_string());
+                    return Err(err);
+                }
+            }
+        }
+        Ok(ECOSYSTEMS.iter().map(|e| status_of(&dir, e)).collect())
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn remove_vuln_db(paths: State<'_, ActiveVaultPaths>, ecosystem_id: String) -> Result<Vec<DbStatus>> {
+    let e = ecosystem(&ecosystem_id).ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown ecosystem: {ecosystem_id}")))?;
+    let dir = db_dir(&paths);
+    osv::remove(&dir, e.id)?;
+    Ok(ECOSYSTEMS.iter().map(|e| status_of(&dir, e)).collect())
+}
+
+/// Writes the report as JSON, or as Markdown when the file name ends in `.md`.
+#[tauri::command]
+pub async fn export_vuln_report(report: VulnReport, dest_path: String) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dest = Path::new(&dest_path);
+        let body = if dest.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) {
+            markdown(&report)
+        } else {
+            serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))?
+        };
+        fs::write(dest, body)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("yecrypt_vuln_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn index_with(eco: &str, pkg: &str, adv: osv::Adv) -> osv::Index {
+        let mut index = osv::Index { ecosystem: eco.into(), fetched_at: "2026-01-01T00:00:00Z".into(), advisories: 1, ..Default::default() };
+        index.packages.insert(osv::normalize(eco, pkg), vec![adv]);
+        index
+    }
+
+    fn lodash_adv() -> osv::Adv {
+        osv::Adv {
+            id: "GHSA-35jh-r3h4-6jhm".into(),
+            aliases: vec!["CVE-2021-23337".into()],
+            summary: "Command injection in lodash".into(),
+            severity: "high".into(),
+            cvss: Some(7.2),
+            malware: false,
+            ranges: vec![vec![(0, "0".into()), (1, "4.17.21".into())]],
+            versions: vec![],
+        }
+    }
+
+    #[test]
+    fn scans_a_project_and_reports_only_what_is_affected() {
+        let root = temp("proj");
+        let db = temp("db");
+        fs::write(
+            root.join("package-lock.json"),
+            r#"{"lockfileVersion":3,"packages":{"":{},
+              "node_modules/lodash":{"version":"4.17.20","resolved":"https://r/x.tgz","dev":true},
+              "node_modules/safe":{"version":"1.0.0","resolved":"https://r/y.tgz"}}}"#,
+        )
+        .unwrap();
+        // Inside an ignored folder: must never be read.
+        fs::create_dir_all(root.join("node_modules/dep")).unwrap();
+        fs::write(root.join("node_modules/dep/package-lock.json"), "{}").unwrap();
+        fs::write(root.join("Cargo.lock"), "[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n").unwrap();
+        osv::save_index(&db, &index_with("npm", "lodash", lodash_adv())).unwrap();
+
+        let report = scan_project(&root, &db).unwrap();
+        assert_eq!(report.files.len(), 2, "{:?}", report.files);
+        assert_eq!(report.packages_total, 3);
+        assert_eq!(report.findings.len(), 1);
+        let f = &report.findings[0];
+        assert_eq!((f.package.as_str(), f.version.as_str()), ("lodash", "4.17.20"));
+        assert_eq!(f.cves, vec!["CVE-2021-23337"]);
+        assert_eq!(f.fixed_in, vec!["4.17.21"]);
+        assert_eq!(f.dev, Some(true));
+        assert_eq!(report.counts.high, 1);
+        assert_eq!(report.vulnerable_packages, 1);
+
+        let npm = report.ecosystems.iter().find(|e| e.id == "npm").unwrap();
+        assert!(npm.db_ready);
+        let cargo = report.ecosystems.iter().find(|e| e.id == "crates.io").unwrap();
+        assert!(!cargo.db_ready, "no database was downloaded for Rust, so it must say so");
+        assert_eq!(cargo.packages, 1);
+
+        let md = markdown(&report);
+        assert!(md.contains("lodash") && md.contains("CVE-2021-23337") && md.contains("No offline database for crates.io"));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&db);
+    }
+
+    #[test]
+    fn a_package_used_at_runtime_anywhere_is_not_reported_as_dev_only() {
+        let root = temp("scope");
+        let db = temp("scopedb");
+        fs::write(root.join("requirements.txt"), "flask==0.12\n").unwrap();
+        fs::write(root.join("requirements-dev.txt"), "flask==0.12\n").unwrap();
+        let adv = osv::Adv {
+            id: "PYSEC-1".into(),
+            aliases: vec![],
+            summary: "x".into(),
+            severity: "moderate".into(),
+            cvss: None,
+            malware: false,
+            ranges: vec![vec![(0, "0".into()), (1, "1.0".into())]],
+            versions: vec![],
+        };
+        osv::save_index(&db, &index_with("PyPI", "Flask", adv)).unwrap();
+        let report = scan_project(&root, &db).unwrap();
+        assert_eq!(report.findings.len(), 1, "one package, listed once even though two files pin it");
+        assert_eq!(report.findings[0].dev, Some(false));
+        assert_eq!(report.findings[0].files.len(), 2);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&db);
+    }
+
+    #[test]
+    fn rejects_a_path_that_is_not_a_folder() {
+        let db = temp("nf");
+        assert!(scan_project(Path::new("Z:/definitely/not/here"), &db).is_err());
+        let _ = fs::remove_dir_all(&db);
+    }
+
+    #[test]
+    fn coverage_lists_fifty_languages_and_each_scanned_one_has_a_database() {
+        let list = coverage();
+        assert_eq!(list.len(), 50);
+        let mut names: Vec<_> = list.iter().map(|c| c.language).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 50, "no duplicates");
+        assert!(list.iter().all(|c| matches!(c.status, "scanned" | "partial" | "none")));
+        assert_eq!(list.iter().filter(|c| c.status != "none").count(), 25);
+        // Every ecosystem a parser can emit must have a database to download.
+        for eco in ["npm", "PyPI", "crates.io", "Go", "Maven", "NuGet", "RubyGems", "Packagist", "Pub", "Hex", "Hackage", "CRAN", "Bioconductor", "SwiftURL", "Julia", "ConanCenter"] {
+            assert!(ecosystem(eco).is_some(), "{eco}");
+        }
+    }
+}

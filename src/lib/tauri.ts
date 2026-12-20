@@ -53,6 +53,10 @@ import type {
   ProximityStatus,
   ArchiveReport,
   PortReport,
+  LanguageCoverage,
+  VulnDbProgress,
+  VulnDbStatus,
+  VulnReport,
   ConnReport,
   SignatureInfo,
   AnyInspection,
@@ -653,6 +657,17 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
+  vulnScanProject: (rootDir: string) =>
+    tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir }),
+  vulnDbStatus: () => invoke<VulnDbStatus[]>("vuln_db_status"),
+  vulnCoverage: () => invoke<LanguageCoverage[]>("vuln_coverage"),
+  downloadVulnDb: (ecosystems: string[]) =>
+    tracked<VulnDbStatus[]>("Downloading vulnerability database", "/vuln-scan", "download_vuln_db", { ecosystems }),
+  removeVulnDb: (ecosystemId: string) => invoke<VulnDbStatus[]>("remove_vuln_db", { ecosystemId }),
+  exportVulnReport: (report: VulnReport, destPath: string) =>
+    invoke<void>("export_vuln_report", { report, destPath }),
+  onVulnDbProgress: (cb: (p: VulnDbProgress) => void): Promise<UnlistenFn> =>
+    listen<VulnDbProgress>("vuln://db-progress", (event) => cb(event.payload)),
   scanPorts: () => invoke<PortReport>("scan_ports"),
   savePortBaseline: () => invoke<PortReport>("save_port_baseline"),
   scanConnections: () => invoke<ConnReport>("scan_connections"),

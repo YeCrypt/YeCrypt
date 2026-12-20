@@ -1467,3 +1467,78 @@ export interface SignatureInfo {
   status: "signed" | "unsigned" | "invalid" | "unknown";
   signer: string | null;
 }
+
+// ───── Dependency scanner ─────
+
+export type VulnSeverity = "critical" | "high" | "moderate" | "low" | "unknown";
+
+export interface VulnFinding {
+  ecosystem: string;
+  package: string;
+  version: string;
+  /** true: development-only, false: used at runtime, null: the file does not say. */
+  dev: boolean | null;
+  files: string[];
+  id: string;
+  cves: string[];
+  aliases: string[];
+  summary: string;
+  severity: VulnSeverity;
+  cvss: number | null;
+  malware: boolean;
+  fixedIn: string[];
+}
+
+export interface VulnLockfileInfo {
+  path: string;
+  kind: string;
+  packages: number;
+  devPackages: number;
+  skipped: number;
+}
+
+export interface VulnEcosystemSummary {
+  id: string;
+  label: string;
+  packages: number;
+  dbReady: boolean;
+  dbUpdated: string | null;
+  advisories: number;
+}
+
+export interface VulnReport {
+  root: string;
+  scannedAt: string;
+  files: VulnLockfileInfo[];
+  ecosystems: VulnEcosystemSummary[];
+  packagesTotal: number;
+  vulnerablePackages: number;
+  skipped: number;
+  counts: { critical: number; high: number; moderate: number; low: number; unknown: number; malware: number };
+  findings: VulnFinding[];
+  notes: string[];
+}
+
+export interface VulnDbStatus {
+  id: string;
+  label: string;
+  ready: boolean;
+  updated: string | null;
+  advisories: number;
+  packages: number;
+  bytes: number;
+}
+
+export interface VulnDbProgress {
+  ecosystem: string;
+  stage: "downloading" | "indexing" | "done" | "error";
+  percent: number;
+  detail: string;
+}
+
+export interface LanguageCoverage {
+  language: string;
+  status: "scanned" | "partial" | "none";
+  managers: string;
+  note: string;
+}

@@ -27,6 +27,9 @@ pub enum YeCryptError {
     #[error("Serialization error: {0}")]
     Serialization(String),
 
+    #[error("Network error: {0}")]
+    Network(String),
+
     #[error("Operation cancelled")]
     Cancelled,
 }

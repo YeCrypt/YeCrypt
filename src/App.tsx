@@ -33,6 +33,7 @@ const PasswordCheckerPage = lazy(() => import("./pages/PasswordCheckerPage").the
 const FilesPage = lazy(() => import("./pages/FilesPage").then((m) => ({ default: m.FilesPage })));
 const SshKeysPage = lazy(() => import("./pages/FilesPage").then((m) => ({ default: m.SshKeysPage })));
 const CodeScanPage = lazy(() => import("./pages/CodeScanPage").then((m) => ({ default: m.CodeScanPage })));
+const VulnScanPage = lazy(() => import("./pages/VulnScanPage").then((m) => ({ default: m.VulnScanPage })));
 const TrashPage = lazy(() => import("./pages/TrashPage").then((m) => ({ default: m.TrashPage })));
 const AccessReportPage = lazy(() => import("./pages/AccessReportPage").then((m) => ({ default: m.AccessReportPage })));
 const IntegrityPage = lazy(() => import("./pages/IntegrityPage").then((m) => ({ default: m.IntegrityPage })));
@@ -221,6 +222,7 @@ function AppShell() {
           <Route path="access" element={<AccessReportPage />} />
           <Route path="trash" element={<TrashPage />} />
           <Route path="code-scan" element={<CodeScanPage />} />
+          <Route path="vuln-scan" element={<VulnScanPage />} />
           <Route path="files" element={<FilesPage />} />
           <Route path="ssh" element={<SshKeysPage />} />
           <Route path="integrity" element={<IntegrityPage />} />
