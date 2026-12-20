@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  Container,
   Database,
   Download,
   Eye,
@@ -20,6 +21,9 @@ import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   LanguageCoverage,
+  ContainerImage,
+  ContainerTool,
+  ImageScan,
   VulnAdvisoryDetail,
   VulnDbProgress,
   VulnDbStatus,
@@ -36,13 +40,18 @@ const tabCls = (on: boolean) =>
       : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:text-zinc-200"
   }`;
 
-type Tab = "results" | "files" | "watched" | "databases" | "coverage";
+type Tab = "results" | "containers" | "files" | "watched" | "databases" | "coverage";
 
 const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
   {
     id: "results",
     label: "Results",
     icon: <ShieldAlert className="h-3.5 w-3.5" />,
+  },
+  {
+    id: "containers",
+    label: "Containers",
+    icon: <Container className="h-3.5 w-3.5" />,
   },
   {
     id: "files",
@@ -113,6 +122,12 @@ export function VulnScanPage() {
   const [runtimeOnly, setRuntimeOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("results");
+  const [images, setImages] = useState<ContainerImage[]>([]);
+  const [imageNotes, setImageNotes] = useState<string[]>([]);
+  const [tools, setTools] = useState<ContainerTool[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [engine, setEngine] = useState("");
+  const [imageScan, setImageScan] = useState<ImageScan | null>(null);
   const [online, setOnline] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [ecoFilter, setEcoFilter] = useState("all");
@@ -133,6 +148,13 @@ export function VulnScanPage() {
       .vulnWatchList()
       .then(setWatched)
       .catch(() => {});
+    api
+      .vulnImageTools()
+      .then((t) => {
+        setTools(t);
+        setEngine(t.find((x) => x.path)?.name ?? "");
+      })
+      .catch(() => {});
     let unlisten: (() => void) | undefined;
     api
       .onVulnDbProgress((p) => setProgress((prev) => ({ ...prev, [p.ecosystem]: p })))
@@ -148,6 +170,15 @@ export function VulnScanPage() {
     try {
       const r = await api.vulnScanProject(dir, viaOsv);
       setReport(r);
+      api
+        .vulnFindImages(dir)
+        .then(([found, notes]) => {
+          setImages(found);
+          setImageNotes(notes);
+          setPicked(new Set(found.map((i) => i.reference)));
+          setImageScan(null);
+        })
+        .catch(() => {});
       setDbs(await api.vulnDbStatus());
     } catch (err) {
       setError(String(err));
@@ -212,6 +243,19 @@ export function VulnScanPage() {
       setWatched(await api.vulnWatchList());
       const fresh = results.reduce((n, x) => n + x.newFindings, 0);
       setNotice(fresh > 0 ? `${fresh} new finding(s) in watched projects.` : "No new findings in watched projects.");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const scanImages = async () => {
+    if (!root || !engine || picked.size === 0) return;
+    setBusy("scan");
+    setError(null);
+    try {
+      setImageScan(await api.scanContainerImages(root, engine, [...picked]));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -394,13 +438,15 @@ export function VulnScanPage() {
       <nav className="flex flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
         {TABS.map((t) => {
           const count =
-            t.id === "files"
-              ? report?.files.length
-              : t.id === "watched"
-                ? watched.length
-                : t.id === "results"
-                  ? report?.findings.length
-                  : undefined;
+            t.id === "containers"
+              ? images.length
+              : t.id === "files"
+                ? report?.files.length
+                : t.id === "watched"
+                  ? watched.length
+                  : t.id === "results"
+                    ? report?.findings.length
+                    : undefined;
           return (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} className={tabCls(tab === t.id)}>
               {t.icon}
@@ -561,6 +607,153 @@ export function VulnScanPage() {
             </section>
           )}
         </>
+      )}
+
+      {tab === "containers" && (
+        <Panel>
+          <p className="mb-3 text-xs text-zinc-400">
+            Images named in docker-compose files and Dockerfiles. Finding them is local. Looking for CVEs inside an
+            image needs Trivy or Grype, which pull the image from its registry and fetch their own vulnerability data,
+            so it only runs when you press the button.
+          </p>
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+            {tools.map((t) => (
+              <Badge
+                key={t.name}
+                className={
+                  t.path
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                    : "border-zinc-700 bg-zinc-800/40 text-zinc-500"
+                }
+              >
+                {t.name} {t.path ? "found" : "not installed"}
+              </Badge>
+            ))}
+            {tools.every((t) => !t.path) && (
+              <span className="text-zinc-500">
+                Install Trivy (trivy.dev) or Grype to scan inside images. Without one you still get the reference checks
+                below.
+              </span>
+            )}
+          </div>
+
+          {!root ? (
+            <p className="py-6 text-center text-sm text-zinc-500">
+              Scan a project folder to look for compose files and Dockerfiles.
+            </p>
+          ) : images.length === 0 ? (
+            <p className="py-6 text-center text-sm text-zinc-500">
+              No images found in docker-compose files or Dockerfiles.
+            </p>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                {images.map((i) => {
+                  const result = imageScan?.results.find((x) => x.reference === i.reference);
+                  return (
+                    <label
+                      key={i.reference}
+                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-800/80 bg-black/60 px-3 py-2 text-xs"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={picked.has(i.reference)}
+                        onChange={() =>
+                          setPicked((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(i.reference)) next.delete(i.reference);
+                            else next.add(i.reference);
+                            return next;
+                          })
+                        }
+                        className="mt-0.5 accent-cyan-400"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="break-all font-mono font-semibold text-zinc-100">{i.reference}</span>
+                          {result && (
+                            <Badge
+                              className={
+                                !result.ok
+                                  ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                                  : result.findings > 0
+                                    ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                                    : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              }
+                            >
+                              {result.ok ? `${result.findings} findings` : "failed"}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-zinc-500">{i.sources.join(" · ")}</p>
+                        {i.hygiene.map((h) => (
+                          <p key={h} className="mt-0.5 text-amber-300/90">
+                            {h}
+                          </p>
+                        ))}
+                        {result && !result.ok && result.error && <p className="mt-0.5 text-rose-300">{result.error}</p>}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+              {imageNotes.length > 0 && (
+                <ul className="mt-3 space-y-1 text-xs text-zinc-500">
+                  {imageNotes.map((n) => (
+                    <li key={n}>• {n}</li>
+                  ))}
+                </ul>
+              )}
+              {tools.some((t) => t.path) && (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Select
+                    value={engine}
+                    onChange={(e) => setEngine(e.target.value)}
+                    className="rounded-lg border border-zinc-800 bg-black px-2.5 py-1.5 text-xs text-zinc-300 focus:border-cyan-500 focus:outline-none"
+                  >
+                    {tools
+                      .filter((t) => t.path)
+                      .map((t) => (
+                        <option key={t.name} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                  </Select>
+                  <button
+                    type="button"
+                    disabled={busy !== null || picked.size === 0}
+                    onClick={() => void scanImages()}
+                    className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+                  >
+                    {busy === "scan" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Container className="h-3.5 w-3.5" />
+                    )}
+                    Scan {picked.size} image{picked.size === 1 ? "" : "s"}
+                  </button>
+                  <span className="text-xs text-zinc-500">
+                    The image names go to their registries and the scanner downloads the images. Large images take
+                    minutes.
+                  </span>
+                </div>
+              )}
+            </>
+          )}
+
+          {imageScan && imageScan.findings.length > 0 && (
+            <div className="mt-5 space-y-2">
+              {imageScan.findings.map((f) => (
+                <FindingCard key={`${f.ecosystem}:${f.package}:${f.version}:${f.id}`} f={f} />
+              ))}
+            </div>
+          )}
+          {imageScan && imageScan.findings.length === 0 && imageScan.results.every((x) => x.ok) && (
+            <p className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-emerald-100">
+              {imageScan.engine} found no known vulnerabilities in the selected images.
+            </p>
+          )}
+        </Panel>
       )}
 
       {tab === "files" && !report && (

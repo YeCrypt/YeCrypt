@@ -11,6 +11,7 @@
 //! called, and it cannot judge a version range it was not given. A clean report means "no known
 //! advisory for the versions pinned in the files that were found", nothing more.
 
+pub mod containers;
 pub mod history;
 pub mod lockfiles;
 pub mod online;
@@ -597,6 +598,36 @@ pub async fn vuln_advisory_detail(id: String) -> Result<online::AdvisoryDetail> 
     tauri::async_runtime::spawn_blocking(move || online::fetch_detail(&id))
         .await
         .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+/// Which container scanners are installed.
+#[tauri::command]
+pub fn vuln_image_tools() -> Vec<containers::ToolInfo> {
+    containers::tools()
+}
+
+/// The images named by compose files and Dockerfiles under a folder. Local only.
+#[tauri::command]
+pub async fn vuln_find_images(root_dir: String) -> Result<(Vec<containers::ImageInfo>, Vec<String>)> {
+    tauri::async_runtime::spawn_blocking(move || containers::find_images(Path::new(&root_dir)))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+/// Scans images with Trivy or Grype. The scanner pulls the image and fetches its own data; the
+/// folder is searched again so only references found there can be scanned.
+#[tauri::command]
+pub async fn download_and_scan_images(root_dir: String, engine: String, references: Vec<String>) -> Result<containers::ImageScan> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (found, _) = containers::find_images(Path::new(&root_dir))?;
+        let chosen: Vec<containers::ImageInfo> = found.into_iter().filter(|i| references.contains(&i.reference)).collect();
+        if chosen.is_empty() {
+            return Err(YeCryptError::InvalidPath("None of the selected images is named in this folder.".into()));
+        }
+        containers::scan_images(&engine, &chosen)
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
 
 #[tauri::command]

@@ -56,6 +56,9 @@ import type {
   LanguageCoverage,
   VulnDbProgress,
   VulnDbStatus,
+  ContainerImage,
+  ContainerTool,
+  ImageScan,
   VulnAdvisoryDetail,
   VulnReport,
   VulnWatchEntry,
@@ -663,6 +666,10 @@ export const api = {
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
   vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),
+  vulnImageTools: () => invoke<ContainerTool[]>("vuln_image_tools"),
+  vulnFindImages: (rootDir: string) => invoke<[ContainerImage[], string[]]>("vuln_find_images", { rootDir }),
+  scanContainerImages: (rootDir: string, engine: string, references: string[]) =>
+    tracked<ImageScan>("Scanning container images", "/vuln-scan", "download_and_scan_images", { rootDir, engine, references }),
   vulnWatchList: () => invoke<VulnWatchEntry[]>("vuln_watch_list"),
   saveVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("save_vuln_watch", { rootDir }),
   deleteVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("delete_vuln_watch", { rootDir }),

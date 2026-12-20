@@ -1549,6 +1549,33 @@ export interface VulnAdvisoryDetail {
   packages: Array<[string, string]>;
 }
 
+export interface ContainerImage {
+  reference: string;
+  repository: string;
+  tag: string;
+  digest: string | null;
+  sources: string[];
+  hygiene: string[];
+}
+
+export interface ContainerTool {
+  name: string;
+  path: string | null;
+}
+
+export interface ImageScanResult {
+  reference: string;
+  ok: boolean;
+  error: string | null;
+  findings: number;
+}
+
+export interface ImageScan {
+  engine: string;
+  results: ImageScanResult[];
+  findings: VulnFinding[];
+}
+
 export interface VulnWatchEntry {
   root: string;
   addedAt: string;
