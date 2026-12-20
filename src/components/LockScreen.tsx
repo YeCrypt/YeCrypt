@@ -202,7 +202,7 @@ export function LockScreen({
         <Backdrop />
         <form
           onSubmit={handleRecover}
-          className="relative z-10 w-full max-w-[440px] space-y-3.5 rounded-3xl border border-white/10 bg-[#0b0c12]/80 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+          className="relative z-10 w-full max-w-110 space-y-3.5 rounded-3xl border border-white/10 bg-[#0b0c12]/80 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl"
         >
           <div className="flex flex-col items-center text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-300">
@@ -330,7 +330,7 @@ export function LockScreen({
       <style>{LOCK_CSS}</style>
 
       {/* Brand panel */}
-      <aside className="relative hidden w-[46%] max-w-[640px] flex-col justify-between overflow-hidden border-r border-white/6 bg-[#070910] p-12 lg:flex">
+      <aside className="relative hidden w-[46%] max-w-160 flex-col justify-between overflow-hidden border-r border-white/6 bg-[#070910] p-12 lg:flex">
         <div
           className="pointer-events-none absolute inset-0 opacity-60"
           style={{
@@ -341,8 +341,8 @@ export function LockScreen({
             WebkitMaskImage: "radial-gradient(ellipse 90% 80% at 30% 40%, black, transparent 80%)",
           }}
         />
-        <div className="pointer-events-none absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-cyan-500/20 blur-[140px]" />
-        <div className="pointer-events-none absolute -bottom-32 right-[-20%] h-[380px] w-[380px] rounded-full bg-indigo-500/25 blur-[140px]" />
+        <div className="pointer-events-none absolute -left-24 top-1/4 h-105 w-105 rounded-full bg-cyan-500/20 blur-[140px]" />
+        <div className="pointer-events-none absolute -bottom-32 right-[-20%] h-95 w-95 rounded-full bg-indigo-500/25 blur-[140px]" />
 
         <img src={yecryptLogo} alt="YeCrypt" className="relative h-9 w-auto self-start select-none object-contain" />
 
@@ -389,7 +389,7 @@ export function LockScreen({
       {/* Form panel */}
       <main className="relative flex flex-1 items-center justify-center p-6">
         <div className="pointer-events-none absolute left-1/2 top-1/3 h-80 w-80 -translate-x-1/2 rounded-full bg-cyan-500/6 blur-[120px] lg:hidden" />
-        <div className="relative w-full max-w-[380px]">
+        <div className="relative w-full max-w-95">
           <img src={yecryptLogo} alt="YeCrypt" className="mb-8 h-8 w-auto select-none object-contain lg:hidden" />
 
           <p className="lock-rise text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-400/80">
@@ -414,7 +414,8 @@ export function LockScreen({
                   onKeyUp={(e) => setCapsOn(e.getModifierState("CapsLock"))}
                   onKeyDown={(e) => setCapsOn(e.getModifierState("CapsLock"))}
                   autoComplete="current-password"
-                  className="w-full rounded-xl border border-white/12 bg-white/4 py-3.5 pl-4 pr-12 text-[15px] text-white transition focus:border-cyan-400/70 focus:bg-white/6 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
+                  placeholder="Enter your passphrase"
+                  className="w-full rounded-xl border border-white/12 bg-white/4 py-3.5 pl-4 pr-12 text-[15px] text-white placeholder:text-zinc-500 transition focus:border-cyan-400/70 focus:bg-white/6 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
                 />
                 <button
                   type="button"
@@ -456,7 +457,7 @@ export function LockScreen({
               <div className="mb-3 flex items-center gap-3 text-[10px] font-medium uppercase tracking-widest text-zinc-600">
                 <span className="h-px flex-1 bg-white/8" /> or continue with <span className="h-px flex-1 bg-white/8" />
               </div>
-              <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(0,1fr))]">
+              <div className="grid gap-2.5 grid-cols-[repeat(auto-fit,minmax(0,1fr))]">
                 {hasHello && (
                   <button
                     type="button"
@@ -553,8 +554,8 @@ function Backdrop({ tone = "cyan" }: { tone?: "cyan" | "rose" }) {
           WebkitMaskImage: "radial-gradient(ellipse 60% 55% at 50% 45%, black, transparent 75%)",
         }}
       />
-      <div className={`pointer-events-none absolute left-1/2 top-[38%] h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full ${glow} blur-[130px]`} />
-      <div className="pointer-events-none absolute -bottom-40 right-[-10%] h-[360px] w-[360px] rounded-full bg-indigo-500/10 blur-[130px]" />
+      <div className={`pointer-events-none absolute left-1/2 top-[38%] h-105 w-105 -translate-x-1/2 -translate-y-1/2 rounded-full ${glow} blur-[130px]`} />
+      <div className="pointer-events-none absolute -bottom-40 right-[-10%] h-90 w-90 rounded-full bg-indigo-500/10 blur-[130px]" />
     </>
   );
 }

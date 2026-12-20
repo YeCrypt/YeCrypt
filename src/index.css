@@ -39,3 +39,10 @@
     background: #3f3f46;
   }
 }
+
+/* WebView2 (Edge) adds its own reveal and clear buttons to inputs. The app has its own eye toggle,
+   so hide the native ones to avoid a second, dark icon in password fields. */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}

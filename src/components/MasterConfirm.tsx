@@ -135,6 +135,7 @@ export function MasterPassField({
         value={gate.pass}
         onChange={(e) => gate.setPass(e.target.value)}
         autoComplete="off"
+        placeholder="Master Lock passphrase..."
         className="w-full rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500/70 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 disabled:opacity-50"
       />
       {gate.error && <p className="text-xs text-rose-300">{gate.error}</p>}
