@@ -3,6 +3,7 @@ import { HardDriveDownload, Loader2, LockKeyhole, ShieldAlert } from "lucide-rea
 import { api } from "../lib/tauri";
 import Select from "./Select";
 import type { AtRestStatus, LockConfigPublic } from "../types/crypto";
+import { MASTER_RULE_TEXT, MIN_MASTER_LEN } from "../lib/passphrasePolicy";
 
 interface Props {
   lockCfg: LockConfigPublic;
@@ -96,7 +97,7 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
             A forgotten passphrase can only be recovered with a recovery key made <em>after</em> this
             is on. {lockCfg.hasRecovery && "Your current recovery key will be turned off."}
           </li>
-          <li>Needs a Master Lock passphrase of at least 8 characters; not available with a decoy passphrase.</li>
+          <li>Needs a Master Lock passphrase that meets the master passphrase rule ({MASTER_RULE_TEXT.charAt(0).toLowerCase() + MASTER_RULE_TEXT.slice(1, -1)}); not available with a decoy passphrase.</li>
           <li>Hardware keys (FIDO2) can no longer open the app by themselves; Windows Hello still can.</li>
           <li>
             <code className="text-cyan-400">yec</code> reads the passphrase from{" "}
@@ -150,7 +151,7 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
         <p className="flex items-start gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           A decoy passphrase is set. After turning this on, save the decoy passphrase again in the
-          Master Lock settings so the decoy vault is encrypted too (it needs at least 8 characters).
+          Master Lock settings so the decoy vault is encrypted too.
         </p>
       )}
 
@@ -179,7 +180,7 @@ export function AtRestCard({ lockCfg, onChange }: Props) {
         ) : (
           <button
             type="button"
-            disabled={busy || pass.length < 8}
+            disabled={busy || pass.length < MIN_MASTER_LEN}
             onClick={() => void enable()}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-40"
           >

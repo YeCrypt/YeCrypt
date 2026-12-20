@@ -139,11 +139,7 @@ impl MasterLockState {
         self_destroy_enabled: bool,
         max_attempts: u32,
     ) -> Result<LockConfigPublic> {
-        if passphrase.len() < 4 {
-            return Err(YeCryptError::InvalidKey(
-                "Master lock passphrase must be at least 4 characters".into(),
-            ));
-        }
+        crate::passphrase_policy::check(passphrase, "Master Lock passphrase")?;
 
         let mut salt = [0u8; 32];
         UnwrapErr(SysRng).fill_bytes(&mut salt);
@@ -232,11 +228,7 @@ impl MasterLockState {
         };
         match decoy_passphrase {
             Some(pw) if !pw.is_empty() => {
-                if pw.len() < 4 {
-                    return Err(YeCryptError::InvalidKey(
-                        "Decoy passphrase must be at least 4 characters.".into(),
-                    ));
-                }
+                crate::passphrase_policy::check(pw, "Decoy passphrase")?;
                 let mut salt = [0u8; 32];
                 UnwrapErr(SysRng).fill_bytes(&mut salt);
                 let derived = derive_argon2id(pw, &salt, 65_536, 3, 4)?;
@@ -400,11 +392,7 @@ impl MasterLockState {
     /// The recovery key is single-use: it is consumed, and failed tries never count towards
     /// self-destruct (a 256-bit key cannot be guessed, and Argon2id makes each try costly).
     pub fn recover_with_secret(&self, secret: &str, new_passphrase: &str) -> Result<LockConfigPublic> {
-        if new_passphrase.len() < 4 {
-            return Err(YeCryptError::InvalidKey(
-                "Master lock passphrase must be at least 4 characters".into(),
-            ));
-        }
+        crate::passphrase_policy::check(new_passphrase, "New Master Lock passphrase")?;
         let mut guard = self
             .config
             .lock()
@@ -657,14 +645,14 @@ mod tests {
         let vault_file = dir.join("vault_keys.json");
         fs::write(&vault_file, b"[]").unwrap();
         let lock = MasterLockState::load(dir.clone()).unwrap();
-        lock.set_lock("Master123!", 5, true, 3).unwrap();
+        lock.set_lock("Master-Key-2026!", 5, true, 3).unwrap();
 
         for _ in 0..10 {
             assert!(lock.check_passphrase("wrong").is_err());
         }
         assert_eq!(lock.status().unwrap().failed_attempts, 0);
         assert!(vault_file.exists(), "typos in Settings must never self-destruct the vault");
-        lock.check_passphrase("Master123!").unwrap();
+        lock.check_passphrase("Master-Key-2026!").unwrap();
 
         // The real unlock path still counts.
         assert_eq!(lock.verify_with_policy("wrong").unwrap().failed_attempts, 1);
@@ -679,7 +667,7 @@ mod tests {
         let lock = MasterLockState::load(dir.clone()).unwrap();
         assert!(lock.set_biometric_hash(Some("h".into())).is_err(), "needs Master Lock");
 
-        lock.set_lock("Master123!", 5, false, 5).unwrap();
+        lock.set_lock("Master-Key-2026!", 5, false, 5).unwrap();
         assert!(!lock.biometric_matches("h"));
         assert!(lock.set_biometric_hash(Some("h".into())).unwrap().has_biometric);
         assert!(lock.biometric_matches("h"));
@@ -690,16 +678,16 @@ mod tests {
         assert!(reloaded.biometric_matches("h"));
 
         // Changing the passphrase turns it off.
-        lock.set_lock("Another123!", 5, false, 5).unwrap();
+        lock.set_lock("Another-Key-2026", 5, false, 5).unwrap();
         assert!(!lock.status().unwrap().has_biometric);
         assert!(!lock.biometric_matches("h"));
 
         // Not allowed together with a decoy; a decoy added later removes it.
-        lock.set_decoy_passphrase(Some("decoy-pass")).unwrap();
+        lock.set_decoy_passphrase(Some("decoy-passphrase")).unwrap();
         assert!(lock.set_biometric_hash(Some("h".into())).is_err());
         lock.set_decoy_passphrase(None).unwrap();
         lock.set_biometric_hash(Some("h".into())).unwrap();
-        lock.set_decoy_passphrase(Some("decoy-pass")).unwrap();
+        lock.set_decoy_passphrase(Some("decoy-passphrase")).unwrap();
         assert!(!lock.status().unwrap().has_biometric);
 
         let _ = fs::remove_dir_all(&dir);
@@ -715,7 +703,7 @@ mod tests {
         fs::write(&vault_file, b"[{\"secret\":\"keys\"}]").unwrap();
 
         let lock = MasterLockState::load(dir.clone()).unwrap();
-        lock.set_lock("Master123!", 5, true, 3).unwrap();
+        lock.set_lock("Master-Key-2026!", 5, true, 3).unwrap();
 
         let r1 = lock.verify_with_policy("wrong1").unwrap();
         assert!(!r1.unlocked && !r1.self_destroyed && r1.failed_attempts == 1);

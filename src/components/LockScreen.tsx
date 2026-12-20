@@ -21,6 +21,8 @@ import { decodeQrFromImageFile } from "../lib/qrImage";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import yecryptLogo from "../assets/yecrypt-logo.png";
+import { PassphraseRuleHint } from "./PassphraseRuleHint";
+import { masterPassphraseProblem } from "../lib/passphrasePolicy";
 
 interface LockScreenProps {
   selfDestroyEnabled: boolean;
@@ -243,6 +245,7 @@ export function LockScreen({
             placeholder="New Master Lock passphrase..."
             className="w-full rounded-xl border border-white/10 bg-black/60 px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-cyan-400/70 focus:outline-none"
           />
+          <PassphraseRuleHint value={newPass} />
           <input
             type="password"
             value={newPass2}
@@ -260,7 +263,7 @@ export function LockScreen({
 
           <button
             type="submit"
-            disabled={checking || !recoveryText.trim() || !newPass}
+            disabled={checking || !recoveryText.trim() || masterPassphraseProblem(newPass) !== null}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-500 via-sky-500 to-indigo-500 px-4 py-3 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Unlock className="h-4 w-4" />

@@ -189,11 +189,7 @@ pub fn recover_master_lock(
     let encrypted = crate::at_rest::is_enabled(&dir);
     if encrypted {
         // Prove the key opens the vault before anything changes, then re-wrap it afterwards.
-        if new_passphrase.chars().count() < 8 {
-            return Err(YeCryptError::InvalidKey(
-                "With encryption at rest the Master Lock passphrase must be at least 8 characters.".into(),
-            ));
-        }
+        crate::passphrase_policy::check(&new_passphrase, "New Master Lock passphrase")?;
         crate::at_rest::unlock(&dir, "recovery", canonical.as_bytes())?;
     }
     let public = match lock.recover_with_secret(&canonical, &new_passphrase) {
@@ -270,7 +266,7 @@ mod tests {
     #[test]
     fn recovery_resets_the_lock_and_is_single_use() {
         let (lock, dir) = temp_lock("reset");
-        lock.set_lock("old-pass", 5, false, 5).unwrap();
+        lock.set_lock("old-passphrase-1", 5, false, 5).unwrap();
         assert!(!lock.status().unwrap().has_recovery);
 
         let key = generate_canonical_key();
@@ -279,28 +275,28 @@ mod tests {
 
         // Wrong key: rejected, old passphrase still works, no self-destruct bookkeeping.
         let wrong = generate_canonical_key();
-        assert!(lock.recover_with_secret(&wrong, "new-pass").is_err());
-        assert!(lock.verify_with_policy("old-pass").unwrap().unlocked);
+        assert!(lock.recover_with_secret(&wrong, "new-passphrase-1").is_err());
+        assert!(lock.verify_with_policy("old-passphrase-1").unwrap().unlocked);
         assert!(lock.recover_with_secret(&key, "abc").is_err(), "short passphrase refused");
 
-        lock.recover_with_secret(&key, "new-pass").unwrap();
-        assert!(!lock.verify_with_policy("old-pass").unwrap().unlocked);
-        assert!(lock.verify_with_policy("new-pass").unwrap().unlocked);
+        lock.recover_with_secret(&key, "new-passphrase-1").unwrap();
+        assert!(!lock.verify_with_policy("old-passphrase-1").unwrap().unlocked);
+        assert!(lock.verify_with_policy("new-passphrase-1").unwrap().unlocked);
 
         // Consumed: the same key cannot be reused.
         assert!(!lock.status().unwrap().has_recovery);
-        assert!(lock.recover_with_secret(&key, "third-pass").is_err());
+        assert!(lock.recover_with_secret(&key, "third-passphrase").is_err());
 
         // The hash (never the key) is what survives a restart.
         let reloaded = MasterLockState::load(dir.clone()).unwrap();
-        assert!(reloaded.verify_with_policy("new-pass").unwrap().unlocked);
+        assert!(reloaded.verify_with_policy("new-passphrase-1").unwrap().unlocked);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn stored_file_never_contains_the_key_and_set_lock_keeps_the_hash() {
         let (lock, dir) = temp_lock("stored");
-        lock.set_lock("pass1234", 5, false, 5).unwrap();
+        lock.set_lock("first-pass-1234", 5, false, 5).unwrap();
         let key = generate_canonical_key();
         lock.set_recovery_secret(&key, "t".into()).unwrap();
         let raw = std::fs::read_to_string(dir.join("master_lock.json")).unwrap();
@@ -308,9 +304,9 @@ mod tests {
         assert!(raw.contains("recovery_hash_b64"));
 
         // Changing the passphrase normally must not drop the recovery key.
-        lock.set_lock("pass5678", 5, false, 5).unwrap();
+        lock.set_lock("second-pass-5678", 5, false, 5).unwrap();
         assert!(lock.status().unwrap().has_recovery);
-        lock.recover_with_secret(&key, "pass9999").unwrap();
+        lock.recover_with_secret(&key, "third-pass-9999").unwrap();
 
         lock.set_recovery_secret(&generate_canonical_key(), "t".into()).unwrap();
         assert!(lock.clear_recovery().unwrap().has_recovery == false);
@@ -335,7 +331,7 @@ mod tests {
     fn recovery_needs_an_enabled_lock() {
         let (lock, dir) = temp_lock("disabled");
         assert!(lock.set_recovery_secret("X", "t".into()).is_err());
-        assert!(lock.recover_with_secret("X", "new-pass").is_err());
+        assert!(lock.recover_with_secret("X", "new-passphrase-1").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

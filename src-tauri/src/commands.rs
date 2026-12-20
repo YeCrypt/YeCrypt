@@ -1730,9 +1730,7 @@ pub fn set_decoy_lock(
     }
     match decoy_passphrase.as_deref().filter(|p| !p.is_empty()) {
         Some(pw) => {
-            if pw.chars().count() < 4 {
-                return Err(YeCryptError::InvalidKey("Decoy passphrase must be at least 4 characters.".into()));
-            }
+            crate::passphrase_policy::check(pw, "Decoy passphrase")?;
             if lock.check_passphrase(pw).is_ok() {
                 return Err(YeCryptError::InvalidKey(
                     "The decoy passphrase must be different from the Master Lock passphrase.".into(),

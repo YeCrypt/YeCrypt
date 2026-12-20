@@ -50,6 +50,8 @@ import type {
   VaultProfileInfo,
   WindowsIntegrationStatus,
 } from "../types/crypto";
+import { PassphraseRuleHint } from "../components/PassphraseRuleHint";
+import { masterPassphraseProblem } from "../lib/passphrasePolicy";
 
 interface SettingsPageProps {
   onLockChanged?: (cfg: LockConfigPublic) => void;
@@ -531,7 +533,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
             <form onSubmit={handleEnableLock} className="space-y-3">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  New Master Passphrase (min. 4 chars)
+                  New Master Passphrase
                 </label>
                 <input
                   type="password"
@@ -540,11 +542,12 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                   placeholder="Enter Master Lock passphrase..."
                   className="w-full rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 />
+                <PassphraseRuleHint value={masterPass} />
               </div>
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={busy || masterPass.length < 4}
+                  disabled={busy || masterPassphraseProblem(masterPass) !== null}
                   className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
                 >
                   <ShieldCheck className="h-4 w-4" />
@@ -599,7 +602,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                   Decoy Passphrase (Plausible Deniability)
                 </p>
                 <p className="text-[11px] text-zinc-400">
-                  Entering this secondary passphrase on the Lock Screen opens a Decoy Vault filled with believable made-up logins, notes and 2FA accounts, and your real vault stays closed. Saving it builds a fresh decoy. With encryption at rest on, the decoy is encrypted too (8+ characters).
+                  Entering this secondary passphrase on the Lock Screen opens a Decoy Vault filled with believable made-up logins, notes and 2FA accounts, and your real vault stays closed. Saving it builds a fresh decoy. With encryption at rest on, the decoy is encrypted too.
                 </p>
               </div>
               <span
@@ -617,7 +620,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 type="password"
                 value={decoyPass}
                 onChange={(e) => setDecoyPass(e.target.value)}
-                placeholder="New Decoy Passphrase (min. 4 chars)..."
+                placeholder="New Decoy Passphrase..."
                 className="min-w-60 flex-1 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
               />
               {lockCfg.hasDecoy && (
@@ -632,13 +635,14 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               )}
               <button
                 type="button"
-                disabled={busy || decoyPass.length < 4}
+                disabled={busy || masterPassphraseProblem(decoyPass) !== null}
                 onClick={() => void handleSetDecoy(false)}
                 className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-40"
               >
                 Save Decoy
               </button>
             </div>
+            {decoyPass && <PassphraseRuleHint value={decoyPass} />}
             {lockCfg.hasDecoy && <DecoyHealthCard reloadKey={String(lockCfg.hasDecoy) + (message ?? "")} />}
           </div>
         )}

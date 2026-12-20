@@ -108,7 +108,7 @@ Key material lives in zeroizing buffers.
 
 ## Security & access control
 
-- **Master Lock**: Argon2id passphrase on the app, with a lock screen.
+- **Master Lock**: Argon2id passphrase on the app, with a lock screen. One rule for every master passphrase (Master Lock, decoy, a new one set with the recovery key, encryption at rest): at least 12 characters, no repeated or consecutive runs, not a common password. It applies when a passphrase is set or changed; an older one keeps unlocking.
 - **Windows Hello** and **FIDO2 / YubiKey** (`hmac-secret`) unlock.
 - **Encryption at rest**: each vault file is encrypted with XChaCha20-Poly1305. The vault key is wrapped by the passphrase, the recovery key, Windows Hello or a FIDO2 key.
 - **Recovery key**: printable code and QR to reset the Master Lock, optionally split with Shamir. Single use, and only an Argon2id hash is stored.

@@ -42,7 +42,6 @@ use crate::error::{Result, YeCryptError};
 const MAGIC: &[u8; 4] = b"YECV";
 const FILE_VERSION: u8 = 1;
 const ENVELOPE_FILE: &str = "vault_envelope.json";
-const MIN_PASSPHRASE_LEN: usize = 8;
 
 #[cfg(not(test))]
 const M_COST_KIB: u32 = 131_072; // 128 MiB
@@ -444,13 +443,9 @@ fn convert_files(dir: &Path, key: &Key, encrypt: bool) -> Result<usize> {
 
 // ───────────────────────────── public operations ─────────────────────────────
 
+/// The passphrase that wraps the vault key follows the same rule as the Master Lock passphrase.
 fn check_passphrase_len(passphrase: &str) -> Result<()> {
-    if passphrase.chars().count() < MIN_PASSPHRASE_LEN {
-        return Err(YeCryptError::InvalidKey(format!(
-            "With encryption at rest the Master Lock passphrase must be at least {MIN_PASSPHRASE_LEN} characters."
-        )));
-    }
-    Ok(())
+    crate::passphrase_policy::check(passphrase, "Master Lock passphrase")
 }
 
 /// Starts encrypting the vault: creates the key, wraps it with the passphrase and converts files.

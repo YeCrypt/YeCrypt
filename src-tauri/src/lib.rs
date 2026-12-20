@@ -43,6 +43,7 @@ pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
+pub mod passphrase_policy;
 pub mod panic_hotkey;
 pub mod proximity;
 pub mod passkey;
@@ -607,6 +608,7 @@ pub fn run() {
             commands::get_context_lock,
             commands::set_context_lock,
             archive_guard::inspect_archive,
+            passphrase_policy::master_passphrase_rules,
             archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,
