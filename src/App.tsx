@@ -40,6 +40,7 @@ const AccessReportPage = lazy(() => import("./pages/AccessReportPage").then((m) 
 const IntegrityPage = lazy(() => import("./pages/IntegrityPage").then((m) => ({ default: m.IntegrityPage })));
 const RotationPage = lazy(() => import("./pages/RotationPage").then((m) => ({ default: m.RotationPage })));
 const PasswordVaultPage = lazy(() => import("./pages/PasswordVaultPage").then((m) => ({ default: m.PasswordVaultPage })));
+const VaultItemsPage = lazy(() => import("./pages/VaultItemsPage").then((m) => ({ default: m.VaultItemsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
 const LanSyncPage = lazy(() => import("./pages/LanSyncPage").then((m) => ({ default: m.LanSyncPage })));
@@ -218,6 +219,7 @@ function AppShell() {
           <Route path="watch" element={<WatchFolderPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="passwords" element={<PasswordVaultPage />} />
+          <Route path="vault-items" element={<VaultItemsPage />} />
           <Route path="transfer" element={<TransferPage />} />
           <Route path="rotation" element={<RotationPage />} />
           <Route path="access" element={<AccessReportPage />} />

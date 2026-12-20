@@ -1401,6 +1401,73 @@ export interface MiniVaultLockState {
   masterLockEnabled: boolean;
 }
 
+export type VaultItemKind = "card" | "document" | "api_key" | "identity";
+
+export type VaultItemFields =
+  | {
+      kind: "card";
+      holderName: string;
+      cardNumber: string;
+      expMonth: string;
+      expYear: string;
+      cvv: string;
+      brand: string;
+      billingZip: string;
+    }
+  | {
+      kind: "document";
+      docType: string;
+      fullName: string;
+      docNumber: string;
+      issuingCountry: string;
+      issueDate: string;
+      expiryDate: string;
+    }
+  | {
+      kind: "api_key";
+      service: string;
+      keyValue: string;
+      secretValue: string;
+      licenseKey: string;
+      endpoint: string;
+      environment: string;
+      expiresAt: string;
+    }
+  | {
+      kind: "identity";
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string;
+      company: string;
+      address1: string;
+      address2: string;
+      city: string;
+      state: string;
+      postalCode: string;
+      country: string;
+    };
+
+export interface VaultItemMetadata {
+  id: string;
+  kind: VaultItemKind;
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedVaultItem {
+  id: string;
+  kind: VaultItemKind;
+  keyId: string;
+  title: string;
+  category: string;
+  notes: string;
+  fields: VaultItemFields;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface UpdateInfo {
   current: string;
   available: boolean;

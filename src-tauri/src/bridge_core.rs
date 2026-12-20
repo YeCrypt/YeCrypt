@@ -27,6 +27,7 @@ use crate::lock::MasterLockState;
 use crate::passwords::PasswordVault;
 use crate::portable::resolve_active_vault_dir;
 use crate::vault::KeyVault;
+use crate::vault_items::{VaultItemFields, VaultItemKind, VaultItemVault};
 
 pub const CFG_FILE: &str = "browser_bridge.json";
 
@@ -283,6 +284,7 @@ struct Ctx {
     passwords: PasswordVault,
     vault: KeyVault,
     auth: Option<AuthenticatorVault>,
+    vault_items: Option<VaultItemVault>,
 }
 
 fn err(msg: &str) -> Value {
@@ -366,7 +368,7 @@ impl Host {
 
         match op {
             "ping" => json!({ "ok": true, "locked": !open, "gated": gated }),
-            "list" | "fill" | "save" | "passkey_list" | "passkey_get" | "passkey_create" => {
+            "list" | "fill" | "save" | "passkey_list" | "passkey_get" | "passkey_create" | "list_items" | "fill_item" => {
                 let auto = flag(req, "auto");
                 if !open {
                     if auto {
@@ -394,6 +396,8 @@ impl Host {
                     "passkey_list" => op_passkey_list(&mut s, &ctx, req, decoy),
                     "passkey_get" => op_passkey_get(&mut s, &ctx, req, decoy),
                     "passkey_create" => op_passkey_create(&mut s, &ctx, req, decoy),
+                    "list_items" => op_list_items(&mut s, &ctx, req),
+                    "fill_item" => op_fill_item(&mut s, &ctx, req),
                     _ => op_fill(&mut s, &ctx, &cfg, req),
                 }
             }
@@ -451,7 +455,9 @@ fn open_ctx(dir: &Path) -> Option<Ctx> {
     let vault = KeyVault::load(dir.to_path_buf()).ok()?;
     let auth_path = dir.join("authenticator_vault.json");
     let auth = if auth_path.exists() { AuthenticatorVault::load_or_init(auth_path).ok() } else { None };
-    Some(Ctx { dir: dir.to_path_buf(), passwords, vault, auth })
+    let items_path = dir.join("vault_items.json");
+    let vault_items = if items_path.exists() { VaultItemVault::load(dir.to_path_buf()).ok() } else { None };
+    Some(Ctx { dir: dir.to_path_buf(), passwords, vault, auth, vault_items })
 }
 
 // ───── the index of logins by site ─────
@@ -1042,6 +1048,102 @@ fn op_fill(s: &mut Session, ctx: &Ctx, cfg: &Config, req: &Value) -> Value {
 
     AccessLog::append_external(&ctx.dir, "password", &entry.id, &format!("{} (browser: {})", entry.service, host), "reveal");
     json!({ "ok": true, "username": entry.username, "password": entry.password, "totp": totp })
+}
+
+fn op_list_items(s: &mut Session, ctx: &Ctx, req: &Value) -> Value {
+    if let (Some(kid), Some(kpass)) = (str_field(req, "keyId", 64), str_field(req, "keyPass", 1024)) {
+        s.key_pass.insert(kid.to_string(), kpass.to_string());
+    }
+    let Some(ref store) = ctx.vault_items else {
+        return json!({ "ok": true, "items": [] });
+    };
+    let Ok(records) = store.snapshot() else {
+        return err("Could not read structured vault.");
+    };
+    let mut items = Vec::new();
+    for rec in records {
+        if !matches!(rec.kind, VaultItemKind::Card | VaultItemKind::Identity) {
+            continue;
+        }
+        let Ok(key) = ctx.vault.get(&rec.key_id) else { continue };
+        let key_pass = if key.has_passphrase { s.key_pass.get(&rec.key_id).cloned() } else { None };
+        if key.has_passphrase && key_pass.is_none() {
+            return json!({
+                "ok": false,
+                "need": "keyPass",
+                "keyId": key.id,
+                "keyLabel": key.label,
+                "error": "This key needs its passphrase."
+            });
+        }
+        if let Ok(dec) = store.decrypt_item(&rec.id, &key, key_pass.as_deref(), "") {
+            let subtitle = match &dec.fields {
+                VaultItemFields::Card { card_number, exp_month, exp_year, brand, .. } => {
+                    let digits: String = card_number.chars().filter(|c| c.is_ascii_digit()).collect();
+                    let last4 = if digits.len() >= 4 { &digits[digits.len() - 4..] } else { digits.as_str() };
+                    let b = if brand.is_empty() { "Card" } else { brand.as_str() };
+                    format!("{b} •••• {last4} · {exp_month}/{exp_year}")
+                }
+                VaultItemFields::Identity { first_name, last_name, city, email, .. } => {
+                    let full = format!("{first_name} {last_name}").trim().to_string();
+                    let name = if full.is_empty() { email.clone() } else { full };
+                    if city.is_empty() { name } else { format!("{name} · {city}") }
+                }
+                _ => dec.category.clone(),
+            };
+            items.push(json!({
+                "id": dec.id,
+                "kind": dec.kind,
+                "title": dec.title,
+                "subtitle": subtitle
+            }));
+        }
+    }
+    json!({ "ok": true, "items": items })
+}
+
+fn op_fill_item(s: &mut Session, ctx: &Ctx, req: &Value) -> Value {
+    let url = str_field(req, "url", 2048).unwrap_or("");
+    let Some((host, secure)) = page_host(url) else {
+        return err("This page can't be filled.");
+    };
+    if !secure && !flag(req, "insecureOk") {
+        return need("insecure", "This page is not using HTTPS. Anyone on the network could read what you fill in.");
+    }
+    let Some(entry_id) = str_field(req, "entryId", 64) else {
+        return err("Pick a card or identity in the popup.");
+    };
+    let Some(ref store) = ctx.vault_items else {
+        return err("Structured vault is empty.");
+    };
+    let Ok(records) = store.snapshot() else {
+        return err("Could not read structured vault.");
+    };
+    let Some(rec) = records.iter().find(|r| r.id == entry_id) else {
+        return err("Vault item not found.");
+    };
+    if !matches!(rec.kind, VaultItemKind::Card | VaultItemKind::Identity) {
+        return err("Only cards and identities can be filled in browser forms.");
+    }
+    let Ok(key) = ctx.vault.get(&rec.key_id) else {
+        return err("Key not found.");
+    };
+    let key_pass = if key.has_passphrase { s.key_pass.get(&rec.key_id).cloned() } else { None };
+    let Ok(dec) = store.decrypt_item(entry_id, &key, key_pass.as_deref(), "") else {
+        return err("Could not open that item.");
+    };
+    AccessLog::append_external(
+        &ctx.dir,
+        "vault_item",
+        &dec.id,
+        &format!("{} (browser: {})", dec.title, host),
+        "reveal",
+    );
+    json!({
+        "ok": true,
+        "kind": dec.kind,
+        "fields": dec.fields
+    })
 }
 
 #[cfg(test)]

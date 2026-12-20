@@ -54,6 +54,7 @@ pub mod hello;
 pub mod vault_diff;
 pub mod vulnscan;
 pub mod vault;
+pub mod vault_items;
 pub mod watcher;
 pub mod webdav_mount;
 
@@ -142,6 +143,7 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let vault = KeyVault::load(dir.clone()).map_err(err)?;
     let signing_vault = SigningVault::load(dir.clone()).map_err(err)?;
     let notes_vault = NotesVault::load(dir.clone()).map_err(err)?;
+    let vault_item_vault = vault_items::VaultItemVault::load(dir.clone()).map_err(err)?;
     let password_vault = PasswordVault::load(dir.clone()).map_err(err)?;
     let env_vault = EnvVault::load(dir.clone()).map_err(err)?;
     let hw_vault = HardwareKeyVault::load(dir.clone()).map_err(err)?;
@@ -167,6 +169,7 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(vault);
     app.manage(signing_vault);
     app.manage(notes_vault);
+    app.manage(vault_item_vault);
     app.manage(password_vault);
     app.manage(env_vault);
     app.manage(hw_vault);
@@ -615,6 +618,11 @@ pub fn run() {
             at_rest::disable_at_rest,
             updater::check_for_update,
             updater::install_update,
+            vault_items::list_vault_item_metadata,
+            vault_items::save_vault_item,
+            vault_items::decrypt_vault_item,
+            vault_items::delete_vault_item,
+            vault_items::clear_vault_items,
             panic_hotkey::get_panic_hotkey,
             panic_hotkey::set_panic_hotkey,
             mini_vault::get_mini_vault_hotkey,

@@ -70,6 +70,9 @@ import type {
   PanicHotkeyStatus,
   MiniVaultHotkeyStatus,
   MiniVaultLockState,
+  VaultItemFields,
+  VaultItemMetadata,
+  DecryptedVaultItem,
   UpdateInfo,
   EnableAtRestResult,
   HelloAvailability,
@@ -671,6 +674,34 @@ export const api = {
   toggleMiniVault: () => invoke<void>("toggle_mini_vault"),
   hideMiniVault: () => invoke<void>("hide_mini_vault"),
   getMiniVaultLockState: () => invoke<MiniVaultLockState>("get_mini_vault_lock_state"),
+  listVaultItemMetadata: () =>
+    invoke<VaultItemMetadata[]>("list_vault_item_metadata"),
+  saveVaultItem: (params: {
+    keyId: string;
+    itemPassphrase: string;
+    itemId: string | null;
+    title: string;
+    category: string;
+    notes: string;
+    fields: VaultItemFields;
+  }) => tracked<DecryptedVaultItem>("Saving vault item", "/vault-items", "save_vault_item", params),
+  decryptVaultItem: (
+    itemId: string,
+    keyId: string,
+    keyPassphrase: string | null,
+    itemPassphrase: string,
+    quiet?: boolean
+  ) =>
+    invoke<DecryptedVaultItem>("decrypt_vault_item", {
+      itemId,
+      keyId,
+      keyPassphrase,
+      itemPassphrase,
+      quiet,
+    }),
+  deleteVaultItem: (itemId: string) =>
+    invoke<void>("delete_vault_item", { itemId }),
+  clearVaultItems: () => invoke<number>("clear_vault_items"),
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
   vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),

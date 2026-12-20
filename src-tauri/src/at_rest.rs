@@ -58,6 +58,7 @@ pub const PROTECTED_FILES: &[&str] = &[
     "vault_keys.json",
     "signing_keys.json",
     "secure_notes.json",
+    "vault_items.json",
     "passwords_vault.json",
     "env_vault.json",
     "hardware_keys.json",

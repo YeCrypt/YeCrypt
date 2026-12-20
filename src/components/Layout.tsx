@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   Cloud,
+  CreditCard,
   Eraser,
   Eye,
   EyeOff,
@@ -100,6 +101,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
+      { to: "/vault-items", label: "Cards, IDs & Keys", icon: CreditCard },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/files", label: "Encrypted Files", icon: FileKey },
