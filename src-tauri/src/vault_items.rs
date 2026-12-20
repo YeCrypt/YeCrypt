@@ -458,6 +458,23 @@ impl VaultItemVault {
         self.save_locked(&guard)?;
         Ok(count)
     }
+
+    pub fn import_record(&self, value: serde_json::Value) -> Result<()> {
+        let rec: EncryptedVaultItemRecord = serde_json::from_value(value)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+        let mut guard = self
+            .records
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to access structured vault".into()))?;
+        if guard.iter().any(|r| r.id == rec.id) {
+            return Err(YeCryptError::InvalidPath(
+                "An item with that ID already exists in the vault.".into(),
+            ));
+        }
+        guard.push(rec);
+        self.save_locked(&guard)?;
+        Ok(())
+    }
 }
 
 // ───── Tauri commands ─────
@@ -526,15 +543,22 @@ pub fn decrypt_vault_item(
 #[tauri::command]
 pub fn delete_vault_item(
     item_vault: State<'_, VaultItemVault>,
+    trash: State<'_, crate::trash::TrashStore>,
     history: State<'_, OperationHistory>,
     item_id: String,
 ) -> Result<()> {
     let removed = item_vault.delete_item(&item_id)?;
+    let val = serde_json::to_value(&removed)
+        .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
+    if let Err(e) = trash.put("vault_item", val.clone()) {
+        let _ = item_vault.import_record(val);
+        return Err(e);
+    }
     let _ = history.record(
         "vault_item_delete",
         &removed.id,
         Some(&removed.key_id),
-        &format!("Deleted structured vault item ({:?})", removed.kind),
+        &format!("Moved structured vault item ({:?}) to Trash", removed.kind),
     );
     Ok(())
 }

@@ -250,7 +250,7 @@ export function VaultItemsPage() {
         return copyMap;
       });
       await loadAll();
-      setNotice("Item deleted.");
+      setNotice("Moved to Trash (kept for 30 days).");
     } catch (err) {
       setError(String(err));
     }

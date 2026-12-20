@@ -75,6 +75,16 @@ fn label_for(kind: &str, record: &Value) -> String {
         let what = if kind == "ssh" { "SSH key" } else { "Attachment" };
         return format!("{what}: {label}");
     }
+    if kind == "vault_item" {
+        let sub = match text("kind").as_str() {
+            "card" => "Card",
+            "document" => "Document",
+            "api_key" => "API Key",
+            "identity" => "Identity",
+            _ => "Structured item",
+        };
+        return format!("{sub} created {day} ({short})");
+    }
     let what = match kind {
         "password" => "Login",
         "note" => "Note",
@@ -196,6 +206,7 @@ pub fn restore_trash_item(
     envs: State<'_, EnvVault>,
     auth: State<'_, AuthenticatorVault>,
     files: State<'_, crate::file_vault::FileVault>,
+    vault_items: State<'_, crate::vault_items::VaultItemVault>,
     id: String,
 ) -> Result<String> {
     let item = trash
@@ -207,6 +218,7 @@ pub fn restore_trash_item(
         "env" => envs.import_record(item.record)?,
         "otp" => auth.import_record(item.record)?,
         "file" | "ssh" => files.import_record(item.record)?,
+        "vault_item" => vault_items.import_record(item.record)?,
         other => return Err(YeCryptError::InvalidFormat(format!("Unknown trash kind: {other}"))),
     }
     trash.remove(&id)?;

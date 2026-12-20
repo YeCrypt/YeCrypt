@@ -248,7 +248,7 @@ export interface AccessReport {
 
 export interface TrashItem {
   id: string;
-  kind: "password" | "note" | "env" | "otp";
+  kind: "password" | "note" | "env" | "otp" | "file" | "ssh" | "vault_item";
   label: string;
   deletedAt: string;
   daysLeft: number;
