@@ -57,9 +57,11 @@ Key material lives in zeroizing buffers.
 ## Vault & Secrets
 
 - **PQC Key Vault**: generate and store post-quantum key pairs, with import and export.
-- **Password Vault**: encrypted logins with per-login version history (25 encrypted versions each) and a built-in generator.
+- **Password Vault**: encrypted logins with per-login version history (25 encrypted versions each), a built-in password & passphrase generator with quantum strength meter, and direct file attachments.
+- **Cards, IDs & Keys**: structured post-quantum encrypted vault for Credit Cards, Documents (Passport / Driver's License / ID), API Keys / Licenses, and Identities, with direct file attachments.
+- **Quick Mini-Vault**: floating Spotlight-style overlay (`Ctrl+Shift+Space`, configurable) to search logins, copy 2FA codes, or generate passwords/passphrases without opening the main window.
 - **Authenticator (2FA)**: TOTP and HOTP codes, Google Authenticator import and export.
-- **Secure Notes**: encrypted notes.
+- **Secure Notes**: encrypted notes with direct file attachments.
 - **Encrypted Files**: files kept inside the vault.
 - **Import & Export**: Bitwarden, 1Password, KeePass (CSV / XML), Chrome, Proton and generic CSV.
 - **Per-item clipboard timer**: configurable auto-clear time for copied secrets.
@@ -75,20 +77,21 @@ Key material lives in zeroizing buffers.
 
 ## Developer Tools
 
-- **Env Variables**: encrypted `.env` vault, with `yec env run` to inject variables into a command.
+- **Env Variables**: encrypted `.env` vault, with `yec env run` supporting `.yec-env.toml` project profiles (`--profile`), automatic secret masking on `stdout`/`stderr` (`--mask`), and in-memory `.env` delivery via Windows Named Pipe (`--env-pipe` / `YEC_ENV_FILE`).
 - **Code Scanner**: finds hardcoded secrets in source code, 200+ languages.
-- **Port Monitor**: lists the TCP/UDP ports open on this PC with the program that owns each one, separates what only this PC can reach from what the network can, explains risky exposed ports (RDP, SMB, VNC, databases…), marks YeCrypt's own ports, flags ports that opened after you marked the current ones as expected, lists active connections (internet, local network or this PC), checks each program's Authenticode signature, can end a non-Windows process after confirmation, and exports everything as an HTML, CSV or JSON report. No administrator rights needed.
+- **Port Monitor**: lists the TCP/UDP ports open on this PC with the program that owns each one, separates what only this PC can reach from what the network can, explains risky exposed ports (RDP, SMB, VNC, databases…), marks YeCrypt's own ports, flags ports that opened after you marked the current ones as expected, lists active connections (internet, local network or this PC), checks each program's Authenticode signature, optionally runs in the background with real-time Windows notifications when an unsigned process opens a listening port or makes an unusual connection, can end a non-Windows process after confirmation, and exports everything as an HTML, CSV or JSON report. No administrator rights needed.
 - **File Inspector**: opens `.yec` containers (headers, PQC parameters, hex dump) and also checks ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4 and Brotli files for decompression bombs without extracting them (7z is read from its header only; RAR is recognised but not opened): measured expansion against declared sizes, overlapping entries, nested archives, `../` paths and links. `yec inspect-archive <file>` does the same from the command line. Decrypting a `.yec` applies the same ratio check on its own; `--allow-extreme-ratio` (or the checkbox on the Decrypt page) turns it off for files you trust.
 - **SSH Keys**: manage SSH key pairs in the vault.
 
 ## Privacy & Stealth
 
 - **Steganography**: hide data in PNG (RGB-LSB) and WAV (16-bit PCM LSB), verified with SHA3-256.
-- **Hidden Disks**: virtual disks with an outer volume and an invisible inner one.
+- **Hidden Disks & Virtual Drive Mount**: virtual disks with an outer volume and an invisible inner one, plus in-memory mounting of `.yec` containers and Hidden Disks as a Windows drive (`Z:\`) with Explorer integration and automatic partition cleanup on dismount.
 - **Metadata Stripper**: removes metadata from PDF, Office files and images (EXIF).
 - **OS Trace Cleaner**: clears traces the system leaves behind.
 - **Shredder**: secure file deletion.
 - **Privacy Blur**: hides sensitive fields on screen.
+- **Windows Explorer Context Menu**: cascading right-click actions on files and folders ("Encrypt with YeCrypt", "Sign (.yecsig)", "Strip Metadata", "Shred with Shredder").
 
 ## Utilities
 
@@ -121,7 +124,7 @@ Key material lives in zeroizing buffers.
 - **Self-destroy** after repeated failed unlocks.
 - **Duress passphrase**: opens a decoy vault instead of the real one.
 - **Read-only guest mode**.
-- **Trash**: deleted items are kept for 30 days.
+- **Trash**: deleted logins, notes, `.env` projects, 2FA accounts and Cards/IDs/Keys items are kept for 30 days.
 
 ## Backups, vaults & portability
 
@@ -133,7 +136,7 @@ Key material lives in zeroizing buffers.
 
 ## Automation
 
-- **`yec` CLI**: hash, notes, passwords, `env run` and TOTP from scripts and CI.
+- **`yec` CLI**: hash, notes, passwords, `env run` (with `.yec-env.toml` profiles, output masking and named-pipe `.env` injection) and TOTP from scripts and CI.
 - **Task queue**: long-running work (encrypt, shred, upload) runs in the background with progress and cancellation. It keeps going when you change page.
 - **Status Center** in the header shows every running task and vault operation.
 
@@ -145,6 +148,8 @@ Chrome / Chromium and Firefox extension (`browser-extension/`) that fills logins
 - Master Lock and key passphrases are asked in the extension popup, never in the page.
 - Optional in-page button on password, number and digit-filtered text fields.
 - Saves new logins typed on a site (username, email and password) into the Password Vault, and updates changed passwords.
+- Auto-fills Credit Cards and Identities from Cards, IDs & Keys.
+- Email Alias Generator: optional integration with SimpleLogin, Addy.io and DuckDuckGo Email Protection to generate a masked email and strong password during sign-up.
 - Passkeys (ES256): saves and signs in with passkeys stored in the vault, on HTTPS pages.
 - Warns when a page looks like a site you have saved (`paypa1.com`) instead of staying silent.
 - Detects the extension's ID in Chrome, Edge and Brave by itself when you register the host.
@@ -155,17 +160,22 @@ See [`browser-extensions`](https://github.com/YeCrypt/browser-extensions) reposi
 
 ## Interface
 
-- Sidebar grouped by area, collapsible, with a command palette.
+- Collapsible sidebar grouped by area, compact header icon controls (Privacy Blur, Lock, Status Center), and a command palette.
 - Dashboard with a shortcut to every tool.
+- Settings organized into horizontal sliding tabs with arrow navigation and customizable in-app & global hotkeys.
 - Customizable selects, modals and tooltips.
 
 ## Keyboard shortcuts
+
+All in-app and global shortcuts can be customized in **Settings → Hotkeys**.
 
 | Keys | Action |
 | --- | --- |
 | `Ctrl + K` | Search every tool and run actions: lock, generate password, new note, guest mode, Privacy Blur |
 | `Ctrl + B` | Collapse or expand the sidebar |
+| `Ctrl + Shift + Space` | Open Quick Mini-Vault (global) |
 | `Ctrl + Shift + L` | Panic lock |
+| `Ctrl + Alt + Shift + L` | Global panic lock |
 
 ## Development
 
