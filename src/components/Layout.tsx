@@ -16,6 +16,7 @@ import {
   ChevronDown,
   ChevronRight,
   Cloud,
+  Container,
   CreditCard,
   Eraser,
   Eye,
@@ -111,6 +112,7 @@ const navSections: NavSection[] = [
     title: "Developer Tools",
     items: [
       { to: "/env", label: "Env Variables", icon: FileCode2 },
+      { to: "/kube", label: "Kube & Docker", icon: Container },
       { to: "/code-scan", label: "Code Scanner", icon: Code2 },
       { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
       { to: "/ssh", label: "SSH Keys", icon: Terminal },

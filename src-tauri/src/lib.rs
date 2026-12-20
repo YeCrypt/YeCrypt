@@ -54,6 +54,7 @@ pub mod passkey;
 pub mod ssh_agent;
 pub mod updater;
 pub mod hello;
+pub mod kube_vault;
 pub mod vault_diff;
 pub mod vulnscan;
 pub mod vault;
@@ -158,6 +159,7 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     let vault_item_vault = vault_items::VaultItemVault::load(dir.clone()).map_err(err)?;
     let password_vault = PasswordVault::load(dir.clone()).map_err(err)?;
     let env_vault = EnvVault::load(dir.clone()).map_err(err)?;
+    let kube_vault = kube_vault::KubeVault::load(dir.clone()).map_err(err)?;
     let hw_vault = HardwareKeyVault::load(dir.clone()).map_err(err)?;
     let license_store = LicenseStore::load(dir.clone()).map_err(err)?;
     let cloud_store = CloudSyncStore::load(dir.clone()).map_err(err)?;
@@ -184,6 +186,7 @@ pub fn build_vault_state(app: &tauri::AppHandle, active_dir: &Path) -> std::resu
     app.manage(vault_item_vault);
     app.manage(password_vault);
     app.manage(env_vault);
+    app.manage(kube_vault);
     app.manage(hw_vault);
     app.manage(license_store);
     app.manage(cloud_store);
@@ -631,6 +634,11 @@ pub fn run() {
             file_vault::update_file_entry,
             file_vault::delete_file_entry,
             file_vault::run_ssh_agent_add,
+            kube_vault::list_kube_metadata,
+            kube_vault::save_kube_entry,
+            kube_vault::decrypt_kube_entry,
+            kube_vault::delete_kube_entry,
+            kube_vault::read_default_kube_or_docker,
             ssh_agent::ssh_agent_status,
             ssh_agent::ssh_agent_start,
             ssh_agent::ssh_agent_stop,

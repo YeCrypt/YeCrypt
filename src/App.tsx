@@ -53,6 +53,7 @@ const StegoPage = lazy(() => import("./pages/StegoPage").then((m) => ({ default:
 const TextCryptoPage = lazy(() => import("./pages/TextCryptoPage").then((m) => ({ default: m.TextCryptoPage })));
 const TraceCleanerPage = lazy(() => import("./pages/TraceCleanerPage").then((m) => ({ default: m.TraceCleanerPage })));
 const WatchFolderPage = lazy(() => import("./pages/WatchFolderPage").then((m) => ({ default: m.WatchFolderPage })));
+const KubeVaultPage = lazy(() => import("./pages/KubeVaultPage").then((m) => ({ default: m.KubeVaultPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -242,6 +243,7 @@ function AppShell() {
           <Route path="authenticator" element={<AuthenticatorPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="env" element={<EnvVaultPage />} />
+          <Route path="kube" element={<KubeVaultPage />} />
           <Route path="shamir" element={<ShamirPage />} />
           <Route path="lan-sync" element={<LanSyncPage />} />
           <Route path="contacts" element={<ContactsPage />} />

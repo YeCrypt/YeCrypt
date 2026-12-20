@@ -16,6 +16,7 @@ use yecrypt_lib::crypto::hasher::{compute_file_hashes, verify_checksum_manifest}
 use yecrypt_lib::crypto::pqc::StoredKeyRecord;
 use yecrypt_lib::env_vault::EnvVault;
 use yecrypt_lib::error::{Result, YeCryptError};
+use yecrypt_lib::kube_vault::{DecryptedKubeEntry, KubeVault};
 use yecrypt_lib::notes::NotesVault;
 use yecrypt_lib::passwords::PasswordVault;
 use yecrypt_lib::vault::KeyVault;
@@ -189,6 +190,7 @@ pub fn run(cmd: &str, args: &[String], vault_dir: &PathBuf) -> Result<()> {
         "totp" => cmd_totp(args, vault_dir),
         "git-credential" => cmd_git_credential(args, vault_dir),
         "shell" => cmd_shell(args, vault_dir),
+        "kube" => cmd_kube(args, vault_dir),
         other => Err(YeCryptError::InvalidPath(format!("Unknown command '{other}'"))),
     }
 }
@@ -567,6 +569,8 @@ struct EnvProfileConfig {
     key: Option<String>,
     mask: Option<bool>,
     only: Option<Vec<String>>,
+    kube: Option<String>,
+    docker: Option<String>,
 }
 
 fn unquote_toml_val(raw: &str) -> String {
@@ -646,6 +650,8 @@ fn parse_yec_env_toml(content: &str, profile: Option<&str>) -> Result<EnvProfile
                     target.only = Some(items);
                 }
             }
+            "kube" | "kubeconfig" => target.kube = Some(unquote_toml_val(val)),
+            "docker" => target.docker = Some(unquote_toml_val(val)),
             _ => {}
         }
     }
@@ -660,6 +666,8 @@ fn parse_yec_env_toml(content: &str, profile: Option<&str>) -> Result<EnvProfile
             key: prof.key.or(base.key),
             mask: prof.mask.or(base.mask),
             only: prof.only.or(base.only),
+            kube: prof.kube.or(base.kube),
+            docker: prof.docker.or(base.docker),
         })
     } else {
         Ok(base)
@@ -867,10 +875,150 @@ fn find_default_shell() -> String {
     }
 }
 
+fn resolve_kube_entry(
+    vault_dir: &PathBuf,
+    ctx: &Ctx,
+    query: &str,
+    wanted_kind: &str,
+) -> Result<DecryptedKubeEntry> {
+    let vault = KubeVault::load(vault_dir.clone())?;
+    let key = ctx.key_record()?;
+    let entry_pass = ctx.entry_pass()?;
+    let metas = vault.list_metadata()?;
+    let ids: Vec<String> = metas.iter().map(|m| m.id.clone()).collect();
+    if let Ok(id) = resolve_id(&ids, query) {
+        return vault.decrypt_entry(&id, &key, ctx.key_pass(), entry_pass);
+    }
+    let q = query.trim().to_ascii_lowercase();
+    let mut hits = Vec::new();
+    for m in metas {
+        if let Ok(e) = vault.decrypt_entry(&m.id, &key, ctx.key_pass(), entry_pass) {
+            if e.kind == wanted_kind && e.name.to_ascii_lowercase() == q {
+                hits.push(e);
+            }
+        }
+    }
+    match hits.len() {
+        0 => Err(YeCryptError::InvalidPath(format!(
+            "No {wanted_kind} context matches '{query}'"
+        ))),
+        1 => Ok(hits.remove(0)),
+        _ => Err(YeCryptError::InvalidPath(format!(
+            "Several {wanted_kind} contexts match '{query}'; pass the entry ID"
+        ))),
+    }
+}
+
+fn cmd_kube(args: &[String], vault_dir: &PathBuf) -> Result<()> {
+    let (sub, rest) = sub_and_rest(args, "kube")?;
+    let vault = KubeVault::load(vault_dir.clone())?;
+    match sub {
+        "list" => {
+            let a = parse(rest, COMMON_VALUES, &["--json"])?;
+            let metas = vault.list_metadata()?;
+            let ctx = Ctx::new(&a, vault_dir);
+            if ctx.entry_pass().is_ok() {
+                if let Ok(key) = ctx.key_record() {
+                    let ep = ctx.entry_pass()?;
+                    let mut rows = Vec::new();
+                    for m in &metas {
+                        if let Ok(e) = vault.decrypt_entry(&m.id, &key, ctx.key_pass(), ep) {
+                            rows.push(e);
+                        }
+                    }
+                    if a.flag("--json") {
+                        println!("{}", json(&rows)?);
+                    } else {
+                        for r in rows {
+                            println!("{}  [{}] {} ({})", r.id, r.kind, r.name, r.target);
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            if a.flag("--json") {
+                println!("{}", json(&metas)?);
+            } else {
+                for m in metas {
+                    println!("{}  {}", m.id, m.updated_at);
+                }
+            }
+        }
+        "add" => {
+            let a = parse(
+                rest,
+                &values_with(&["--name", "--kind", "--target", "--file"]),
+                &["--stdin", "--shred"],
+            )?;
+            let ctx = Ctx::new(&a, vault_dir);
+            let name = a
+                .opt("--name")
+                .ok_or_else(|| YeCryptError::InvalidPath("Missing --name".into()))?;
+            let kind = a.opt("--kind").unwrap_or("kubeconfig");
+            let target = a.opt("--target").unwrap_or("");
+            let (content, source) = if let Some(f) = a.opt("--file") {
+                (std::fs::read_to_string(f)?, f.to_string())
+            } else if a.flag("--stdin") {
+                (read_stdin()?, String::new())
+            } else {
+                return Err(YeCryptError::InvalidPath(
+                    "Provide context content via --file or --stdin".into(),
+                ));
+            };
+            let meta = vault.save_entry(
+                &ctx.key_record()?,
+                ctx.entry_pass()?,
+                None,
+                name,
+                kind,
+                target,
+                &source,
+                &content,
+                a.flag("--shred"),
+            )?;
+            println!("{}", meta.id);
+        }
+        "get" => {
+            let a = parse(rest, COMMON_VALUES, &["--json"])?;
+            let ctx = Ctx::new(&a, vault_dir);
+            let ids: Vec<String> = vault.list_metadata()?.into_iter().map(|m| m.id).collect();
+            let id = resolve_id(&ids, a.pos(0, "<id>")?)?;
+            let e = vault.decrypt_entry(&id, &ctx.key_record()?, ctx.key_pass(), ctx.entry_pass()?)?;
+            if a.flag("--json") {
+                println!("{}", json(&e)?);
+            } else {
+                print!("{}", e.content);
+            }
+        }
+        "rm" => {
+            let a = parse(rest, &[], &[])?;
+            let ids: Vec<String> = vault.list_metadata()?.into_iter().map(|m| m.id).collect();
+            let id = resolve_id(&ids, a.pos(0, "<id>")?)?;
+            vault.delete_entry(&id)?;
+            println!("Removed {id}");
+        }
+        other => {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Unknown kube subcommand '{other}'. Expected: list, add, get, rm"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_shell(args: &[String], vault_dir: &PathBuf) -> Result<()> {
     let a = parse(
         args,
-        &values_with(&["--environment", "--only", "--profile", "--config", "--shell", "--ssh-pipe"]),
+        &values_with(&[
+            "--environment",
+            "--only",
+            "--profile",
+            "--config",
+            "--shell",
+            "--ssh-pipe",
+            "--kube",
+            "--docker",
+        ]),
         &["--clean-env", "--no-ssh", "--env-pipe"],
     )?;
 
@@ -948,6 +1096,44 @@ fn cmd_shell(args: &[String], vault_dir: &PathBuf) -> Result<()> {
         }
     }
 
+    let mut kube_pipe_path: Option<String> = None;
+    #[cfg(target_os = "windows")]
+    let mut _kube_pipe_thread: Option<std::thread::JoinHandle<()>> = None;
+    let kube_query = a.opt("--kube").map(str::to_string).or_else(|| profile_cfg.kube.clone());
+    if let Some(ref kq) = kube_query {
+        let mut kctx = Ctx::new(&a, vault_dir);
+        if kctx.key_query.is_none() {
+            kctx.key_query = profile_cfg.key.clone();
+        }
+        let kentry = resolve_kube_entry(vault_dir, &kctx, kq, "kubeconfig")?;
+        #[cfg(target_os = "windows")]
+        {
+            let (p, jh) = spawn_dotenv_named_pipe(kentry.content.into_bytes())?;
+            kube_pipe_path = Some(p);
+            _kube_pipe_thread = Some(jh);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let kf = temp_dir.join("kubeconfig");
+            std::fs::write(&kf, kentry.content.as_bytes())?;
+            kube_pipe_path = Some(kf.display().to_string());
+        }
+    }
+
+    let mut docker_dir: Option<PathBuf> = None;
+    let docker_query = a.opt("--docker").map(str::to_string).or_else(|| profile_cfg.docker.clone());
+    if let Some(ref dq) = docker_query {
+        let mut dctx = Ctx::new(&a, vault_dir);
+        if dctx.key_query.is_none() {
+            dctx.key_query = profile_cfg.key.clone();
+        }
+        let dentry = resolve_kube_entry(vault_dir, &dctx, dq, "docker")?;
+        let ddir = temp_dir.join("docker");
+        std::fs::create_dir_all(&ddir)?;
+        std::fs::write(ddir.join("config.json"), dentry.content.as_bytes())?;
+        docker_dir = Some(ddir);
+    }
+
     let shell_bin = a.opt("--shell").map(str::to_string).unwrap_or_else(find_default_shell);
     let shell_lower = shell_bin.to_ascii_lowercase();
     let mut command = Command::new(&shell_bin);
@@ -975,6 +1161,12 @@ fn cmd_shell(args: &[String], vault_dir: &PathBuf) -> Result<()> {
     }
     if let Some(ref p) = pipe_path {
         command.env("YEC_ENV_FILE", p);
+    }
+    if let Some(ref kp) = kube_pipe_path {
+        command.env("KUBECONFIG", kp);
+    }
+    if let Some(ref dd) = docker_dir {
+        command.env("DOCKER_CONFIG", dd);
     }
     if !a.flag("--no-ssh") {
         let ssh_pipe = a
@@ -1087,10 +1279,10 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
             println!("{}", meta.id);
         }
         "run" => {
-            // yec env run [<id | project[/environment]>] [--profile <name>] [--config <path>] [--only A,B] [--mask|--no-mask] [--env-pipe] [--clean-env] [--dry-run] -- <command> [args...]
+            // yec env run [<id | project[/environment]>] [--profile <name>] [--config <path>] [--only A,B] [--mask|--no-mask] [--env-pipe] [--kube <id|name>] [--docker <id|name>] [--clean-env] [--dry-run] -- <command> [args...]
             let a = parse(
                 rest,
-                &values_with(&["--environment", "--only", "--profile", "--config"]),
+                &values_with(&["--environment", "--only", "--profile", "--config", "--kube", "--docker"]),
                 &["--clean-env", "--dry-run", "--mask", "--no-mask", "--env-pipe"],
             )?;
             let config_path = find_yec_env_toml(a.opt("--config"))?;
@@ -1220,6 +1412,35 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
             if let Some(ref p) = pipe_path {
                 command.env("YEC_ENV_FILE", p);
             }
+            #[cfg(target_os = "windows")]
+            let mut _kube_pipe_thread: Option<std::thread::JoinHandle<()>> = None;
+            let kube_query = a.opt("--kube").map(str::to_string).or_else(|| profile_cfg.kube.clone());
+            if let Some(ref kq) = kube_query {
+                let kentry = resolve_kube_entry(vault_dir, &ctx, kq, "kubeconfig")?;
+                #[cfg(target_os = "windows")]
+                {
+                    let (p, jh) = spawn_dotenv_named_pipe(kentry.content.into_bytes())?;
+                    command.env("KUBECONFIG", &p);
+                    _kube_pipe_thread = Some(jh);
+                }
+            }
+            let mut docker_temp_dir: Option<PathBuf> = None;
+            let docker_query = a.opt("--docker").map(str::to_string).or_else(|| profile_cfg.docker.clone());
+            if let Some(ref dq) = docker_query {
+                let dentry = resolve_kube_entry(vault_dir, &ctx, dq, "docker")?;
+                let ddir = std::env::temp_dir().join(format!(
+                    "yec-docker-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)
+                ));
+                std::fs::create_dir_all(&ddir)?;
+                std::fs::write(ddir.join("config.json"), dentry.content.as_bytes())?;
+                command.env("DOCKER_CONFIG", &ddir);
+                docker_temp_dir = Some(ddir);
+            }
             // The child must not inherit the vault credentials it does not need.
             for secret in ["YEC_KEY_PASS", "YEC_ENTRY_PASS", "YEC_VAULT_PASSPHRASE"] {
                 command.env_remove(secret);
@@ -1281,6 +1502,9 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
                 let status = command.status()?;
                 status.code().unwrap_or(1)
             };
+            if let Some(dd) = docker_temp_dir {
+                let _ = std::fs::remove_dir_all(dd);
+            }
             std::process::exit(exit_code);
         }
         "rm" => {

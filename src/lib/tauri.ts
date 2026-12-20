@@ -1009,6 +1009,44 @@ export const api = {
     invoke<{ name: string; program: string; direction: string }[]>("unblock_process_firewall", {
       programPath,
     }),
+  listKubeMetadata: () =>
+    invoke<{ id: string; keyId: string; createdAt: string; updatedAt: string }[]>("list_kube_metadata"),
+  saveKubeEntry: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    id?: string | null;
+    name: string;
+    kind: string;
+    target: string;
+    sourcePath: string;
+    content: string;
+    shredSource?: boolean;
+  }) =>
+    invoke<{ id: string; keyId: string; createdAt: string; updatedAt: string }>("save_kube_entry", {
+      ...params,
+      id: params.id ?? null,
+      shredSource: params.shredSource ?? false,
+    }),
+  decryptKubeEntry: (params: {
+    id: string;
+    keyId: string;
+    keyPassphrase: string | null;
+    entryPassphrase: string;
+  }) =>
+    invoke<{
+      id: string;
+      keyId: string;
+      name: string;
+      kind: string;
+      target: string;
+      sourcePath: string;
+      content: string;
+      createdAt: string;
+      updatedAt: string;
+    }>("decrypt_kube_entry", params),
+  deleteKubeEntry: (id: string) => invoke<void>("delete_kube_entry", { id }),
+  readDefaultKubeOrDocker: (kind: string) =>
+    invoke<[string, string]>("read_default_kube_or_docker", { kind }),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),

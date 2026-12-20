@@ -116,9 +116,12 @@ COMMANDS:
     rm <c> <disk_path>        -p <pass> [--protect-hidden <p>]
 
   git-credential <get|store|erase>  Git credential helper backed by Password Vault
+  kube <list|add|get|rm>  Manage encrypted kubeconfig & Docker registry contexts
   shell [<id|project>]  Launch an isolated terminal with .yec-env.toml vars, SSH_AUTH_SOCK & no history
     --profile <name>          Profile from .yec-env.toml
     --config <path>           Explicit .yec-env.toml path
+    --kube <id|name>          Inject KUBECONFIG from KubeVault via Named Pipe
+    --docker <id|name>        Inject DOCKER_CONFIG for the session (cleaned on exit)
     --shell <exe>             Shell binary (pwsh, powershell, cmd)
     --ssh-pipe <pipe>         Override SSH_AUTH_SOCK pipe (default: \\.\pipe\openssh-ssh-agent)
     --no-ssh                  Do not set SSH_AUTH_SOCK
@@ -794,7 +797,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         "disk" => {
             run_disk_cli(sub_args)?;
         }
-        "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" | "shell" => {
+        "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" | "shell" | "kube" => {
             vaults::run(cmd, sub_args, &vault_dir)?;
         }
         other => {
