@@ -5,6 +5,7 @@
 //! phrases, emits an in-app alert + optional Windows notification, and can
 //! auto-clear the clipboard after a configurable timeout.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -66,15 +67,37 @@ impl Default for GuardInner {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedClipboardGuardConfig {
+    enabled: bool,
+    auto_clear_seconds: u64,
+    notify: bool,
+}
+
 #[derive(Clone)]
 pub struct ClipboardGuardState {
+    config_file: PathBuf,
     inner: Arc<Mutex<GuardInner>>,
 }
 
 impl ClipboardGuardState {
-    pub fn start(app: AppHandle) -> Self {
+    pub fn start(app: AppHandle, app_data_dir: PathBuf) -> Self {
+        let _ = std::fs::create_dir_all(&app_data_dir);
+        let config_file = app_data_dir.join("clipboard_guard.json");
+        let mut initial = GuardInner::default();
+        if config_file.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&config_file) {
+                if let Ok(persisted) = serde_json::from_str::<PersistedClipboardGuardConfig>(&raw) {
+                    initial.enabled = persisted.enabled;
+                    initial.auto_clear_seconds = persisted.auto_clear_seconds;
+                    initial.notify = persisted.notify;
+                }
+            }
+        }
         let state = Self {
-            inner: Arc::new(Mutex::new(GuardInner::default())),
+            config_file,
+            inner: Arc::new(Mutex::new(initial)),
         };
         let inner_ref = Arc::clone(&state.inner);
         thread::spawn(move || loop {
@@ -232,6 +255,14 @@ impl ClipboardGuardState {
         guard.auto_clear_seconds = auto_clear_seconds;
         guard.notify = notify;
         guard.last_seq = current_clipboard_seq();
+        let persisted = PersistedClipboardGuardConfig {
+            enabled,
+            auto_clear_seconds,
+            notify,
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&persisted) {
+            let _ = std::fs::write(&self.config_file, json);
+        }
         Ok(ClipboardGuardStatus {
             enabled: guard.enabled,
             auto_clear_seconds: guard.auto_clear_seconds,

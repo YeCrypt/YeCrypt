@@ -39,18 +39,20 @@ export function ClipboardGuardCard() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void update(!status.enabled, status.autoClearSeconds, status.notify)}
-          className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
-            status.enabled
-              ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
-              : "bg-zinc-900 text-zinc-400 ring-1 ring-zinc-800 hover:text-zinc-200"
-          }`}
-        >
-          {status.enabled ? "Enabled" : "Disabled"}
-        </button>
+        <label className="flex cursor-pointer items-center gap-2 rounded-full border border-zinc-800 bg-black/60 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-cyan-500/40">
+          <input
+            type="checkbox"
+            checked={status.enabled}
+            disabled={busy}
+            onChange={(e) =>
+              void update(e.target.checked, status.autoClearSeconds, status.notify)
+            }
+            className="accent-cyan-400"
+          />
+          <span className={status.enabled ? "text-emerald-300" : "text-zinc-400"}>
+            {status.enabled ? "Enabled" : "Disabled"}
+          </span>
+        </label>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/50 px-4 py-3 text-xs">

@@ -301,7 +301,10 @@ pub fn run() {
             app.manage(port_watcher);
             port_monitor::spawn_watcher(app.handle().clone());
             app.manage(ssh_agent::SshAgentManager::new(app.handle().clone()));
-            app.manage(clipboard_guard::ClipboardGuardState::start(app.handle().clone()));
+            app.manage(clipboard_guard::ClipboardGuardState::start(
+                app.handle().clone(),
+                app_data_dir.clone(),
+            ));
             let dms = dead_mans_switch::DeadMansSwitchState::load(app_data_dir.clone());
             app.manage(dms);
             dead_mans_switch::spawn_watcher(app.handle().clone());
