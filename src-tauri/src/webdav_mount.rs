@@ -66,6 +66,10 @@ pub struct MountedDiskManager {
 
 impl MountedDiskManager {
     pub fn new() -> Self {
+        #[cfg(target_os = "windows")]
+        thread::spawn(|| {
+            cleanup_stale_explorer_state(&[]);
+        });
         let mgr = Self::default();
         let mounts_ref = Arc::clone(&mgr.mounts);
         thread::spawn(move || loop {
@@ -231,16 +235,23 @@ impl MountedDiskManager {
     }
 
     pub fn dismount(&self, mount_id: &str) -> Result<()> {
-        let entry = {
+        let (entry, active_mounts) = {
             let mut guard = self
                 .mounts
                 .lock()
                 .map_err(|_| YeCryptError::PqcError("Mounted disk manager poisoned".into()))?;
-            guard.remove(mount_id)
+            let removed = guard.remove(mount_id);
+            let active: Vec<(String, Option<String>, u16)> = guard
+                .values()
+                .map(|e| (e.mount_id.clone(), e.drive_letter.clone(), e.port))
+                .collect();
+            (removed, active)
         };
         if let Some(e) = entry {
             teardown_entry(e);
         }
+        #[cfg(target_os = "windows")]
+        cleanup_stale_explorer_state(&active_mounts);
         Ok(())
     }
 
@@ -256,6 +267,8 @@ impl MountedDiskManager {
         for e in entries {
             teardown_entry(e);
         }
+        #[cfg(target_os = "windows")]
+        cleanup_stale_explorer_state(&[]);
         Ok(count)
     }
 
@@ -381,49 +394,153 @@ fn entry_to_info(entry: &MountedEntry) -> Result<MountedDiskInfo> {
 }
 
 fn teardown_entry(entry: MountedEntry) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(drv) = &entry.drive_letter {
+            force_disconnect_drive_letter(drv);
+            let url = format!("http://127.0.0.1:{}/{}/", entry.port, entry.share_name);
+            let _ = silent_cmd("net")
+                .args(["use", &url, "/delete", "/y"])
+                .output();
+            for mp_key in [
+                format!(
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
+                    entry.port, entry.share_name
+                ),
+                format!(
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#DavWWWRoot#{}",
+                    entry.port, entry.share_name
+                ),
+            ] {
+                let _ = silent_cmd("reg")
+                    .args(["delete", &mp_key, "/f"])
+                    .output();
+            }
+            let letter = drv.trim_end_matches(':');
+            let drv_key = format!(
+                r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}"
+            );
+            let _ = silent_cmd("reg")
+                .args(["delete", &drv_key, "/f"])
+                .output();
+        }
+        unregister_explorer_namespace(&entry.mount_id);
+    }
     entry.stop_flag.store(true, Ordering::SeqCst);
     let _ = TcpStream::connect(format!("127.0.0.1:{}", entry.port));
-    if entry.explorer_mounted {
-        if let Some(drv) = &entry.drive_letter {
-            #[cfg(target_os = "windows")]
-            {
-                let _ = std::process::Command::new("net")
-                    .args(["use", drv, "/delete", "/y"])
-                    .output();
-                let url = format!("http://127.0.0.1:{}/{}/", entry.port, entry.share_name);
-                let _ = std::process::Command::new("net")
-                    .args(["use", &url, "/delete", "/y"])
-                    .output();
-                for mp_key in [
-                    format!(
-                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
-                        entry.port, entry.share_name
-                    ),
-                    format!(
-                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#DavWWWRoot#{}",
-                        entry.port, entry.share_name
-                    ),
-                ] {
-                    let _ = std::process::Command::new("reg")
-                        .args(["delete", &mp_key, "/f"])
-                        .output();
-                }
-                let letter = drv.trim_end_matches(':');
-                let drv_key = format!(
-                    r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}"
-                );
-                let _ = std::process::Command::new("reg")
-                    .args(["delete", &drv_key, "/f"])
-                    .output();
-                unregister_explorer_namespace(&entry.mount_id);
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = drv;
-            }
-        }
+}
+
+#[cfg(target_os = "windows")]
+fn silent_cmd(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new(program);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+#[cfg(target_os = "windows")]
+fn force_disconnect_drive_letter(drive: &str) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "mpr")]
+    extern "system" {
+        fn WNetCancelConnection2W(lp_name: *const u16, dw_flags: u32, f_force: i32) -> u32;
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHChangeNotify(
+            w_event_id: i32,
+            u_flags: u32,
+            dw_item1: *const core::ffi::c_void,
+            dw_item2: *const core::ffi::c_void,
+        );
+    }
+
+    const CONNECT_UPDATE_PROFILE: u32 = 0x0000_0001;
+    const SHCNE_DRIVEREMOVED: i32 = 0x0000_0100;
+    const SHCNF_PATHW: u32 = 0x0005;
+    const SHCNF_FLUSH: u32 = 0x1000;
+
+    let norm = drive.trim().trim_end_matches('\\').to_uppercase();
+    let drv = if norm.ends_with(':') {
+        norm
+    } else {
+        format!("{norm}:")
+    };
+    let wide_drv: Vec<u16> = OsStr::new(&drv).encode_wide().chain(Some(0)).collect();
+    unsafe {
+        let _ = WNetCancelConnection2W(wide_drv.as_ptr(), CONNECT_UPDATE_PROFILE, 1);
+    }
+    let _ = silent_cmd("net")
+        .args(["use", &drv, "/delete", "/y"])
+        .output();
+
+    let root = format!("{drv}\\");
+    let wide_root: Vec<u16> = OsStr::new(&root).encode_wide().chain(Some(0)).collect();
+    unsafe {
+        SHChangeNotify(
+            SHCNE_DRIVEREMOVED,
+            SHCNF_PATHW | SHCNF_FLUSH,
+            wide_root.as_ptr() as *const core::ffi::c_void,
+            std::ptr::null(),
+        );
     }
 }
+
+#[cfg(target_os = "windows")]
+fn notify_explorer_namespace_changed() {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetSpecialFolderLocation(
+            hwnd: isize,
+            csidl: i32,
+            ppidl: *mut *mut core::ffi::c_void,
+        ) -> i32;
+        fn SHChangeNotify(
+            w_event_id: i32,
+            u_flags: u32,
+            dw_item1: *const core::ffi::c_void,
+            dw_item2: *const core::ffi::c_void,
+        );
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(pv: *mut core::ffi::c_void);
+    }
+
+    const CSIDL_DESKTOP: i32 = 0x0000;
+    const CSIDL_DRIVES: i32 = 0x0011;
+    const SHCNE_UPDATEDIR: i32 = 0x0000_1000;
+    const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+    const SHCNF_IDLIST: u32 = 0x0000;
+    const SHCNF_FLUSH: u32 = 0x1000;
+
+    unsafe {
+        for csidl in [CSIDL_DESKTOP, CSIDL_DRIVES] {
+            let mut pidl: *mut core::ffi::c_void = std::ptr::null_mut();
+            if SHGetSpecialFolderLocation(0, csidl, &mut pidl) == 0 && !pidl.is_null() {
+                SHChangeNotify(
+                    SHCNE_UPDATEDIR,
+                    SHCNF_IDLIST | SHCNF_FLUSH,
+                    pidl,
+                    std::ptr::null(),
+                );
+                CoTaskMemFree(pidl);
+            }
+        }
+        SHChangeNotify(
+            SHCNE_ASSOCCHANGED,
+            SHCNF_IDLIST | SHCNF_FLUSH,
+            std::ptr::null(),
+            std::ptr::null(),
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
+const YECRYPT_CLSID_PREFIX: &str = "{8E4C1B20-4A3D-4F5E-9A10-";
 
 #[cfg(target_os = "windows")]
 fn mount_clsid(mount_id: &str) -> String {
@@ -433,7 +550,7 @@ fn mount_clsid(mount_id: &str) -> String {
         h = h.wrapping_mul(0x100000001b3);
     }
     let tail = h & 0xffff_ffff_ffff;
-    format!("{{8E4C1B20-4A3D-4F5E-9A10-{tail:012X}}}")
+    format!("{YECRYPT_CLSID_PREFIX}{tail:012X}}}")
 }
 
 #[cfg(target_os = "windows")]
@@ -450,7 +567,159 @@ fn reg_set(key: &str, name: Option<&str>, kind: &str, val: &str) {
     args.push("/d");
     args.push(val);
     args.push("/f");
-    let _ = std::process::Command::new("reg").args(&args).output();
+    let _ = silent_cmd("reg").args(&args).output();
+}
+
+#[cfg(target_os = "windows")]
+fn delete_explorer_clsid(clsid: &str) {
+    let clsid_key = format!(r"HKCU\Software\Classes\CLSID\{clsid}");
+    let ns_key = format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{clsid}"
+    );
+    let _ = silent_cmd("reg").args(["delete", &ns_key, "/f"]).output();
+    let _ = silent_cmd("reg").args(["delete", &clsid_key, "/f"]).output();
+}
+
+#[cfg(target_os = "windows")]
+fn cleanup_stale_explorer_state(active_mounts: &[(String, Option<String>, u16)]) {
+    let active_clsids: std::collections::HashSet<String> = active_mounts
+        .iter()
+        .map(|(id, _, _)| mount_clsid(id).to_ascii_uppercase())
+        .collect();
+    let active_drives: std::collections::HashSet<String> = active_mounts
+        .iter()
+        .filter_map(|(_, d, _)| d.as_ref().map(|s| s.trim().trim_end_matches(':').to_ascii_uppercase()))
+        .collect();
+    let active_ports: std::collections::HashSet<u16> = active_mounts
+        .iter()
+        .map(|(_, _, p)| *p)
+        .collect();
+    let mut removed_any = false;
+
+    if let Ok(out) = silent_cmd("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace",
+        ])
+        .output()
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(clsid) = trimmed.rsplit('\\').next() {
+                let upper = clsid.to_ascii_uppercase();
+                if upper.starts_with(YECRYPT_CLSID_PREFIX) && !active_clsids.contains(&upper) {
+                    delete_explorer_clsid(clsid);
+                    removed_any = true;
+                }
+            }
+        }
+    }
+
+    if let Ok(out) = silent_cmd("reg")
+        .args(["query", r"HKCU\Software\Classes\CLSID"])
+        .output()
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(clsid) = trimmed.rsplit('\\').next() {
+                let upper = clsid.to_ascii_uppercase();
+                if upper.starts_with(YECRYPT_CLSID_PREFIX) && !active_clsids.contains(&upper) {
+                    delete_explorer_clsid(clsid);
+                    removed_any = true;
+                }
+            }
+        }
+    }
+
+    // Clean stale Explorer drive labels/icons and force-disconnect orphaned YeCrypt network drives.
+    if let Ok(out) = silent_cmd("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Classes\Applications\Explorer.exe\Drives",
+        ])
+        .output()
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(letter) = trimmed.rsplit('\\').next() {
+                if letter.len() == 1 && letter.chars().all(|c| c.is_ascii_alphabetic()) {
+                    let upper_letter = letter.to_ascii_uppercase();
+                    if !active_drives.contains(&upper_letter) {
+                        let label_key = format!(
+                            r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}\DefaultLabel"
+                        );
+                        if let Ok(lout) = silent_cmd("reg").args(["query", &label_key, "/ve"]).output() {
+                            let ltxt = String::from_utf8_lossy(&lout.stdout);
+                            if ltxt.contains("YeCrypt") {
+                                let drv = format!("{upper_letter}:");
+                                force_disconnect_drive_letter(&drv);
+                                let drv_key = format!(
+                                    r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}"
+                                );
+                                let _ = silent_cmd("reg").args(["delete", &drv_key, "/f"]).output();
+                                removed_any = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Clean any orphaned `net use` WebDAV mappings pointing to 127.0.0.1@<port>.
+    if let Ok(out) = silent_cmd("net").args(["use"]).output() {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            if let Some(idx) = line.find(r"\\127.0.0.1@") {
+                let after = &line[idx + r"\\127.0.0.1@".len()..];
+                let port_str: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                let port_num = port_str.parse::<u16>().ok();
+                let is_active = port_num.is_some_and(|p| active_ports.contains(&p));
+                if !is_active {
+                    for tok in line.split_whitespace() {
+                        if tok.len() == 2 && tok.ends_with(':') && tok.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+                            force_disconnect_drive_letter(tok);
+                            removed_any = true;
+                        } else if tok.starts_with(r"\\127.0.0.1@") {
+                            let _ = silent_cmd("net").args(["use", tok, "/delete", "/y"]).output();
+                            removed_any = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Clean stale MountPoints2 keys for 127.0.0.1@<port>.
+    if let Ok(out) = silent_cmd("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2",
+        ])
+        .output()
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(name) = trimmed.rsplit('\\').next() {
+                if let Some(rest) = name.strip_prefix("##127.0.0.1@") {
+                    let port_str: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    let is_active = port_str.parse::<u16>().ok().is_some_and(|p| active_ports.contains(&p));
+                    if !is_active {
+                        let _ = silent_cmd("reg").args(["delete", trimmed, "/f"]).output();
+                        removed_any = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if removed_any {
+        notify_explorer_namespace_changed();
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -512,30 +781,19 @@ fn register_explorer_namespace(mount_id: &str, target_path: &str, display_label:
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{clsid}"
     );
     reg_set(&ns_key, None, "REG_SZ", display_label);
-    let _ = std::process::Command::new("ie4uinit.exe")
-        .arg("-show")
-        .output();
+    let _ = silent_cmd("ie4uinit.exe").arg("-show").output();
+    notify_explorer_namespace_changed();
 }
 
 #[cfg(target_os = "windows")]
 fn unregister_explorer_namespace(mount_id: &str) {
     let clsid = mount_clsid(mount_id);
-    let clsid_key = format!(r"HKCU\Software\Classes\CLSID\{clsid}");
-    let ns_key = format!(
-        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{clsid}"
-    );
-    let _ = std::process::Command::new("reg")
-        .args(["delete", &ns_key, "/f"])
-        .output();
-    let _ = std::process::Command::new("reg")
-        .args(["delete", &clsid_key, "/f"])
-        .output();
-    let _ = std::process::Command::new("ie4uinit.exe")
-        .arg("-show")
-        .output();
-    let _ = std::process::Command::new("rundll32.exe")
+    delete_explorer_clsid(&clsid);
+    let _ = silent_cmd("ie4uinit.exe").arg("-show").output();
+    let _ = silent_cmd("rundll32.exe")
         .args(["user32.dll,UpdatePerUserSystemParameters"])
         .output();
+    notify_explorer_namespace_changed();
 }
 
 fn sanitize_share_name(label: Option<&str>, kind: DiskVolumeKind) -> String {
@@ -565,7 +823,7 @@ fn try_map_windows_drive(
 ) -> (bool, Option<String>) {
     #[cfg(target_os = "windows")]
     {
-        let out = std::process::Command::new("net")
+        let out = silent_cmd("net")
             .args(["use", drive, webdav_url, "/persistent:no"])
             .output();
         match out {

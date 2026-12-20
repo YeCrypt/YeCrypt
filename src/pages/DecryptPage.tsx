@@ -1034,6 +1034,86 @@ export function DecryptPage() {
         </section>
       )}
 
+      {queue.length === 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800/90 bg-zinc-950/75 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
+              <HardDrive className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-100">
+                Virtual Drive Mount (RAM)
+              </p>
+              <p className="text-[11px] text-zinc-400">
+                Mount in memory without writing decrypted files to disk
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-black/70 px-2.5 py-1">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Drive
+              </span>
+              <Select
+                value={mountDrive}
+                onChange={(e) => setMountDrive(e.target.value)}
+                aria-label="Drive letter"
+                className="border-0 bg-transparent px-1 py-0.5 text-xs font-medium text-zinc-100 focus:outline-none"
+              >
+                {["Z:", "Y:", "X:", "W:", "V:", "M:"].map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-black/70 px-2.5 py-1">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Size
+              </span>
+              <Select
+                value={mountCapacityMib}
+                onChange={(e) => setMountCapacityMib(Number(e.target.value))}
+                aria-label="Virtual partition size in RAM"
+                className="border-0 bg-transparent px-1 py-0.5 text-xs font-medium text-zinc-100 focus:outline-none"
+              >
+                <option value={0}>Auto (file + 64 MiB)</option>
+                <option value={128}>128 MiB</option>
+                <option value={256}>256 MiB</option>
+                <option value={512}>512 MiB</option>
+                <option value={1024}>1 GiB</option>
+                <option value={2048}>2 GiB</option>
+              </Select>
+            </div>
+            <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-black/70 px-2.5 py-1">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Timeout
+              </span>
+              <Select
+                value={mountAutoDismount}
+                onChange={(e) => setMountAutoDismount(Number(e.target.value))}
+                aria-label="Auto-dismount after idle"
+                className="border-0 bg-transparent px-1 py-0.5 text-xs font-medium text-zinc-100 focus:outline-none"
+              >
+                <option value={0}>None</option>
+                <option value={15}>15m idle</option>
+                <option value={30}>30m idle</option>
+                <option value={60}>60m idle</option>
+              </Select>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleMountVirtualDrive()}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3.5 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-40"
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              Mount Drive
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap justify-end gap-2.5">
         {singleArchiveItem && (
           <button
@@ -1056,55 +1136,6 @@ export function DecryptPage() {
             <Eye className="h-4 w-4" />
             Preview in Memory
           </button>
-        )}
-        {queue.length === 1 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1.5">
-            <Select
-              value={mountDrive}
-              onChange={(e) => setMountDrive(e.target.value)}
-              aria-label="Drive letter"
-              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
-            >
-              {["Z:", "Y:", "X:", "W:", "V:", "M:"].map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </Select>
-            <Select
-              value={mountCapacityMib}
-              onChange={(e) => setMountCapacityMib(Number(e.target.value))}
-              aria-label="Virtual partition size in RAM"
-              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
-            >
-              <option value={0}>Auto (file + 64 MiB)</option>
-              <option value={128}>128 MiB</option>
-              <option value={256}>256 MiB</option>
-              <option value={512}>512 MiB</option>
-              <option value={1024}>1 GiB</option>
-              <option value={2048}>2 GiB</option>
-            </Select>
-            <Select
-              value={mountAutoDismount}
-              onChange={(e) => setMountAutoDismount(Number(e.target.value))}
-              aria-label="Auto-dismount after idle"
-              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
-            >
-              <option value={0}>No timeout</option>
-              <option value={15}>15m idle</option>
-              <option value={30}>30m idle</option>
-              <option value={60}>60m idle</option>
-            </Select>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleMountVirtualDrive()}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/30 disabled:opacity-40"
-            >
-              <HardDrive className="h-3.5 w-3.5" />
-              Mount Drive
-            </button>
-          </div>
         )}
         {queue.length === 1 && (
           <button
