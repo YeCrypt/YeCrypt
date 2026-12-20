@@ -19,6 +19,7 @@ use crate::crypto::kdf::derive_argon2id;
 use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord};
 use crate::crypto::shredder::shred_path;
 use crate::error::{Result, YeCryptError};
+use crate::notes::{validate_attachments, ItemAttachment};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PlainPasswordPayload {
@@ -28,6 +29,8 @@ struct PlainPasswordPayload {
     url: String,
     category: String,
     notes: String,
+    #[serde(default)]
+    attachments: Vec<ItemAttachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +106,7 @@ pub struct DecryptedPasswordEntry {
     pub url: String,
     pub category: String,
     pub notes: String,
+    pub attachments: Vec<ItemAttachment>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -284,6 +288,34 @@ impl PasswordVault {
         category: &str,
         notes: &str,
     ) -> Result<PasswordEntryMetadata> {
+        self.save_entry_with_attachments(
+            key_record,
+            entry_passphrase,
+            id_opt,
+            service,
+            username,
+            password,
+            url,
+            category,
+            notes,
+            Vec::new(),
+        )
+    }
+
+    pub fn save_entry_with_attachments(
+        &self,
+        key_record: &StoredKeyRecord,
+        entry_passphrase: &str,
+        id_opt: Option<String>,
+        service: &str,
+        username: &str,
+        password: &str,
+        url: &str,
+        category: &str,
+        notes: &str,
+        attachments: Vec<ItemAttachment>,
+    ) -> Result<PasswordEntryMetadata> {
+        validate_attachments(&attachments)?;
         if service.trim().is_empty() || password.is_empty() {
             return Err(YeCryptError::InvalidPath(
                 "Service name and password are required".into(),
@@ -328,6 +360,7 @@ impl PasswordVault {
             url: url.trim().to_string(),
             category: category.trim().to_string(),
             notes: notes.to_string(),
+            attachments,
         };
         let plain_bytes = Zeroizing::new(
             serde_json::to_vec(&payload).map_err(|e| YeCryptError::Serialization(e.to_string()))?,
@@ -434,6 +467,7 @@ impl PasswordVault {
             url: payload.url,
             category: payload.category,
             notes: payload.notes,
+            attachments: payload.attachments,
             created_at: rec.created_at,
             updated_at: rec.updated_at,
         })

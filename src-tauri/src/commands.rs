@@ -490,17 +490,20 @@ pub async fn save_secure_note(
     title: String,
     category: String,
     content: String,
+    attachments: Option<Vec<crate::notes::ItemAttachment>>,
 ) -> Result<DecryptedNote> {
     let key_record = vault.get(&key_id)?;
     let notes_vault = (*notes).clone();
+    let att = attachments.unwrap_or_default();
     let note = tokio::task::spawn_blocking(move || {
-        notes_vault.save_note(
+        notes_vault.save_note_with_attachments(
             &key_record,
             &note_passphrase,
             note_id.as_deref(),
             &title,
             &category,
             &content,
+            att,
         )
     })
     .await
@@ -580,11 +583,13 @@ pub async fn save_password_entry(
     url: String,
     category: String,
     notes: String,
+    attachments: Option<Vec<crate::notes::ItemAttachment>>,
 ) -> Result<PasswordEntryMetadata> {
     let key_record = vault.get(&key_id)?;
     let pw_vault = (*passwords).clone();
+    let att = attachments.unwrap_or_default();
     let meta = tokio::task::spawn_blocking(move || {
-        pw_vault.save_entry(
+        pw_vault.save_entry_with_attachments(
             &key_record,
             &entry_passphrase,
             entry_id,
@@ -594,12 +599,23 @@ pub async fn save_password_entry(
             &url,
             &category,
             &notes,
+            att,
         )
     })
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
     auto_sync.notify_vault_changed();
     Ok(meta)
+}
+
+#[tauri::command]
+pub fn save_item_attachment(dest_path: String, data_b64: String) -> Result<usize> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let bytes = B64
+        .decode(&data_b64)
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+    std::fs::write(&dest_path, &bytes)?;
+    Ok(bytes.len())
 }
 
 #[tauri::command]

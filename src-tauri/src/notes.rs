@@ -18,11 +18,43 @@ use crate::crypto::kdf::derive_argon2id;
 use crate::crypto::pqc::{hybrid_decapsulate, hybrid_encapsulate, StoredKeyRecord};
 use crate::error::{Result, YeCryptError};
 
+pub const MAX_ATTACHMENT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_ATTACHMENTS_PER_ITEM: usize = 5;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemAttachment {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: usize,
+    pub data_b64: String,
+}
+
+pub fn validate_attachments(attachments: &[ItemAttachment]) -> Result<()> {
+    if attachments.len() > MAX_ATTACHMENTS_PER_ITEM {
+        return Err(YeCryptError::InvalidPath(format!(
+            "At most {MAX_ATTACHMENTS_PER_ITEM} attachments per item are allowed."
+        )));
+    }
+    for att in attachments {
+        if att.size > MAX_ATTACHMENT_BYTES || att.data_b64.len() > MAX_ATTACHMENT_BYTES * 4 / 3 + 16 {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Attachment \"{}\" exceeds the 2 MiB limit.",
+                att.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PlainNotePayload {
     title: String,
     category: String,
     content: String,
+    #[serde(default)]
+    attachments: Vec<ItemAttachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +87,7 @@ pub struct DecryptedNote {
     pub title: String,
     pub category: String,
     pub content: String,
+    pub attachments: Vec<ItemAttachment>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -133,6 +166,28 @@ impl NotesVault {
         category: &str,
         content: &str,
     ) -> Result<DecryptedNote> {
+        self.save_note_with_attachments(
+            key_record,
+            note_passphrase,
+            note_id,
+            title,
+            category,
+            content,
+            Vec::new(),
+        )
+    }
+
+    pub fn save_note_with_attachments(
+        &self,
+        key_record: &StoredKeyRecord,
+        note_passphrase: &str,
+        note_id: Option<&str>,
+        title: &str,
+        category: &str,
+        content: &str,
+        attachments: Vec<ItemAttachment>,
+    ) -> Result<DecryptedNote> {
+        validate_attachments(&attachments)?;
         let mut rng = UnwrapErr(SysRng);
         let id = match note_id {
             Some(existing) if !existing.is_empty() => existing.to_string(),
@@ -165,6 +220,7 @@ impl NotesVault {
             title: title.to_string(),
             category: category.to_string(),
             content: content.to_string(),
+            attachments: attachments.clone(),
         };
         let plain = serde_json::to_vec(&payload)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
@@ -220,6 +276,7 @@ impl NotesVault {
             title: title.to_string(),
             category: category.to_string(),
             content: content.to_string(),
+            attachments,
             created_at,
             updated_at: now,
         })
@@ -306,6 +363,7 @@ impl NotesVault {
             title: payload.title,
             category: payload.category,
             content: payload.content,
+            attachments: payload.attachments,
             created_at: record.created_at,
             updated_at: record.updated_at,
         })

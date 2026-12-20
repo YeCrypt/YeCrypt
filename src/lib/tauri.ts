@@ -77,6 +77,7 @@ import type {
   EnableAtRestResult,
   HelloAvailability,
   HistorySnapshot,
+  ItemAttachment,
   HistoryVerifyResult,
   InMemoryPreviewResult,
   InspectReport,
@@ -309,7 +310,8 @@ export const api = {
     noteId: string | null,
     title: string,
     category: string,
-    content: string
+    content: string,
+    attachments?: ItemAttachment[]
   ) =>
     tracked<DecryptedNote>("Saving a secure note", "/notes", "save_secure_note", {
       keyId,
@@ -318,7 +320,10 @@ export const api = {
       title,
       category,
       content,
+      attachments,
     }),
+  saveItemAttachment: (destPath: string, dataB64: string) =>
+    invoke<number>("save_item_attachment", { destPath, dataB64 }),
   decryptSecureNote: (
     noteId: string,
     keyId: string,
@@ -346,6 +351,7 @@ export const api = {
     url: string;
     category: string;
     notes: string;
+    attachments?: ItemAttachment[];
   }) => tracked<PasswordEntryMetadata>("Saving a password", "/passwords", "save_password_entry", params),
   decryptPasswordEntry: (
     entryId: string,

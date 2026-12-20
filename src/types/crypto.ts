@@ -471,12 +471,21 @@ export interface NoteMetadata {
   updatedAt: string;
 }
 
+export interface ItemAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataB64: string;
+}
+
 export interface DecryptedNote {
   id: string;
   keyId: string;
   title: string;
   category: string;
   content: string;
+  attachments?: ItemAttachment[];
   createdAt: string;
   updatedAt: string;
 }
@@ -497,6 +506,7 @@ export interface DecryptedPasswordEntry {
   url: string;
   category: string;
   notes: string;
+  attachments?: ItemAttachment[];
   createdAt: string;
   updatedAt: string;
 }

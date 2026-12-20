@@ -26,6 +26,7 @@ import { useProtectedItems } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
 import { DecoyToggle } from "../components/DecoyToggle";
 import { ShareItemButton } from "../components/ShareItemButton";
+import { ItemAttachmentsEditor, ItemAttachmentsList } from "../components/ItemAttachments";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useVaultSession } from "../lib/session";
 import { trackTask } from "../lib/bgTasks";
@@ -34,6 +35,7 @@ import { PasswordHistoryModal } from "../components/PasswordHistoryModal";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   DecryptedPasswordEntry,
+  ItemAttachment,
   KeyPairSummary,
   PasswordEntryMetadata,
 } from "../types/crypto";
@@ -62,6 +64,7 @@ export function PasswordVaultPage() {
   const [url, setUrl] = useState("");
   const [category, setCategory] = useState("Login");
   const [notes, setNotes] = useState("");
+  const [attachments, setAttachments] = useState<ItemAttachment[]>([]);
   const [genOpen, setGenOpen] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -128,6 +131,7 @@ export function PasswordVaultPage() {
     setUrl("");
     setCategory("Login");
     setNotes("");
+    setAttachments([]);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -155,6 +159,7 @@ export function PasswordVaultPage() {
         url: url.trim(),
         category,
         notes,
+        attachments,
       });
       const dec: DecryptedPasswordEntry = {
         id: meta.id,
@@ -165,6 +170,7 @@ export function PasswordVaultPage() {
         url: url.trim(),
         category,
         notes,
+        attachments,
         createdAt: meta.createdAt,
         updatedAt: meta.updatedAt,
       };
@@ -305,6 +311,7 @@ export function PasswordVaultPage() {
     setUrl(dec.url);
     setCategory(dec.category || "Login");
     setNotes(dec.notes);
+    setAttachments(dec.attachments ?? []);
   };
 
   const filteredMetadata = useMemo(() => {
@@ -533,6 +540,8 @@ export function PasswordVaultPage() {
           className="w-full resize-none rounded-xl border border-zinc-800/80 bg-black p-3.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
         />
 
+        <ItemAttachmentsEditor attachments={attachments} onChange={setAttachments} />
+
         <div className="flex justify-end">
           <button
             type="submit"
@@ -749,6 +758,11 @@ export function PasswordVaultPage() {
                         >
                           {dec.notes}
                         </p>
+                      </div>
+                    )}
+                    {dec.attachments && dec.attachments.length > 0 && (
+                      <div className="md:col-span-2">
+                        <ItemAttachmentsList attachments={dec.attachments} blurred={privacyBlur} />
                       </div>
                     )}
                   </div>

@@ -435,6 +435,7 @@ pub fn run() {
             commands::verify_signature,
             commands::list_notes_metadata,
             commands::save_secure_note,
+            commands::save_item_attachment,
             commands::decrypt_secure_note,
             commands::delete_secure_note,
             commands::clear_secure_notes,

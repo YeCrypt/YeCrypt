@@ -21,10 +21,11 @@ import { useProtectedItems } from "../lib/protectedItems";
 import { useDecoys } from "../lib/decoys";
 import { DecoyToggle } from "../components/DecoyToggle";
 import { ShareItemButton } from "../components/ShareItemButton";
+import { ItemAttachmentsEditor, ItemAttachmentsList } from "../components/ItemAttachments";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
-import type { DecryptedNote, KeyPairSummary, NoteMetadata } from "../types/crypto";
+import type { DecryptedNote, ItemAttachment, KeyPairSummary, NoteMetadata } from "../types/crypto";
 
 export function NotesPage() {
   const [showForm, setShowForm] = useState(false);
@@ -41,6 +42,7 @@ export function NotesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [category, setCategory] = useState("Recovery");
   const [content, setContent] = useState("");
+  const [attachments, setAttachments] = useState<ItemAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const confirmMaster = useMasterConfirm();
@@ -110,11 +112,13 @@ export function NotesPage() {
         null,
         title.trim(),
         category,
-        content
+        content,
+        attachments
       );
       setUnlockedNotes((prev) => ({ ...prev, [saved.id]: saved }));
       setTitle("");
       setContent("");
+      setAttachments([]);
       setShowForm(false);
       await loadAll();
     } catch (err) {
@@ -311,6 +315,8 @@ export function NotesPage() {
           className="w-full rounded-xl border border-zinc-800/80 bg-black p-3.5 font-mono text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
         />
 
+        <ItemAttachmentsEditor attachments={attachments} onChange={setAttachments} />
+
         <div className="flex justify-end border-t border-zinc-800/60 pt-3">
           <button
             type="submit"
@@ -370,6 +376,9 @@ export function NotesPage() {
                   >
                     {dec.content}
                   </pre>
+                )}
+                {dec && dec.attachments && dec.attachments.length > 0 && (
+                  <ItemAttachmentsList attachments={dec.attachments} blurred={privacyBlur} />
                 )}
 
                 <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
