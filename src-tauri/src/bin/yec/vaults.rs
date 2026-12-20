@@ -7,9 +7,9 @@
 //!   YEC_ENTRY_PASS  per-entry passphrase for notes / passwords / env entries
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
-use std::path::PathBuf;
-use std::process::Command;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use yecrypt_lib::authenticator::AuthenticatorVault;
 use yecrypt_lib::crypto::hasher::{compute_file_hashes, verify_checksum_manifest};
@@ -558,6 +558,246 @@ fn pick_env_entry(
     }
 }
 
+#[derive(Default, Clone, Debug)]
+struct EnvProfileConfig {
+    project: Option<String>,
+    environment: Option<String>,
+    key: Option<String>,
+    mask: Option<bool>,
+    only: Option<Vec<String>>,
+}
+
+fn unquote_toml_val(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if (trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2)
+        || (trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2)
+    {
+        trimmed[1..trimmed.len() - 1].to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn parse_toml_string_array(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    let inner = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    inner
+        .split(',')
+        .map(unquote_toml_val)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn parse_yec_env_toml(content: &str, profile: Option<&str>) -> Result<EnvProfileConfig> {
+    let mut base = EnvProfileConfig::default();
+    let mut profiles: HashMap<String, EnvProfileConfig> = HashMap::new();
+    let mut current_section: Option<String> = None;
+
+    for raw_line in content.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let sec = line[1..line.len() - 1].trim();
+            if let Some(p) = sec.strip_prefix("profiles.") {
+                let p_name = unquote_toml_val(p);
+                current_section = Some(p_name.clone());
+                profiles.entry(p_name).or_default();
+            } else if let Some(p) = sec.strip_prefix("profile.") {
+                let p_name = unquote_toml_val(p);
+                current_section = Some(p_name.clone());
+                profiles.entry(p_name).or_default();
+            } else if sec == "default" {
+                current_section = None;
+            } else {
+                current_section = Some(sec.to_string());
+                profiles.entry(sec.to_string()).or_default();
+            }
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        let target = match &current_section {
+            Some(sec) => profiles.entry(sec.clone()).or_default(),
+            None => &mut base,
+        };
+        match key {
+            "project" | "group" => target.project = Some(unquote_toml_val(val)),
+            "environment" | "env" => target.environment = Some(unquote_toml_val(val)),
+            "key" => target.key = Some(unquote_toml_val(val)),
+            "mask" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    target.mask = Some(b);
+                }
+            }
+            "only" => {
+                let items = parse_toml_string_array(val);
+                if !items.is_empty() {
+                    target.only = Some(items);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(p) = profile {
+        let prof = profiles.remove(p).ok_or_else(|| {
+            YeCryptError::InvalidPath(format!("Profile '{p}' not found in .yec-env.toml"))
+        })?;
+        Ok(EnvProfileConfig {
+            project: prof.project.or(base.project),
+            environment: prof.environment.or(base.environment),
+            key: prof.key.or(base.key),
+            mask: prof.mask.or(base.mask),
+            only: prof.only.or(base.only),
+        })
+    } else {
+        Ok(base)
+    }
+}
+
+fn find_yec_env_toml(explicit: Option<&str>) -> Result<Option<PathBuf>> {
+    if let Some(p) = explicit {
+        let pb = PathBuf::from(p);
+        if !pb.exists() {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Config file not found: {}",
+                pb.display()
+            )));
+        }
+        return Ok(Some(pb));
+    }
+    let mut dir: Option<&Path> = None;
+    let cwd = std::env::current_dir().ok();
+    if let Some(ref c) = cwd {
+        dir = Some(c.as_path());
+    }
+    while let Some(d) = dir {
+        let candidate = d.join(".yec-env.toml");
+        if candidate.is_file() {
+            return Ok(Some(candidate));
+        }
+        dir = d.parent();
+    }
+    Ok(None)
+}
+
+fn mask_secrets_in_line(line: &str, secrets: &[String]) -> String {
+    let mut out = line.to_string();
+    for secret in secrets {
+        if secret.len() >= 4 && out.contains(secret.as_str()) {
+            out = out.replace(secret.as_str(), "***REDACTED***");
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_dotenv_named_pipe(dotenv_bytes: Vec<u8>) -> Result<(String, std::thread::JoinHandle<()>)> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateNamedPipeW(
+            lpName: *const u16,
+            dwOpenMode: u32,
+            dwPipeMode: u32,
+            nMaxInstances: u32,
+            nOutBufferSize: u32,
+            nInBufferSize: u32,
+            nDefaultTimeOut: u32,
+            lpSecurityAttributes: *mut core::ffi::c_void,
+        ) -> isize;
+        fn ConnectNamedPipe(hNamedPipe: isize, lpOverlapped: *mut core::ffi::c_void) -> i32;
+        fn WriteFile(
+            hFile: isize,
+            lpBuffer: *const u8,
+            nNumberOfBytesToWrite: u32,
+            lpNumberOfBytesWritten: *mut u32,
+            lpOverlapped: *mut core::ffi::c_void,
+        ) -> i32;
+        fn FlushFileBuffers(hFile: isize) -> i32;
+        fn DisconnectNamedPipe(hNamedPipe: isize) -> i32;
+        fn CloseHandle(hObject: isize) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    const PIPE_ACCESS_OUTBOUND: u32 = 0x00000002;
+    const PIPE_TYPE_BYTE: u32 = 0x00000000;
+    const PIPE_WAIT: u32 = 0x00000000;
+    const INVALID_HANDLE_VALUE: isize = -1;
+    const ERROR_PIPE_CONNECTED: u32 = 535;
+
+    let pipe_name = format!(
+        r"\\.\pipe\yec-env-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let wide: Vec<u16> = OsStr::new(&pipe_name).encode_wide().chain(Some(0)).collect();
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide.as_ptr(),
+            PIPE_ACCESS_OUTBOUND,
+            PIPE_TYPE_BYTE | PIPE_WAIT,
+            1,
+            dotenv_bytes.len().max(4096) as u32,
+            0,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(YeCryptError::Io(std::io::Error::last_os_error()));
+    }
+
+    let handle_val = handle as usize;
+    let jh = std::thread::spawn(move || {
+        let h = handle_val as isize;
+        let connected = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) };
+        if connected != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED {
+            let mut written: u32 = 0;
+            let mut offset = 0;
+            while offset < dotenv_bytes.len() {
+                let chunk = &dotenv_bytes[offset..];
+                let ok = unsafe {
+                    WriteFile(
+                        h,
+                        chunk.as_ptr(),
+                        chunk.len() as u32,
+                        &mut written,
+                        std::ptr::null_mut(),
+                    )
+                };
+                if ok == 0 || written == 0 {
+                    break;
+                }
+                offset += written as usize;
+            }
+            unsafe {
+                FlushFileBuffers(h);
+                DisconnectNamedPipe(h);
+            }
+        }
+        unsafe {
+            CloseHandle(h);
+        }
+    });
+
+    Ok((pipe_name, jh))
+}
+
 fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
     let (sub, rest) = sub_and_rest(args, "env")?;
     let vault = EnvVault::load(vault_dir.clone())?;
@@ -644,10 +884,42 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
             println!("{}", meta.id);
         }
         "run" => {
-            // yec env run <id | project[/environment]> [--only A,B] [--clean-env] [--dry-run] -- <command> [args...]
-            let a = parse(rest, &values_with(&["--environment", "--only"]), &["--clean-env", "--dry-run"])?;
-            let ctx = Ctx::new(&a, vault_dir);
-            let query = a.pos(0, "<id|project>")?;
+            // yec env run [<id | project[/environment]>] [--profile <name>] [--config <path>] [--only A,B] [--mask|--no-mask] [--env-pipe] [--clean-env] [--dry-run] -- <command> [args...]
+            let a = parse(
+                rest,
+                &values_with(&["--environment", "--only", "--profile", "--config"]),
+                &["--clean-env", "--dry-run", "--mask", "--no-mask", "--env-pipe"],
+            )?;
+            let config_path = find_yec_env_toml(a.opt("--config"))?;
+            let profile_name = a.opt("--profile");
+            let profile_cfg = if let Some(ref cfg_path) = config_path {
+                let raw = std::fs::read_to_string(cfg_path)?;
+                parse_yec_env_toml(&raw, profile_name)?
+            } else if let Some(p) = profile_name {
+                return Err(YeCryptError::InvalidPath(format!(
+                    "--profile '{p}' requested but no .yec-env.toml was found"
+                )));
+            } else {
+                EnvProfileConfig::default()
+            };
+
+            let mut ctx = Ctx::new(&a, vault_dir);
+            if ctx.key_query.is_none() {
+                ctx.key_query = profile_cfg.key.clone();
+            }
+            let query_owned = a
+                .pos
+                .first()
+                .cloned()
+                .or_else(|| profile_cfg.project.clone())
+                .ok_or_else(|| {
+                    YeCryptError::InvalidPath(
+                        "Missing <id|project> (and no project found in .yec-env.toml)".into(),
+                    )
+                })?;
+            let query = query_owned.as_str();
+            let env_filter = a.opt("--environment").or(profile_cfg.environment.as_deref());
+
             let key = ctx.key_record()?;
             let entry_pass = ctx.entry_pass()?;
             let e = match resolve_id(&ids()?, query) {
@@ -659,12 +931,13 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
                             all.push(e);
                         }
                     }
-                    pick_env_entry(all, query, a.opt("--environment"))?
+                    pick_env_entry(all, query, env_filter)?
                 }
             };
             let only: Option<Vec<String>> = a
                 .opt("--only")
-                .map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect());
+                .map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect())
+                .or(profile_cfg.only);
             let vars: Vec<(String, String)> = parse_dotenv(&e.content)
                 .into_iter()
                 .filter(|(k, _)| only.as_ref().map_or(true, |o| o.iter().any(|n| n == k)))
@@ -688,10 +961,47 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
                 return Ok(());
             }
             let (program, program_args) = a.rest.split_first().ok_or_else(|| {
-                YeCryptError::InvalidPath("Usage: yec env run <id|project> -- <command> [args...]".into())
+                YeCryptError::InvalidPath("Usage: yec env run [<id|project>] -- <command> [args...]".into())
             })?;
+
+            let use_pipe = a.flag("--env-pipe");
+            let mut pipe_path: Option<String> = None;
+            #[cfg(target_os = "windows")]
+            let mut _pipe_thread: Option<std::thread::JoinHandle<()>> = None;
+
+            if use_pipe {
+                let mut dotenv_buf = String::new();
+                for (k, v) in &vars {
+                    let escaped = v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+                    dotenv_buf.push_str(&format!("{k}=\"{escaped}\"\n"));
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    let (p, jh) = spawn_dotenv_named_pipe(dotenv_buf.into_bytes())?;
+                    pipe_path = Some(p);
+                    _pipe_thread = Some(jh);
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    return Err(YeCryptError::InvalidPath(
+                        "--env-pipe named pipe mode is only supported on Windows".into(),
+                    ));
+                }
+            }
+
+            let resolved_args: Vec<String> = program_args
+                .iter()
+                .map(|arg| {
+                    if let Some(ref p) = pipe_path {
+                        arg.replace("{env_file}", p)
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect();
+
             let mut command = Command::new(program);
-            command.args(program_args);
+            command.args(&resolved_args);
             if a.flag("--clean-env") {
                 command.env_clear();
                 // Keep the bare minimum a process needs to locate programs and temp space.
@@ -701,15 +1011,74 @@ fn cmd_env(args: &[String], vault_dir: &PathBuf) -> Result<()> {
                     }
                 }
             }
-            for (k, v) in vars {
+            for (k, v) in &vars {
                 command.env(k, v);
+            }
+            if let Some(ref p) = pipe_path {
+                command.env("YEC_ENV_FILE", p);
             }
             // The child must not inherit the vault credentials it does not need.
             for secret in ["YEC_KEY_PASS", "YEC_ENTRY_PASS", "YEC_VAULT_PASSPHRASE"] {
                 command.env_remove(secret);
             }
-            let status = command.status()?;
-            std::process::exit(status.code().unwrap_or(1));
+
+            let should_mask = if a.flag("--no-mask") {
+                false
+            } else if a.flag("--mask") {
+                true
+            } else {
+                profile_cfg.mask.unwrap_or(false)
+            };
+
+            let exit_code = if should_mask {
+                let mut secrets: Vec<String> = vars
+                    .iter()
+                    .map(|(_, v)| v.clone())
+                    .filter(|v| v.len() >= 4)
+                    .collect();
+                secrets.sort_by(|a, b| b.len().cmp(&a.len()));
+                secrets.dedup();
+
+                command.stdout(Stdio::piped()).stderr(Stdio::piped());
+                let mut child = command.spawn()?;
+                let stdout = child.stdout.take();
+                let stderr = child.stderr.take();
+
+                let secrets_out = secrets.clone();
+                let t_out = stdout.map(|out| {
+                    std::thread::spawn(move || {
+                        let reader = BufReader::new(out);
+                        let mut handle = std::io::stdout().lock();
+                        for line in reader.lines().map_while(std::result::Result::ok) {
+                            let masked = mask_secrets_in_line(&line, &secrets_out);
+                            let _ = writeln!(handle, "{masked}");
+                        }
+                    })
+                });
+                let t_err = stderr.map(|err| {
+                    std::thread::spawn(move || {
+                        let reader = BufReader::new(err);
+                        let mut handle = std::io::stderr().lock();
+                        for line in reader.lines().map_while(std::result::Result::ok) {
+                            let masked = mask_secrets_in_line(&line, &secrets);
+                            let _ = writeln!(handle, "{masked}");
+                        }
+                    })
+                });
+
+                let status = child.wait()?;
+                if let Some(t) = t_out {
+                    let _ = t.join();
+                }
+                if let Some(t) = t_err {
+                    let _ = t.join();
+                }
+                status.code().unwrap_or(1)
+            } else {
+                let status = command.status()?;
+                status.code().unwrap_or(1)
+            };
+            std::process::exit(exit_code);
         }
         "rm" => {
             let a = parse(rest, &[], &[])?;
@@ -880,5 +1249,37 @@ mod env_pick_tests {
         // Several environments and none asked for: refuse instead of guessing.
         assert!(pick_env_entry(all(), "shop", None).is_err());
         assert!(pick_env_entry(all(), "nope", None).is_err());
+    }
+
+    #[test]
+    fn parses_yec_env_toml_profiles() {
+        let toml = r#"
+project = "web-app"
+mask = true
+
+[profiles.prod]
+environment = "production"
+key = "prod-key"
+only = ["DB_URL", "API_KEY"]
+"#;
+        let base = super::parse_yec_env_toml(toml, None).unwrap();
+        assert_eq!(base.project.as_deref(), Some("web-app"));
+        assert_eq!(base.mask, Some(true));
+
+        let prod = super::parse_yec_env_toml(toml, Some("prod")).unwrap();
+        assert_eq!(prod.project.as_deref(), Some("web-app"));
+        assert_eq!(prod.environment.as_deref(), Some("production"));
+        assert_eq!(prod.key.as_deref(), Some("prod-key"));
+        assert_eq!(prod.mask, Some(true));
+        assert_eq!(prod.only, Some(vec!["DB_URL".into(), "API_KEY".into()]));
+
+        assert!(super::parse_yec_env_toml(toml, Some("missing")).is_err());
+    }
+
+    #[test]
+    fn masks_secrets_in_output_lines() {
+        let secrets = vec!["super_secret_token".to_string(), "abc".to_string()];
+        let masked = super::mask_secrets_in_line("Connecting with token=super_secret_token and abc", &secrets);
+        assert_eq!(masked, "Connecting with token=***REDACTED*** and abc");
     }
 }
