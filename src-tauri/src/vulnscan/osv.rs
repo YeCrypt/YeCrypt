@@ -142,17 +142,22 @@ pub fn normalize(ecosystem: &str, name: &str) -> String {
 }
 
 pub fn dump_url(ecosystem: &str) -> String {
-    format!("{DUMP_BASE}/{ecosystem}/all.zip")
+    format!("{DUMP_BASE}/{}/all.zip", ecosystem.replace(' ', "%20"))
+}
+
+/// A file-name-safe form of the ecosystem (`GitHub Actions` has a space).
+fn stem(ecosystem: &str) -> String {
+    ecosystem.replace(' ', "_")
 }
 
 fn index_path(dir: &Path, ecosystem: &str) -> PathBuf {
-    dir.join(format!("{ecosystem}.json"))
+    dir.join(format!("{}.json", stem(ecosystem)))
 }
 fn meta_path(dir: &Path, ecosystem: &str) -> PathBuf {
-    dir.join(format!("{ecosystem}.meta.json"))
+    dir.join(format!("{}.meta.json", stem(ecosystem)))
 }
 pub fn zip_part_path(dir: &Path, ecosystem: &str) -> PathBuf {
-    dir.join(format!("{ecosystem}.zip.part"))
+    dir.join(format!("{}.zip.part", stem(ecosystem)))
 }
 
 // ───── severity ─────
@@ -320,6 +325,12 @@ fn entries_of(rec: &OsvRecord, ecosystem: &str) -> Vec<(String, Adv)> {
     out
 }
 
+/// The advisories a single OSV record (as the API serves it) holds for `ecosystem`, as
+/// `(normalized package name, advisory)`.
+pub fn advs_from_record(bytes: &[u8], ecosystem: &str) -> Vec<(String, Adv)> {
+    serde_json::from_slice::<OsvRecord>(bytes).map(|r| entries_of(&r, ecosystem)).unwrap_or_default()
+}
+
 /// Reads an OSV `all.zip` into an index. `progress` gets the number of records read so far.
 pub fn build_index(zip_path: &Path, ecosystem: &str, mut progress: impl FnMut(usize)) -> Result<Index> {
     let file = BufReader::new(File::open(zip_path)?);
@@ -365,7 +376,7 @@ static CACHE: Mutex<Option<CacheMap>> = Mutex::new(None);
 
 pub fn save_index(dir: &Path, index: &Index) -> Result<DbMeta> {
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!("{}.json.tmp", index.ecosystem));
+    let tmp = dir.join(format!("{}.json.tmp", stem(&index.ecosystem)));
     {
         let mut w = BufWriter::new(File::create(&tmp)?);
         serde_json::to_writer(&mut w, index).map_err(|e| YeCryptError::Serialization(e.to_string()))?;
@@ -489,30 +500,30 @@ fn sort_key(e: &(u8, String)) -> Option<&str> {
     if e.0 == 0 && e.1 == "0" { None } else { Some(e.1.as_str()) }
 }
 
-fn range_affects(events: &[(u8, String)], v: &str) -> bool {
+fn range_affects(ecosystem: &str, events: &[(u8, String)], v: &str) -> bool {
     let mut sorted: Vec<&(u8, String)> = events.iter().collect();
     sorted.sort_by(|a, b| {
         match (sort_key(a), sort_key(b)) {
             (None, None) => std::cmp::Ordering::Equal,
             (None, _) => std::cmp::Ordering::Less,
             (_, None) => std::cmp::Ordering::Greater,
-            (Some(x), Some(y)) => version::compare(x, y).then(a.0.cmp(&b.0)),
+            (Some(x), Some(y)) => version::compare_in(ecosystem, x, y).then(a.0.cmp(&b.0)),
         }
     });
     let mut affected = false;
     for (kind, ev) in sorted {
         match kind {
             0 => {
-                if ev == "0" || version::compare(v, ev).is_ge() {
+                if ev == "0" || version::compare_in(ecosystem, v, ev).is_ge() {
                     affected = true;
                 }
             }
             1 => {
-                if version::compare(v, ev).is_ge() {
+                if version::compare_in(ecosystem, v, ev).is_ge() {
                     affected = false;
                 }
             }
-            2 if version::compare(v, ev).is_gt() => affected = false,
+            2 if version::compare_in(ecosystem, v, ev).is_gt() => affected = false,
             _ => {}
         }
     }
@@ -520,22 +531,22 @@ fn range_affects(events: &[(u8, String)], v: &str) -> bool {
 }
 
 /// Whether `version` of the package is inside what the advisory says is vulnerable.
-pub fn is_affected(adv: &Adv, v: &str) -> bool {
+pub fn is_affected(ecosystem: &str, adv: &Adv, v: &str) -> bool {
     adv.versions.iter().any(|x| x == v)
-        || adv.ranges.iter().any(|r| range_affects(r, v))
-        || adv.versions.iter().any(|x| version::compare(x, v).is_eq())
+        || adv.ranges.iter().any(|r| range_affects(ecosystem, r, v))
+        || adv.versions.iter().any(|x| version::compare_in(ecosystem, x, v).is_eq())
 }
 
 /// The versions that fix the advisory and are newer than `installed`, oldest first.
-pub fn fixed_after(adv: &Adv, installed: &str) -> Vec<String> {
+pub fn fixed_after(ecosystem: &str, adv: &Adv, installed: &str) -> Vec<String> {
     let mut fixed: Vec<String> = adv
         .ranges
         .iter()
         .flatten()
-        .filter(|(k, v)| *k == 1 && version::compare(v, installed).is_gt())
+        .filter(|(k, v)| *k == 1 && version::compare_in(ecosystem, v, installed).is_gt())
         .map(|(_, v)| v.clone())
         .collect();
-    fixed.sort_by(|a, b| version::compare(a, b));
+    fixed.sort_by(|a, b| version::compare_in(ecosystem, a, b));
     fixed.dedup();
     fixed
 }
@@ -560,57 +571,57 @@ mod tests {
     #[test]
     fn introduced_and_fixed_window() {
         let a = adv(vec![vec![(0, "1.0.0"), (1, "1.4.2")]], vec![]);
-        assert!(!is_affected(&a, "0.9.9"));
-        assert!(is_affected(&a, "1.0.0"));
-        assert!(is_affected(&a, "1.4.1"));
-        assert!(!is_affected(&a, "1.4.2"));
-        assert!(!is_affected(&a, "2.0.0"));
+        assert!(!is_affected("npm", &a, "0.9.9"));
+        assert!(is_affected("npm", &a, "1.0.0"));
+        assert!(is_affected("npm", &a, "1.4.1"));
+        assert!(!is_affected("npm", &a, "1.4.2"));
+        assert!(!is_affected("npm", &a, "2.0.0"));
     }
 
     #[test]
     fn introduced_zero_covers_everything_before_the_fix() {
         let a = adv(vec![vec![(0, "0"), (1, "2.17.1")]], vec![]);
-        assert!(is_affected(&a, "0.0.1"));
-        assert!(is_affected(&a, "2.14.1"));
-        assert!(!is_affected(&a, "2.17.1"));
+        assert!(is_affected("npm", &a, "0.0.1"));
+        assert!(is_affected("npm", &a, "2.14.1"));
+        assert!(!is_affected("npm", &a, "2.17.1"));
     }
 
     #[test]
     fn several_windows_in_one_range() {
         let a = adv(vec![vec![(0, "1.0"), (1, "1.5"), (0, "2.0"), (1, "2.3")]], vec![]);
-        assert!(is_affected(&a, "1.2"));
-        assert!(!is_affected(&a, "1.7"));
-        assert!(is_affected(&a, "2.1"));
-        assert!(!is_affected(&a, "2.3"));
+        assert!(is_affected("npm", &a, "1.2"));
+        assert!(!is_affected("npm", &a, "1.7"));
+        assert!(is_affected("npm", &a, "2.1"));
+        assert!(!is_affected("npm", &a, "2.3"));
     }
 
     #[test]
     fn last_affected_is_inclusive() {
         let a = adv(vec![vec![(0, "0"), (2, "3.1.0")]], vec![]);
-        assert!(is_affected(&a, "3.1.0"));
-        assert!(!is_affected(&a, "3.1.1"));
+        assert!(is_affected("npm", &a, "3.1.0"));
+        assert!(!is_affected("npm", &a, "3.1.1"));
     }
 
     #[test]
     fn an_unfixed_advisory_affects_every_later_version() {
         let a = adv(vec![vec![(0, "1.0")]], vec![]);
-        assert!(is_affected(&a, "9.9.9"));
-        assert!(!is_affected(&a, "0.5"));
+        assert!(is_affected("npm", &a, "9.9.9"));
+        assert!(!is_affected("npm", &a, "0.5"));
     }
 
     #[test]
     fn explicit_version_lists_match_exactly() {
         let a = adv(vec![], vec!["1.0.0", "1.0.1"]);
-        assert!(is_affected(&a, "1.0.1"));
-        assert!(is_affected(&a, "v1.0.0"));
-        assert!(!is_affected(&a, "1.0.2"));
+        assert!(is_affected("npm", &a, "1.0.1"));
+        assert!(is_affected("npm", &a, "v1.0.0"));
+        assert!(!is_affected("npm", &a, "1.0.2"));
     }
 
     #[test]
     fn fixed_versions_are_only_the_newer_ones() {
         let a = adv(vec![vec![(0, "0"), (1, "1.2.0")], vec![(0, "2.0.0"), (1, "2.0.5")]], vec![]);
-        assert_eq!(fixed_after(&a, "1.1.0"), vec!["1.2.0", "2.0.5"]);
-        assert_eq!(fixed_after(&a, "2.0.1"), vec!["2.0.5"]);
+        assert_eq!(fixed_after("npm", &a, "1.1.0"), vec!["1.2.0", "2.0.5"]);
+        assert_eq!(fixed_after("npm", &a, "2.0.1"), vec!["2.0.5"]);
     }
 
     #[test]
@@ -654,8 +665,8 @@ mod tests {
         assert_eq!(e[0].0, "lodash");
         assert_eq!(e[0].1.severity, "high");
         assert_eq!(e[0].1.aliases, vec!["CVE-2021-1234"]);
-        assert!(is_affected(&e[0].1, "4.17.20"));
-        assert!(!is_affected(&e[0].1, "4.17.21"));
+        assert!(is_affected("npm", &e[0].1, "4.17.20"));
+        assert!(!is_affected("npm", &e[0].1, "4.17.21"));
     }
 
     #[test]
@@ -722,8 +733,8 @@ mod tests {
         save_index(&dir, &index).unwrap();
         let loaded = load(&dir, "crates.io").unwrap().unwrap();
         let advs = loaded.packages.get("time").expect("advisories for time");
-        assert!(advs.iter().any(|a| is_affected(a, "0.1.43")), "time 0.1.43 should be flagged");
-        assert!(advs.iter().all(|a| !is_affected(a, "0.3.36") || a.id != "RUSTSEC-2020-0071"));
+        assert!(advs.iter().any(|a| is_affected("crates.io", a, "0.1.43")), "time 0.1.43 should be flagged");
+        assert!(advs.iter().all(|a| !is_affected("crates.io", a, "0.3.36") || a.id != "RUSTSEC-2020-0071"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

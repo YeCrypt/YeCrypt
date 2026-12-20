@@ -3,15 +3,20 @@
 //! It finds the dependency lists a project's package managers wrote (Cargo.lock, package-lock.json,
 //! poetry.lock, go.mod, pom.xml, ...), reads the exact pinned versions, and checks them against an
 //! offline copy of the OSV advisory database. Nothing about the projects leaves the machine: the
-//! only network traffic is the database download, which the person starts per ecosystem.
+//! only network traffic is the database download, which the person starts per ecosystem. The one
+//! exception is the opt-in online mode (`online.rs`), which sends package names and versions to
+//! osv.dev for a single scan.
 //!
 //! What it is not: it does not read your code to see whether a vulnerable function is actually
 //! called, and it cannot judge a version range it was not given. A clean report means "no known
 //! advisory for the versions pinned in the files that were found", nothing more.
 
+pub mod history;
 pub mod lockfiles;
+pub mod online;
 pub mod osv;
 pub mod version;
+pub mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -47,9 +52,10 @@ pub const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem { id: "SwiftURL", label: "Swift packages" },
     Ecosystem { id: "Julia", label: "Julia General registry" },
     Ecosystem { id: "ConanCenter", label: "ConanCenter (C / C++)" },
+    Ecosystem { id: "GitHub Actions", label: "GitHub Actions (workflows)" },
 ];
 
-fn ecosystem(id: &str) -> Option<&'static Ecosystem> {
+pub fn ecosystem(id: &str) -> Option<&'static Ecosystem> {
     ECOSYSTEMS.iter().find(|e| e.id == id)
 }
 
@@ -96,6 +102,9 @@ pub struct Finding {
     pub cvss: Option<f32>,
     pub malware: bool,
     pub fixed_in: Vec<String>,
+    /// Not in the previous scan of this folder (and its database was then available).
+    #[serde(default)]
+    pub is_new: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -123,6 +132,17 @@ pub struct VulnReport {
     pub findings: Vec<Finding>,
     /// Things the person should know about the result (files too large, limits reached...).
     pub notes: Vec<String>,
+    /// When the previous scan of this folder ran, if there was one.
+    #[serde(default)]
+    pub previous_scan: Option<String>,
+    #[serde(default)]
+    pub new_count: usize,
+    /// Findings of the previous scan that are gone now.
+    #[serde(default)]
+    pub resolved: usize,
+    /// The advisories came from osv.dev instead of the local databases.
+    #[serde(default)]
+    pub online: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,7 +182,7 @@ fn is_ignored(name: &str) -> bool {
     IGNORED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
 }
 
-fn severity_rank(s: &str) -> u8 {
+pub fn severity_rank(s: &str) -> u8 {
     match s {
         "critical" => 4,
         "high" => 3,
@@ -182,6 +202,12 @@ struct Seen {
 
 /// Scans the project under `root` against the databases in `db_dir`.
 pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
+    scan_project_with(root, db_dir, false)
+}
+
+/// `online` asks osv.dev instead of the local databases, which sends the package names and versions
+/// found to that service. Only an explicit request from the person may turn it on.
+pub fn scan_project_with(root: &Path, db_dir: &Path, online: bool) -> Result<VulnReport> {
     if !root.is_dir() {
         return Err(YeCryptError::InvalidPath(root.display().to_string()));
     }
@@ -262,15 +288,28 @@ pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
     }
     let mut ecosystems = Vec::new();
     let mut indexes: HashMap<String, Option<std::sync::Arc<osv::Index>>> = HashMap::new();
+    let mut online_found: HashMap<online::Query, Vec<osv::Adv>> = HashMap::new();
+    if online {
+        let queries: Vec<online::Query> = seen
+            .iter()
+            .map(|((eco, _, ver), s)| online::Query { ecosystem: eco.clone(), name: s.name.clone(), version: ver.clone() })
+            .collect();
+        if !queries.is_empty() {
+            let looked = online::lookup(&queries, |_, _| {})?;
+            online_found = looked.found;
+            notes.extend(looked.notes);
+        }
+        notes.push("Advisories came from osv.dev: the names and versions of your packages were sent to that service.".into());
+    }
     for (eco, count) in &per_eco {
         let meta = osv::meta(db_dir, eco);
-        let idx = osv::load(db_dir, eco)?;
+        let idx = if online { None } else { osv::load(db_dir, eco)? };
         ecosystems.push(EcosystemSummary {
             id: eco.clone(),
             label: ecosystem(eco).map(|e| e.label.to_string()).unwrap_or_else(|| eco.clone()),
             packages: *count,
-            db_ready: idx.is_some(),
-            db_updated: meta.as_ref().map(|m| m.fetched_at.clone()),
+            db_ready: online || idx.is_some(),
+            db_updated: if online { Some(chrono::Utc::now().to_rfc3339()) } else { meta.as_ref().map(|m| m.fetched_at.clone()) },
             advisories: meta.as_ref().map(|m| m.advisories).unwrap_or(0),
         });
         indexes.insert(eco.clone(), idx);
@@ -278,8 +317,21 @@ pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
 
     let mut findings = Vec::new();
     for ((eco, norm, ver), s) in &seen {
-        let Some(Some(index)) = indexes.get(eco) else { continue };
-        let Some(advs) = index.packages.get(norm) else { continue };
+        let from_osv;
+        let advs: &Vec<osv::Adv> = if online {
+            let q = online::Query { ecosystem: eco.clone(), name: s.name.clone(), version: ver.clone() };
+            match online_found.get(&q) {
+                Some(a) => {
+                    from_osv = a;
+                    from_osv
+                }
+                None => continue,
+            }
+        } else {
+            let Some(Some(index)) = indexes.get(eco) else { continue };
+            let Some(advs) = index.packages.get(norm) else { continue };
+            advs
+        };
         let dev = if s.any_prod {
             Some(false)
         } else if s.any_dev && !s.any_unknown {
@@ -289,7 +341,7 @@ pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
         };
         let mut done: Vec<&str> = Vec::new();
         for adv in advs {
-            if done.contains(&adv.id.as_str()) || !osv::is_affected(adv, ver) {
+            if done.contains(&adv.id.as_str()) || (!online && !osv::is_affected(eco, adv, ver)) {
                 continue;
             }
             done.push(&adv.id);
@@ -308,7 +360,8 @@ pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
                 severity: adv.severity.clone(),
                 cvss: adv.cvss,
                 malware: adv.malware,
-                fixed_in: osv::fixed_after(adv, ver),
+                fixed_in: osv::fixed_after(eco, adv, ver),
+                is_new: false,
             });
         }
     }
@@ -359,6 +412,10 @@ pub fn scan_project(root: &Path, db_dir: &Path) -> Result<VulnReport> {
         counts,
         findings,
         notes,
+        previous_scan: None,
+        new_count: 0,
+        resolved: 0,
+        online,
     })
 }
 
@@ -434,7 +491,7 @@ pub fn coverage() -> Vec<LanguageCoverage> {
 
 // ───── Markdown export ─────
 
-fn markdown(r: &VulnReport) -> String {
+pub fn markdown(r: &VulnReport) -> String {
     let mut s = String::new();
     s.push_str(&format!("# Dependency vulnerability report\n\n- Project: `{}`\n- Scanned: {}\n", r.root, r.scanned_at));
     s.push_str(&format!(
@@ -482,7 +539,7 @@ fn markdown(r: &VulnReport) -> String {
 
 // ───── commands ─────
 
-fn status_of(dir: &Path, e: &Ecosystem) -> DbStatus {
+pub fn status_of(dir: &Path, e: &Ecosystem) -> DbStatus {
     let meta = osv::meta(dir, e.id);
     DbStatus {
         id: e.id.to_string(),
@@ -496,9 +553,14 @@ fn status_of(dir: &Path, e: &Ecosystem) -> DbStatus {
 }
 
 #[tauri::command]
-pub async fn vuln_scan_project(paths: State<'_, ActiveVaultPaths>, root_dir: String) -> Result<VulnReport> {
+pub async fn vuln_scan_project(
+    paths: State<'_, ActiveVaultPaths>,
+    root_dir: String,
+    online: Option<bool>,
+) -> Result<VulnReport> {
+    let online = online.unwrap_or(false);
     let dir = db_dir(&paths);
-    tauri::async_runtime::spawn_blocking(move || scan_project(Path::new(&root_dir), &dir))
+    tauri::async_runtime::spawn_blocking(move || watch::scan_and_record(Path::new(&root_dir), &dir, online))
         .await
         .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
@@ -512,6 +574,29 @@ pub fn vuln_db_status(paths: State<'_, ActiveVaultPaths>) -> Vec<DbStatus> {
 #[tauri::command]
 pub fn vuln_coverage() -> Vec<LanguageCoverage> {
     coverage()
+}
+
+/// Downloads and indexes one ecosystem's database. `emit(stage, percent, detail)` reports progress.
+pub fn update_db(dir: &Path, id: &str, emit: impl Fn(&str, u8, String)) -> Result<osv::DbMeta> {
+    let part = osv::zip_part_path(dir, id);
+    emit("downloading", 0, "Connecting to osv.dev".into());
+    let result = (|| {
+        osv::download(id, &part, |got, total| {
+            let percent = total.filter(|t| *t > 0).map(|t| (got * 100 / t).min(100) as u8).unwrap_or(0);
+            let mb = got as f64 / 1_048_576.0;
+            emit("downloading", percent, format!("{mb:.1} MiB"));
+        })?;
+        emit("indexing", 0, "Reading advisories".into());
+        let index = osv::build_index(&part, id, |n| emit("indexing", 50, format!("{n} advisories read")))?;
+        emit("indexing", 90, "Saving the index".into());
+        osv::save_index(dir, &index)
+    })();
+    let _ = fs::remove_file(&part);
+    match &result {
+        Ok(meta) => emit("done", 100, format!("{} advisories", meta.advisories)),
+        Err(err) => emit("error", 0, err.to_string()),
+    }
+    result
 }
 
 /// Downloads and indexes the OSV database for each ecosystem, reporting progress as events.
@@ -537,27 +622,7 @@ pub async fn download_vuln_db(
                     DbProgress { ecosystem: e.id.to_string(), stage: stage.to_string(), percent, detail },
                 );
             };
-            let part = osv::zip_part_path(&dir, e.id);
-            emit("downloading", 0, "Connecting to osv.dev".into());
-            let result = (|| {
-                osv::download(e.id, &part, |got, total| {
-                    let percent = total.filter(|t| *t > 0).map(|t| (got * 100 / t).min(100) as u8).unwrap_or(0);
-                    let mb = got as f64 / 1_048_576.0;
-                    emit("downloading", percent, format!("{mb:.1} MiB"));
-                })?;
-                emit("indexing", 0, "Reading advisories".into());
-                let index = osv::build_index(&part, e.id, |n| emit("indexing", 50, format!("{n} advisories read")))?;
-                emit("indexing", 90, "Saving the index".into());
-                osv::save_index(&dir, &index)
-            })();
-            let _ = fs::remove_file(&part);
-            match result {
-                Ok(meta) => emit("done", 100, format!("{} advisories", meta.advisories)),
-                Err(err) => {
-                    emit("error", 0, err.to_string());
-                    return Err(err);
-                }
-            }
+            update_db(&dir, e.id, emit)?;
         }
         Ok(ECOSYSTEMS.iter().map(|e| status_of(&dir, e)).collect())
     })
@@ -617,6 +682,65 @@ mod tests {
             malware: false,
             ranges: vec![vec![(0, "0".into()), (1, "4.17.21".into())]],
             versions: vec![],
+        }
+    }
+
+    #[test]
+    fn a_second_scan_marks_what_is_new_and_counts_what_was_fixed() {
+        let root = temp("hist-proj");
+        let db = temp("hist-db");
+        let lock = |v: &str| format!(r#"{{"lockfileVersion":3,"packages":{{"":{{}},"node_modules/lodash":{{"version":"{v}","resolved":"https://r/x.tgz"}}}}}}"#);
+        fs::write(root.join("package-lock.json"), lock("4.17.20")).unwrap();
+        osv::save_index(&db, &index_with("npm", "lodash", lodash_adv())).unwrap();
+
+        // First scan: there is no reference yet, so nothing can be called new.
+        let first = watch::scan_and_record(&root, &db, false).unwrap();
+        assert_eq!(first.findings.len(), 1);
+        assert_eq!((first.new_count, first.resolved), (0, 0));
+        assert!(first.previous_scan.is_none());
+
+        // Same project again: still nothing new.
+        let again = watch::scan_and_record(&root, &db, false).unwrap();
+        assert_eq!(again.new_count, 0);
+        assert!(again.previous_scan.is_some());
+
+        // Upgrading fixes it: one finding resolved.
+        fs::write(root.join("package-lock.json"), lock("4.17.21")).unwrap();
+        let fixed = watch::scan_and_record(&root, &db, false).unwrap();
+        assert_eq!((fixed.findings.len(), fixed.resolved), (0, 1));
+
+        // Downgrading brings it back, and now it is new.
+        fs::write(root.join("package-lock.json"), lock("4.17.20")).unwrap();
+        let back = watch::scan_and_record(&root, &db, false).unwrap();
+        assert_eq!(back.new_count, 1);
+        assert!(back.findings[0].is_new);
+
+        // Another folder has its own history.
+        let other = temp("hist-other");
+        fs::write(other.join("package-lock.json"), lock("4.17.20")).unwrap();
+        assert_eq!(watch::scan_and_record(&other, &db, false).unwrap().new_count, 0);
+        for d in [&root, &db, &other] {
+            let _ = fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn an_ecosystem_that_gains_a_database_later_does_not_flood_with_new_findings() {
+        let root = temp("late-proj");
+        let db = temp("late-db");
+        fs::write(
+            root.join("package-lock.json"),
+            r#"{"lockfileVersion":3,"packages":{"":{},"node_modules/lodash":{"version":"4.17.20","resolved":"https://r/x.tgz"}}}"#,
+        )
+        .unwrap();
+        let first = watch::scan_and_record(&root, &db, false).unwrap();
+        assert!(first.findings.is_empty(), "no database yet");
+        osv::save_index(&db, &index_with("npm", "lodash", lodash_adv())).unwrap();
+        let second = watch::scan_and_record(&root, &db, false).unwrap();
+        assert_eq!(second.findings.len(), 1);
+        assert_eq!(second.new_count, 0, "it could not have been seen before: not announced as new");
+        for d in [&root, &db] {
+            let _ = fs::remove_dir_all(d);
         }
     }
 
@@ -704,7 +828,7 @@ mod tests {
         assert!(list.iter().all(|c| matches!(c.status, "scanned" | "partial" | "none")));
         assert_eq!(list.iter().filter(|c| c.status != "none").count(), 25);
         // Every ecosystem a parser can emit must have a database to download.
-        for eco in ["npm", "PyPI", "crates.io", "Go", "Maven", "NuGet", "RubyGems", "Packagist", "Pub", "Hex", "Hackage", "CRAN", "Bioconductor", "SwiftURL", "Julia", "ConanCenter"] {
+        for eco in ["npm", "PyPI", "crates.io", "Go", "Maven", "NuGet", "RubyGems", "Packagist", "Pub", "Hex", "Hackage", "CRAN", "Bioconductor", "SwiftURL", "Julia", "ConanCenter", "GitHub Actions"] {
             assert!(ecosystem(eco).is_some(), "{eco}");
         }
     }

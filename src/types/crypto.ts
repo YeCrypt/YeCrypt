@@ -262,6 +262,7 @@ export interface NotifyConfig {
   rotationDue: boolean;
   failedUnlocks: boolean;
   jobsFinished: boolean;
+  vulnFound: boolean;
 }
 
 export interface IntegrityFile {
@@ -1487,6 +1488,8 @@ export interface VulnFinding {
   cvss: number | null;
   malware: boolean;
   fixedIn: string[];
+  /** Not in the previous scan of this folder. */
+  isNew: boolean;
 }
 
 export interface VulnLockfileInfo {
@@ -1517,6 +1520,30 @@ export interface VulnReport {
   counts: { critical: number; high: number; moderate: number; low: number; unknown: number; malware: number };
   findings: VulnFinding[];
   notes: string[];
+  previousScan: string | null;
+  newCount: number;
+  /** Findings of the previous scan that are gone now. */
+  resolved: number;
+  /** The advisories came from osv.dev instead of the local databases. */
+  online: boolean;
+}
+
+export interface VulnWatchEntry {
+  root: string;
+  addedAt: string;
+  lastChecked: string | null;
+  vulnerablePackages: number;
+  newFindings: number;
+  lastError: string | null;
+}
+
+export interface VulnWatchResult {
+  root: string;
+  ok: boolean;
+  error: string | null;
+  vulnerablePackages: number;
+  newFindings: number;
+  newSerious: number;
 }
 
 export interface VulnDbStatus {

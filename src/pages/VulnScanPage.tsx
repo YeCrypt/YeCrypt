@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Database,
   Download,
+  Eye,
+  EyeOff,
   FileDown,
   FolderSearch,
   Loader2,
@@ -14,6 +16,7 @@ import {
   Skull,
   Trash2,
 } from "lucide-react";
+import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
@@ -23,6 +26,7 @@ import type {
   VulnFinding,
   VulnReport,
   VulnSeverity,
+  VulnWatchEntry,
 } from "../types/crypto";
 
 const SEVERITIES: VulnSeverity[] = ["critical", "high", "moderate", "low", "unknown"];
@@ -69,12 +73,18 @@ export function VulnScanPage() {
   const [severityOff, setSeverityOff] = useState<Set<VulnSeverity>>(new Set());
   const [runtimeOnly, setRuntimeOnly] = useState(false);
   const [query, setQuery] = useState("");
+  const [online, setOnline] = useState(false);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [ecoFilter, setEcoFilter] = useState("all");
+  const [watched, setWatched] = useState<VulnWatchEntry[]>([]);
+  const [showWatched, setShowWatched] = useState(false);
   useAutoDismiss(error, () => setError(null), 9000);
   useAutoDismiss(notice, () => setNotice(null), 6000);
 
   useEffect(() => {
     api.vulnDbStatus().then(setDbs).catch(() => {});
     api.vulnCoverage().then(setCoverage).catch(() => {});
+    api.vulnWatchList().then(setWatched).catch(() => {});
     let unlisten: (() => void) | undefined;
     api.onVulnDbProgress((p) => setProgress((prev) => ({ ...prev, [p.ecosystem]: p }))).then((fn) => {
       unlisten = fn;
@@ -82,11 +92,11 @@ export function VulnScanPage() {
     return () => unlisten?.();
   }, []);
 
-  const runScan = useCallback(async (dir: string) => {
+  const runScan = useCallback(async (dir: string, viaOsv: boolean) => {
     setBusy("scan");
     setError(null);
     try {
-      const r = await api.vulnScanProject(dir);
+      const r = await api.vulnScanProject(dir, viaOsv);
       setReport(r);
       setDbs(await api.vulnDbStatus());
     } catch (err) {
@@ -101,7 +111,8 @@ export function VulnScanPage() {
     if (!chosen || Array.isArray(chosen)) return;
     setRoot(chosen);
     setReport(null);
-    await runScan(chosen);
+    setEcoFilter("all");
+    await runScan(chosen, online);
   };
 
   const download = async (ids: string[]) => {
@@ -112,7 +123,7 @@ export function VulnScanPage() {
     try {
       setDbs(await api.downloadVulnDb(ids));
       setNotice("Vulnerability database updated.");
-      if (root) await runScan(root);
+      if (root) await runScan(root, online);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -123,9 +134,34 @@ export function VulnScanPage() {
   const removeDb = async (id: string) => {
     try {
       setDbs(await api.removeVulnDb(id));
-      if (root) await runScan(root);
+      if (root) await runScan(root, online);
     } catch (err) {
       setError(String(err));
+    }
+  };
+
+  const isWatched = !!root && watched.some((w) => w.root.toLowerCase() === root.toLowerCase());
+
+  const toggleWatch = async () => {
+    if (!root) return;
+    try {
+      setWatched(isWatched ? await api.deleteVulnWatch(root) : await api.saveVulnWatch(root));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const checkWatched = async () => {
+    setBusy("scan");
+    try {
+      const results = await api.vulnCheckWatched();
+      setWatched(await api.vulnWatchList());
+      const fresh = results.reduce((n, x) => n + x.newFindings, 0);
+      setNotice(fresh > 0 ? `${fresh} new finding(s) in watched projects.` : "No new findings in watched projects.");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -160,10 +196,12 @@ export function VulnScanPage() {
     return report.findings.filter((f) => {
       if (!f.malware && severityOff.has(f.severity)) return false;
       if (runtimeOnly && f.dev === true) return false;
+      if (onlyNew && !f.isNew) return false;
+      if (ecoFilter !== "all" && f.ecosystem !== ecoFilter) return false;
       if (!q) return true;
       return [f.package, f.id, f.summary, ...f.cves].some((t) => t.toLowerCase().includes(q));
     });
-  }, [report, severityOff, runtimeOnly, query]);
+  }, [report, severityOff, runtimeOnly, onlyNew, ecoFilter, query]);
 
   const toggleSeverity = (s: VulnSeverity) =>
     setSeverityOff((prev) => {
@@ -181,8 +219,8 @@ export function VulnScanPage() {
           <p className="mt-1 max-w-3xl text-sm text-zinc-400">
             Reads the lockfiles of a project (Cargo, npm, pnpm, Yarn, pip, Poetry, Go, Maven, Gradle, NuGet, Composer,
             Bundler, pub, Mix and more) and checks every pinned version against an offline copy of the OSV vulnerability
-            database. Your package list never leaves this computer; only the database download goes online, and only when
-            you start it.
+            database. Your package list stays on this computer: only the database download goes online, when you start it, unless you
+            tick the option to ask osv.dev directly.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +238,7 @@ export function VulnScanPage() {
               <button
                 type="button"
                 disabled={busy !== null}
-                onClick={() => root && void runScan(root)}
+                onClick={() => root && void runScan(root, online)}
                 className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-300 hover:text-white disabled:opacity-40"
               >
                 Scan again
@@ -213,9 +251,33 @@ export function VulnScanPage() {
               >
                 <FileDown className="h-3.5 w-3.5" /> Export report
               </button>
+              <button
+                type="button"
+                onClick={() => void toggleWatch()}
+                title="Re-scan this project in the background and notify about new serious findings"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs disabled:opacity-40 ${
+                  isWatched
+                    ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                }`}
+              >
+                {isWatched ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {isWatched ? "Stop watching" : "Watch project"}
+              </button>
             </>
           )}
         </div>
+        <label className="flex max-w-3xl cursor-pointer items-start gap-2 text-xs text-zinc-400">
+          <input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} className="mt-0.5 accent-amber-400" />
+          <span>
+            Ask osv.dev instead of the offline databases.
+            {online && (
+              <span className="ml-1 text-amber-300">
+                The names and versions of this project's packages will be sent to api.osv.dev. Nothing else leaves your computer.
+              </span>
+            )}
+          </span>
+        </label>
         {root && <p className="truncate font-mono text-[11px] text-zinc-500">{root}</p>}
       </header>
 
@@ -268,6 +330,22 @@ export function VulnScanPage() {
             <Stat label="Malicious packages" value={report.counts.malware} tone={report.counts.malware > 0 ? "bad" : "good"} />
           </section>
 
+          {(report.previousScan || report.online) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+              {report.online && <Badge className="border-amber-500/40 bg-amber-500/10 text-amber-300">via osv.dev</Badge>}
+              {report.previousScan ? (
+                <span>
+                  Since the scan of {when(report.previousScan)}:{" "}
+                  <span className={report.newCount > 0 ? "font-semibold text-rose-300" : "text-zinc-300"}>{report.newCount} new</span>
+                  {", "}
+                  <span className={report.resolved > 0 ? "font-semibold text-emerald-300" : "text-zinc-300"}>{report.resolved} resolved</span>
+                </span>
+              ) : (
+                <span>First scan of this folder: later scans will show what changed.</span>
+              )}
+            </div>
+          )}
+
           {report.notes.length > 0 && (
             <ul className="space-y-1 rounded-2xl border border-zinc-800 bg-[#09090d] p-4 text-xs text-zinc-400">
               {report.notes.map((n) => (
@@ -292,10 +370,6 @@ export function VulnScanPage() {
           ) : (
             <section className="space-y-3 rounded-2xl border border-zinc-800 bg-[#09090d] p-5 shadow-xl">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="mr-2 text-sm font-semibold uppercase tracking-wider text-zinc-300">
-                  Findings ({shown.length}
-                  {shown.length !== report.findings.length ? ` of ${report.findings.length}` : ""})
-                </h3>
                 {SEVERITIES.map((s) => {
                   const n = report.findings.filter((f) => !f.malware && f.severity === s).length;
                   if (n === 0) return null;
@@ -313,7 +387,25 @@ export function VulnScanPage() {
                     </button>
                   );
                 })}
-                <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
+                <Select
+                  value={ecoFilter}
+                  onChange={(e) => setEcoFilter(e.target.value)}
+                  className="ml-auto rounded-lg border border-zinc-800 bg-black px-2.5 py-1 text-xs text-zinc-300 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="all">All ecosystems</option>
+                  {Array.from(new Set(report.findings.map((f) => f.ecosystem))).map((e) => (
+                    <option key={e} value={e}>
+                      {e}
+                    </option>
+                  ))}
+                </Select>
+                {report.previousScan && (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
+                    <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} className="accent-cyan-400" />
+                    Only new
+                  </label>
+                )}
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
                   <input
                     type="checkbox"
                     checked={runtimeOnly}
@@ -325,8 +417,8 @@ export function VulnScanPage() {
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Filter by package, CVE or text"
-                  className="w-56 rounded-lg border border-zinc-800 bg-black px-2.5 py-1 text-xs text-zinc-200 outline-none focus:border-cyan-500/60"
+                  placeholder="Search"
+                  className="w-36 rounded-lg border border-zinc-800 bg-black px-2.5 py-1 text-xs text-zinc-200 outline-none focus:border-cyan-500/60"
                 />
               </div>
 
@@ -356,6 +448,61 @@ export function VulnScanPage() {
           </Collapsible>
         </>
       )}
+
+      {/* Watched projects */}
+      <Collapsible
+        open={showWatched}
+        onToggle={() => setShowWatched((v) => !v)}
+        title={`Watched projects (${watched.length})`}
+        icon={<Eye className="h-4 w-4 text-cyan-400" />}
+      >
+        <p className="mb-3 text-xs text-zinc-400">
+          While YeCrypt is running, watched projects are re-scanned every few hours against the databases already on this
+          computer, with no network use. You get a notification when a scan finds new critical or high advisories or a
+          malicious package. The notification never names the project or the package.
+        </p>
+        {watched.length === 0 ? (
+          <p className="text-xs text-zinc-500">Scan a project and press "Watch project" to add it here.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {watched.map((w) => (
+              <div key={w.root} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-black/60 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-zinc-300">{w.root}</p>
+                  <p className="text-zinc-500">
+                    {w.lastError
+                      ? `Could not scan: ${w.lastError}`
+                      : w.lastChecked
+                        ? `${w.vulnerablePackages} vulnerable packages, ${w.newFindings} new · checked ${when(w.lastChecked)}`
+                        : "Not checked yet"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setWatched(await api.deleteVulnWatch(w.root));
+                    } catch (err) {
+                      setError(String(err));
+                    }
+                  }}
+                  className="rounded-lg border border-zinc-800 px-2 py-1 text-zinc-400 hover:text-rose-300"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void checkWatched()}
+              className="mt-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+              Check now
+            </button>
+          </div>
+        )}
+      </Collapsible>
 
       {/* Databases */}
       <Collapsible open={showDbs} onToggle={() => setShowDbs((v) => !v)} title="Offline databases" icon={<Database className="h-4 w-4 text-cyan-400" />}>
@@ -515,6 +662,7 @@ function FindingCard({ f }: { f: VulnFinding }) {
           <span className="text-zinc-500">@</span>
           {f.version}
         </span>
+        {f.isNew && <Badge className="border-cyan-500/50 bg-cyan-500/15 text-cyan-300">New</Badge>}
         <span className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-400">{f.ecosystem}</span>
         {f.dev === true && <span className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-400">dev only</span>}
         {f.dev === false && <span className="rounded border border-cyan-500/30 px-1.5 py-0.5 text-[10px] text-cyan-300">runtime</span>}

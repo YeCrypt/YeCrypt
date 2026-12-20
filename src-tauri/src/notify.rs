@@ -28,6 +28,7 @@ pub enum Category {
     RotationDue,
     FailedUnlocks,
     JobsFinished,
+    VulnFound,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct NotifyConfig {
     pub failed_unlocks: bool,
     #[serde(default = "yes")]
     pub jobs_finished: bool,
+    #[serde(default = "yes")]
+    pub vuln_found: bool,
 }
 
 fn yes() -> bool {
@@ -57,6 +60,7 @@ impl Default for NotifyConfig {
             rotation_due: true,
             failed_unlocks: true,
             jobs_finished: true,
+            vuln_found: true,
         }
     }
 }
@@ -69,6 +73,7 @@ impl NotifyConfig {
             Category::RotationDue => self.rotation_due,
             Category::FailedUnlocks => self.failed_unlocks,
             Category::JobsFinished => self.jobs_finished,
+            Category::VulnFound => self.vuln_found,
         }
     }
 }

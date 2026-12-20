@@ -254,6 +254,7 @@ pub fn run() {
             bridge_state.sync_detected();
             app.manage(bridge_state);
             notify::spawn_checker(app.handle().clone());
+            vulnscan::watch::spawn_watcher(app.handle().clone());
             app.manage(at_rest::AtRestState::new(active_dir.clone(), !encrypted));
             at_rest::start_memory_lock_watcher(app.handle().clone());
 
@@ -624,6 +625,10 @@ pub fn run() {
             vulnscan::download_vuln_db,
             vulnscan::remove_vuln_db,
             vulnscan::export_vuln_report,
+            vulnscan::watch::vuln_watch_list,
+            vulnscan::watch::save_vuln_watch,
+            vulnscan::watch::delete_vuln_watch,
+            vulnscan::watch::vuln_check_watched,
             archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,

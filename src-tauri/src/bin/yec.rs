@@ -78,6 +78,15 @@ COMMANDS:
   inspect <input.yec>   Inspect unencrypted YECR header & recipients
   inspect-archive <file>  Check a ZIP/TAR/gz/zst/xz/bz2/lz4/br file for decompression bombs
                           without extracting it (exit code 3 when it looks dangerous)
+  vuln <folder>         Scan a project's lockfiles for known vulnerable dependencies (offline, OSV)
+    --fail-on <level>         critical|high|moderate|low|any|never (default: high); exit code 2 when hit
+    --runtime-only            Ignore dev-only dependencies
+    --online                  Ask osv.dev instead of the local databases (SENDS package names and versions)
+    --json                    Machine-readable output
+    --report <file.md|.json>  Also write a report file
+    --db-dir <dir>            Database folder (default: app data folder)
+  vuln db <status|update|remove> [ecosystem...]   Manage offline databases (update downloads from osv.dev)
+
   sign <file>           Sign a file with ML-DSA-87 + Ed25519
     -k, --key <id|label>      Signing key ID or label (required)
     -o, --output <sig>        Output .yecsig path (default: <file>.yecsig)
@@ -163,6 +172,122 @@ fn find_signing_key(
         })
         .ok_or_else(|| YeCryptError::InvalidKey(format!("Signing key not found: {query}")))?;
     vault.get(&matched.id)
+}
+
+/// `yec vuln <folder>` scans a project's dependencies; `yec vuln db <status|update|remove> [eco...]`
+/// manages the offline databases. Exit code 2 means findings at or above `--fail-on` were found,
+/// so a CI job can gate on it.
+fn cmd_vuln(args: &[String]) -> Result<()> {
+    use yecrypt_lib::vulnscan as vs;
+    let mut db_dir: Option<PathBuf> = None;
+    let mut rest: Vec<&String> = Vec::new();
+    let mut fail_on = "high".to_string();
+    let (mut json, mut online, mut runtime_only, mut md) = (false, false, false, None::<String>);
+    let mut j = 0;
+    while j < args.len() {
+        match args[j].as_str() {
+            "--db-dir" => db_dir = Some(PathBuf::from(take_opt_val(args, &mut j, "--db-dir")?)),
+            "--fail-on" => fail_on = take_opt_val(args, &mut j, "--fail-on")?.to_ascii_lowercase(),
+            "--report" => md = Some(take_opt_val(args, &mut j, "--report")?),
+            "--json" => json = true,
+            "--online" => online = true,
+            "--runtime-only" => runtime_only = true,
+            _ => rest.push(&args[j]),
+        }
+        j += 1;
+    }
+    let dir = db_dir.unwrap_or_else(|| default_app_data_dir().join("osv"));
+
+    if rest.first().map(|s| s.as_str()) == Some("db") {
+        let action = rest.get(1).map(|s| s.as_str()).unwrap_or("status");
+        let ids: Vec<&str> = rest.iter().skip(2).map(|s| s.as_str()).collect();
+        let chosen: Vec<&vs::Ecosystem> = if ids.is_empty() || ids == ["all"] {
+            vs::ECOSYSTEMS.iter().filter(|e| action != "update" || ids == ["all"] || vs::osv::meta(&dir, e.id).is_some()).collect()
+        } else {
+            ids.iter()
+                .map(|id| vs::ecosystem(id).ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown ecosystem: {id}"))))
+                .collect::<Result<_>>()?
+        };
+        match action {
+            "status" => {
+                for e in vs::ECOSYSTEMS {
+                    let s = vs::status_of(&dir, e);
+                    if s.ready {
+                        println!("{:<16} {:>9} advisories  updated {}", e.id, s.advisories, s.updated.unwrap_or_default());
+                    } else {
+                        println!("{:<16} not downloaded", e.id);
+                    }
+                }
+            }
+            "update" => {
+                if chosen.is_empty() {
+                    return Err(YeCryptError::InvalidPath(
+                        "Nothing to update. Name the ecosystems (e.g. `yec vuln db update npm crates.io`) or use `all`.".into(),
+                    ));
+                }
+                for e in chosen {
+                    let meta = vs::update_db(&dir, e.id, |stage, pct, detail| {
+                        if stage == "done" || stage == "error" {
+                            eprintln!("{}: {detail}", e.id);
+                        } else if pct % 25 == 0 && stage == "downloading" {
+                            eprintln!("{}: {stage} {pct}% {detail}", e.id);
+                        }
+                    })?;
+                    println!("{}: {} advisories", e.id, meta.advisories);
+                }
+            }
+            "remove" => {
+                for e in chosen {
+                    vs::osv::remove(&dir, e.id)?;
+                    println!("{}: removed", e.id);
+                }
+            }
+            other => return Err(YeCryptError::InvalidPath(format!("Unknown action `{other}`: use status, update or remove"))),
+        }
+        return Ok(());
+    }
+
+    let root = rest.first().map(|s| s.as_str()).unwrap_or(".");
+    let mut report = vs::scan_project_with(Path::new(root), &dir, online)?;
+    if runtime_only {
+        report.findings.retain(|f| f.dev != Some(true));
+    }
+    let threshold: u8 = match fail_on.as_str() {
+        "critical" => 4,
+        "high" => 3,
+        "moderate" | "medium" => 2,
+        "low" => 1,
+        "any" => 0,
+        "never" | "none" => u8::MAX,
+        other => return Err(YeCryptError::InvalidPath(format!("--fail-on takes critical, high, moderate, low, any or never, not `{other}`"))),
+    };
+    if let Some(path) = md {
+        let body = if path.ends_with(".md") { vs::markdown(&report) } else { serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))? };
+        std::fs::write(&path, body)?;
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))?);
+    } else {
+        println!("Scanned {} files, {} packages", report.files.len(), report.packages_total);
+        for e in report.ecosystems.iter().filter(|e| !e.db_ready) {
+            println!("  ! no database for {} ({} packages not checked). Run: yec vuln db update {}", e.label, e.packages, e.id);
+        }
+        for f in &report.findings {
+            let tag = if f.malware { "MALWARE".to_string() } else { f.severity.to_uppercase() };
+            let scope = match f.dev { Some(true) => " dev", _ => "" };
+            let fixed = if f.fixed_in.is_empty() { String::new() } else { format!("  fix: {}", f.fixed_in.join(", ")) };
+            println!("  [{tag}] {}@{} ({}{scope}) {}{fixed}", f.package, f.version, f.ecosystem, f.cves.first().unwrap_or(&f.id));
+        }
+        for n in &report.notes {
+            println!("  - {n}");
+        }
+        println!("{} vulnerable package(s), {} finding(s)", report.vulnerable_packages, report.findings.len());
+    }
+    let hit = report.findings.iter().any(|f| f.malware || vs::severity_rank(&f.severity) >= threshold);
+    if hit && threshold != u8::MAX {
+        process::exit(2);
+    }
+    Ok(())
 }
 
 fn take_opt_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String> {
@@ -454,6 +579,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 process::exit(3);
             }
         }
+        "vuln" => cmd_vuln(sub_args)?,
         "sign" => {
             let mut file_path: Option<String> = None;
             let mut out_sig: Option<String> = None;

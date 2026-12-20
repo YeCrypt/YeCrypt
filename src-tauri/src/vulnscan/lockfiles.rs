@@ -63,6 +63,8 @@ pub enum Kind {
     ConanLock,
     ConanTxt,
     JuliaManifest,
+    Sbom,
+    GithubWorkflow,
 }
 
 impl Kind {
@@ -101,6 +103,8 @@ impl Kind {
             Kind::ConanLock => "Conan lockfile (C / C++)",
             Kind::ConanTxt => "Conan (C / C++)",
             Kind::JuliaManifest => "Pkg (Julia)",
+            Kind::Sbom => "SBOM (CycloneDX / SPDX)",
+            Kind::GithubWorkflow => "GitHub Actions workflow",
         }
     }
 }
@@ -148,6 +152,20 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     }
     if lower.starts_with("manifest-v") && lower.ends_with(".toml") {
         return Some(Kind::JuliaManifest);
+    }
+    if lower.ends_with(".json")
+        && (lower.ends_with(".cdx.json") || lower.ends_with(".spdx.json") || lower.contains("sbom") || lower == "bom.json" || lower == "cyclonedx.json")
+    {
+        return Some(Kind::Sbom);
+    }
+    if lower.ends_with(".yml") || lower.ends_with(".yaml") {
+        let in_workflows = path
+            .parent()
+            .map(|p| p.ends_with(".github/workflows") || p.ends_with(".github\\workflows"))
+            .unwrap_or(false);
+        if in_workflows || (path.to_string_lossy().replace('\\', "/").contains(".github/actions/") && lower.starts_with("action.")) {
+            return Some(Kind::GithubWorkflow);
+        }
     }
     if lower.ends_with(".csproj") || lower.ends_with(".fsproj") || lower.ends_with(".vbproj") {
         return Some(Kind::Csproj);
@@ -199,6 +217,8 @@ pub fn parse(kind: Kind, file_name: &str, text: &str) -> Parsed {
         Kind::ConanLock => conan_lock(text),
         Kind::ConanTxt => conan_txt(text),
         Kind::JuliaManifest => julia_manifest(text),
+        Kind::Sbom => sbom(text),
+        Kind::GithubWorkflow => github_workflow(text),
     }
 }
 
@@ -1012,6 +1032,112 @@ fn julia_manifest(text: &str) -> Parsed {
     out
 }
 
+// ───── SBOMs and GitHub Actions ─────
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 3 <= bytes.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) {
+            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `pkg:npm/%40scope/name@1.0.0` becomes the OSV ecosystem, package name and version.
+pub fn purl_to_dep(purl: &str, dev: Option<bool>) -> Option<Dependency> {
+    let rest = purl.strip_prefix("pkg:")?;
+    let rest = rest.split(['?', '#']).next()?;
+    let (path, version) = rest.rsplit_once('@')?;
+    let (ptype, name) = path.split_once('/')?;
+    let name = percent_decode(name);
+    let version = percent_decode(version);
+    if version.is_empty() {
+        return None;
+    }
+    let (ecosystem, name, version): (&'static str, String, String) = match ptype.to_ascii_lowercase().as_str() {
+        "npm" => ("npm", name, version),
+        "pypi" => ("PyPI", name, version),
+        "cargo" => ("crates.io", name, version),
+        "golang" => ("Go", name, version.trim_start_matches('v').to_string()),
+        "maven" => ("Maven", name.replacen('/', ":", 1), version),
+        "nuget" => ("NuGet", name, version),
+        "gem" => ("RubyGems", name, version),
+        "composer" => ("Packagist", name, version.trim_start_matches('v').to_string()),
+        "pub" => ("Pub", name, version),
+        "hex" => ("Hex", name, version),
+        "hackage" => ("Hackage", name, version),
+        "cran" => ("CRAN", name, version),
+        "swift" => ("SwiftURL", name, version),
+        "conan" => ("ConanCenter", name, version),
+        _ => return None,
+    };
+    Some(dep(ecosystem, name, version, dev))
+}
+
+fn sbom(text: &str) -> Parsed {
+    let mut out = Parsed::default();
+    let Some(v) = json(text) else { return out };
+    // CycloneDX: components (nested), each with a purl.
+    fn walk(components: &[Value], out: &mut Parsed) {
+        for c in components {
+            if let Some(purl) = c.get("purl").and_then(Value::as_str) {
+                let dev = c.get("scope").and_then(Value::as_str).map(|s| s == "excluded");
+                match purl_to_dep(purl, dev) {
+                    Some(d) => out.deps.push(d),
+                    None => out.skipped += 1,
+                }
+            }
+            if let Some(inner) = c.get("components").and_then(Value::as_array) {
+                walk(inner, out);
+            }
+        }
+    }
+    if let Some(c) = v.get("components").and_then(Value::as_array) {
+        walk(c, &mut out);
+    }
+    // SPDX: packages[].externalRefs[] with a purl locator.
+    for p in v.get("packages").and_then(Value::as_array).into_iter().flatten() {
+        for r in p.get("externalRefs").and_then(Value::as_array).into_iter().flatten() {
+            let is_purl = r.get("referenceType").and_then(Value::as_str) == Some("purl");
+            if let (true, Some(loc)) = (is_purl, r.get("referenceLocator").and_then(Value::as_str)) {
+                match purl_to_dep(loc, None) {
+                    Some(d) => out.deps.push(d),
+                    None => out.skipped += 1,
+                }
+            }
+        }
+    }
+    out
+}
+
+static GHA_USES: LazyLock<Regex> =
+    LazyLock::new(|| rx(r##"(?m)^\s*(?:-\s*)?uses:\s*['"]?([A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+)(?:/[^@\s'"]*)?@([^\s'"#]+)"##));
+
+fn github_workflow(text: &str) -> Parsed {
+    let mut out = Parsed::default();
+    for c in GHA_USES.captures_iter(text) {
+        let tag = c[2].trim_start_matches('v');
+        // Only a full release tag names one version. `v4` follows whatever 4.x is newest and a
+        // commit hash names no release, so neither can be judged.
+        let full = tag.split('.').count() >= 3 && starts_with_digit(tag);
+        if full {
+            out.deps.push(dep("GitHub Actions", &c[1], tag, None));
+        } else {
+            out.skipped += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1259,6 +1385,36 @@ source = "git+https://github.com/x/y#abcdef"
 
         let julia = "julia_version = \"1.9.0\"\n\n[[deps.JSON]]\nuuid = \"x\"\nversion = \"0.21.3\"\n\n[[deps.Dates]]\nuuid = \"y\"\n";
         assert_eq!(pairs(&parse(Kind::JuliaManifest, "Manifest.toml", julia)), vec![("JSON".into(), "0.21.3".into())]);
+    }
+
+    #[test]
+    fn sbom_purls_become_dependencies() {
+        let cdx = r#"{"bomFormat":"CycloneDX","components":[
+          {"purl":"pkg:npm/%40scope/name@1.2.3","scope":"required"},
+          {"purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar"},
+          {"purl":"pkg:pypi/Django@3.2.1","components":[{"purl":"pkg:golang/github.com/gin-gonic/gin@v1.9.0"}]},
+          {"purl":"pkg:deb/debian/openssl@1.1"},
+          {"name":"no-purl"}]}"#;
+        let p = parse(Kind::Sbom, "bom.json", cdx);
+        assert!(has(&p, "@scope/name", "1.2.3"));
+        assert!(has(&p, "org.apache.logging.log4j:log4j-core", "2.14.1"));
+        assert!(has(&p, "Django", "3.2.1"));
+        assert!(has(&p, "github.com/gin-gonic/gin", "1.9.0"));
+        assert_eq!(p.skipped, 1, "deb packages have no feed here");
+        let spdx = r#"{"packages":[{"externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:cargo/serde@1.0.200"},{"referenceType":"cpe23Type","referenceLocator":"x"}]}]}"#;
+        assert!(has(&parse(Kind::Sbom, "app.spdx.json", spdx), "serde", "1.0.200"));
+        assert_eq!(kind_of(Path::new("a/app.cdx.json")), Some(Kind::Sbom));
+        assert_eq!(kind_of(Path::new("a/package.json")), None);
+    }
+
+    #[test]
+    fn github_workflows_pin_only_full_release_tags() {
+        let wf = "jobs:\n  b:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: tj-actions/changed-files@v45.0.7\n      - uses: owner/repo/sub/path@v1.2.3\n      - uses: actions/cache@0123456789abcdef0123456789abcdef01234567 # v4\n      - uses: ./local\n      - uses: docker://alpine:3\n";
+        let p = parse(Kind::GithubWorkflow, "ci.yml", wf);
+        assert_eq!(pairs(&p), vec![("owner/repo".into(), "1.2.3".into()), ("tj-actions/changed-files".into(), "45.0.7".into())]);
+        assert_eq!(p.skipped, 2);
+        assert_eq!(kind_of(Path::new("repo/.github/workflows/ci.yml")), Some(Kind::GithubWorkflow));
+        assert_eq!(kind_of(Path::new("repo/docker-compose.yml")), None);
     }
 
     #[test]

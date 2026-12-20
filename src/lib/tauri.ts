@@ -57,6 +57,8 @@ import type {
   VulnDbProgress,
   VulnDbStatus,
   VulnReport,
+  VulnWatchEntry,
+  VulnWatchResult,
   ConnReport,
   SignatureInfo,
   AnyInspection,
@@ -657,8 +659,12 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
-  vulnScanProject: (rootDir: string) =>
-    tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir }),
+  vulnScanProject: (rootDir: string, online = false) =>
+    tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
+  vulnWatchList: () => invoke<VulnWatchEntry[]>("vuln_watch_list"),
+  saveVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("save_vuln_watch", { rootDir }),
+  deleteVulnWatch: (rootDir: string) => invoke<VulnWatchEntry[]>("delete_vuln_watch", { rootDir }),
+  vulnCheckWatched: () => invoke<VulnWatchResult[]>("vuln_check_watched"),
   vulnDbStatus: () => invoke<VulnDbStatus[]>("vuln_db_status"),
   vulnCoverage: () => invoke<LanguageCoverage[]>("vuln_coverage"),
   downloadVulnDb: (ecosystems: string[]) =>

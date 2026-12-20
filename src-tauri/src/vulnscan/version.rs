@@ -100,6 +100,115 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     Ordering::Equal
 }
 
+// ───── exact schemes ─────
+
+/// Strict SemVer 2.0 precedence (also fine for NuGet's four-part versions). `None` when either side
+/// does not look like SemVer, so the caller can fall back to the forgiving comparison.
+fn semver_cmp(a: &str, b: &str) -> Option<Ordering> {
+    struct Sv {
+        core: Vec<u128>,
+        pre: Vec<String>,
+    }
+    fn parse(v: &str) -> Option<Sv> {
+        let v = v.trim();
+        let v = v.strip_prefix(['v', 'V']).unwrap_or(v);
+        let v = v.split('+').next()?;
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (v, None),
+        };
+        let core: Option<Vec<u128>> = core.split('.').map(|p| p.parse::<u128>().ok()).collect();
+        let core = core.filter(|c| !c.is_empty() && c.len() <= 4)?;
+        let pre = match pre {
+            Some("") => return None,
+            Some(p) => p.split('.').map(|x| x.to_ascii_lowercase()).collect(),
+            None => Vec::new(),
+        };
+        Some(Sv { core, pre })
+    }
+    let (x, y) = (parse(a)?, parse(b)?);
+    for i in 0..x.core.len().max(y.core.len()) {
+        let o = x.core.get(i).unwrap_or(&0).cmp(y.core.get(i).unwrap_or(&0));
+        if o != Ordering::Equal {
+            return Some(o);
+        }
+    }
+    // A version without a pre-release is greater than the same version with one.
+    match (x.pre.is_empty(), y.pre.is_empty()) {
+        (true, true) => return Some(Ordering::Equal),
+        (true, false) => return Some(Ordering::Greater),
+        (false, true) => return Some(Ordering::Less),
+        _ => {}
+    }
+    for i in 0..x.pre.len().max(y.pre.len()) {
+        let o = match (x.pre.get(i), y.pre.get(i)) {
+            (None, Some(_)) => Ordering::Less,
+            (Some(_), None) => Ordering::Greater,
+            (Some(p), Some(q)) => match (p.parse::<u128>(), q.parse::<u128>()) {
+                (Ok(m), Ok(n)) => m.cmp(&n),
+                (Ok(_), Err(_)) => Ordering::Less,
+                (Err(_), Ok(_)) => Ordering::Greater,
+                (Err(_), Err(_)) => p.cmp(q),
+            },
+            (None, None) => Ordering::Equal,
+        };
+        if o != Ordering::Equal {
+            return Some(o);
+        }
+    }
+    Some(Ordering::Equal)
+}
+
+/// PEP 440 ordering: epoch, release, then dev < alpha < beta < rc < final < post.
+fn pep440_cmp(a: &str, b: &str) -> Option<Ordering> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"^v?(?:(\d+)!)?(\d+(?:\.\d+)*)(?:[-_.]?(a|alpha|b|beta|c|rc|pre|preview)[-_.]?(\d*))?(?:(?:-(\d+))|(?:[-_.]?(post|rev|r)[-_.]?(\d*)))?(?:[-_.]?(dev)[-_.]?(\d*))?(?:\+[a-z0-9._\-]+)?$",
+        )
+        .expect("static pattern")
+    });
+    type Key = (u128, Vec<u128>, (i8, u128), u128, u128);
+    fn key(v: &str) -> Option<Key> {
+        let lower = v.trim().to_ascii_lowercase();
+        let c = RE.captures(&lower)?;
+        let num = |m: Option<regex::Match<'_>>| m.and_then(|m| m.as_str().parse::<u128>().ok()).unwrap_or(0);
+        let epoch = num(c.get(1));
+        let mut release: Vec<u128> = c[2].split('.').map(|p| p.parse().unwrap_or(u128::MAX)).collect();
+        while release.len() > 1 && release.last() == Some(&0) {
+            release.pop();
+        }
+        let has_pre = c.get(3).is_some();
+        let has_post = c.get(5).is_some() || c.get(6).is_some();
+        let has_dev = c.get(8).is_some();
+        let pre = match c.get(3).map(|m| m.as_str()) {
+            Some("a" | "alpha") => (0, num(c.get(4))),
+            Some("b" | "beta") => (1, num(c.get(4))),
+            Some(_) => (2, num(c.get(4))),
+            // `1.0.dev1` sorts before `1.0a1`; a plain release after every pre-release.
+            None if has_dev && !has_post => (-1, 0),
+            None => (3, 0),
+        };
+        let post = if has_post { 1 + num(c.get(5)).max(num(c.get(7))) } else { 0 };
+        let dev = if has_dev { num(c.get(9)) } else { u128::MAX };
+        let _ = has_pre;
+        Some((epoch, release, pre, post, dev))
+    }
+    Some(key(a)?.cmp(&key(b)?))
+}
+
+/// Compares two versions the way `ecosystem` orders them, falling back to the forgiving comparison
+/// when a version does not fit the ecosystem's scheme.
+pub fn compare_in(ecosystem: &str, a: &str, b: &str) -> Ordering {
+    let exact = match ecosystem {
+        "PyPI" => pep440_cmp(a, b),
+        "npm" | "crates.io" | "Go" | "Pub" | "Hex" | "Julia" | "SwiftURL" | "NuGet" | "ConanCenter" | "GitHub Actions" => {
+            semver_cmp(a, b)
+        }
+        _ => None,
+    };
+    exact.unwrap_or_else(|| compare(a, b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,5 +261,39 @@ mod tests {
     fn huge_numbers_do_not_panic() {
         assert_eq!(compare("20190101010101", "20190101010102"), Less);
         assert_eq!(compare("99999999999999999999999999999999999999999999", "1"), Greater);
+    }
+
+    #[test]
+    fn semver_precedence_follows_the_specification() {
+        // The example chain from semver.org section 11.
+        let chain = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
+        for w in chain.windows(2) {
+            assert_eq!(compare_in("npm", w[0], w[1]), Less, "{} < {}", w[0], w[1]);
+            assert_eq!(compare_in("crates.io", w[1], w[0]), Greater);
+        }
+        assert_eq!(compare_in("npm", "1.0.0+a", "1.0.0+b"), Equal);
+        assert_eq!(compare_in("Go", "v1.2.3", "1.2.3"), Equal);
+        assert_eq!(compare_in("NuGet", "1.0.0.1", "1.0.0"), Greater);
+        assert_eq!(compare_in("npm", "1.10.0", "1.9.0"), Greater);
+    }
+
+    #[test]
+    fn pep440_ordering() {
+        let chain = ["1.0.dev1", "1.0a1", "1.0a2", "1.0b1", "1.0rc1", "1.0", "1.0.post1", "1.1.dev1", "1.1"];
+        for w in chain.windows(2) {
+            assert_eq!(compare_in("PyPI", w[0], w[1]), Less, "{} < {}", w[0], w[1]);
+        }
+        assert_eq!(compare_in("PyPI", "1.0", "1.0.0"), Equal);
+        assert_eq!(compare_in("PyPI", "1!0.5", "9.9"), Greater, "an epoch outranks the release");
+        assert_eq!(compare_in("PyPI", "2.0.0-rc.1", "2.0.0"), Less);
+        assert_eq!(compare_in("PyPI", "1.0+local.1", "1.0"), Equal);
+        assert_eq!(compare_in("PyPI", "1.0-1", "1.0"), Greater, "implicit post release");
+    }
+
+    #[test]
+    fn unparseable_versions_fall_back_to_the_forgiving_comparison() {
+        assert_eq!(compare_in("npm", "latest", "latest"), Equal);
+        assert_eq!(compare_in("Maven", "5.3.0.RELEASE", "5.3.0"), Equal);
+        assert_eq!(compare_in("RubyGems", "1.0.0.pre", "1.0.0"), Less);
     }
 }
