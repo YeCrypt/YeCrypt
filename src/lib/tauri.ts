@@ -68,6 +68,8 @@ import type {
   AnyInspection,
   BluetoothDeviceInfo,
   PanicHotkeyStatus,
+  MiniVaultHotkeyStatus,
+  MiniVaultLockState,
   UpdateInfo,
   EnableAtRestResult,
   HelloAvailability,
@@ -663,6 +665,12 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
+  getMiniVaultHotkey: () => invoke<MiniVaultHotkeyStatus>("get_mini_vault_hotkey"),
+  setMiniVaultHotkey: (enabled: boolean, shortcut: string) =>
+    invoke<MiniVaultHotkeyStatus>("set_mini_vault_hotkey", { enabled, shortcut }),
+  toggleMiniVault: () => invoke<void>("toggle_mini_vault"),
+  hideMiniVault: () => invoke<void>("hide_mini_vault"),
+  getMiniVaultLockState: () => invoke<MiniVaultLockState>("get_mini_vault_lock_state"),
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
   vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),

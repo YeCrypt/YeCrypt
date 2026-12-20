@@ -9,6 +9,7 @@ import { JobsProvider } from "./lib/jobs";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
 import { DashboardPage } from "./pages/DashboardPage";
+import { MiniVaultPage } from "./pages/MiniVaultPage";
 import type { LockConfigPublic } from "./types/crypto";
 
 const AboutPage = lazy(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
@@ -295,6 +296,17 @@ function AppShell() {
 }
 
 export function App() {
+  const isMiniVault =
+    typeof window !== "undefined" && window.location.hash.startsWith("#/mini-vault");
+
+  if (isMiniVault) {
+    return (
+      <SessionProvider>
+        <MiniVaultPage />
+      </SessionProvider>
+    );
+  }
+
   return (
     <SessionProvider>
       <JobsProvider>

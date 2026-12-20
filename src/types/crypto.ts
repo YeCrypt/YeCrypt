@@ -1388,6 +1388,19 @@ export interface PanicHotkeyStatus {
   error: string | null;
 }
 
+export interface MiniVaultHotkeyStatus {
+  enabled: boolean;
+  shortcut: string;
+  defaultShortcut: string;
+  error: string | null;
+}
+
+export interface MiniVaultLockState {
+  atRestReady: boolean;
+  screenLocked: boolean;
+  masterLockEnabled: boolean;
+}
+
 export interface UpdateInfo {
   current: string;
   available: boolean;

@@ -46,6 +46,7 @@ pub mod archive_guard;
 pub mod passphrase_policy;
 pub mod port_monitor;
 pub mod panic_hotkey;
+pub mod mini_vault;
 pub mod proximity;
 pub mod passkey;
 pub mod updater;
@@ -276,8 +277,11 @@ pub fn run() {
             }
             app.manage(proximity);
             let hotkey = panic_hotkey::PanicHotkeyState::load(app_data_dir.clone());
-            panic_hotkey::apply(app.handle(), &hotkey);
+            let mini_hotkey = mini_vault::MiniVaultHotkeyState::load(app_data_dir.clone());
             app.manage(hotkey);
+            app.manage(mini_hotkey);
+            panic_hotkey::apply_all(app.handle());
+            mini_vault::init_window(app.handle());
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -388,6 +392,10 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+            } else if let WindowEvent::Focused(false) = event {
+                if window.label() == mini_vault::MINI_VAULT_LABEL {
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(guarded(tauri::generate_handler![
@@ -609,6 +617,11 @@ pub fn run() {
             updater::install_update,
             panic_hotkey::get_panic_hotkey,
             panic_hotkey::set_panic_hotkey,
+            mini_vault::get_mini_vault_hotkey,
+            mini_vault::set_mini_vault_hotkey,
+            mini_vault::toggle_mini_vault,
+            mini_vault::hide_mini_vault,
+            mini_vault::get_mini_vault_lock_state,
             commands::get_context_lock,
             commands::set_context_lock,
             archive_guard::inspect_archive,

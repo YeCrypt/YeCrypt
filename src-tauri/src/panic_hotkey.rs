@@ -89,6 +89,14 @@ impl PanicHotkeyState {
             error: self.error.lock().ok().and_then(|e| e.clone()),
         }
     }
+
+    pub fn matches(&self, sc: &Shortcut) -> bool {
+        let cfg = match self.cfg.lock() {
+            Ok(c) if c.enabled => c.clone(),
+            _ => return false,
+        };
+        Shortcut::from_str(&cfg.shortcut).map(|parsed| &parsed == sc).unwrap_or(false)
+    }
 }
 
 /// What the shortcut does, with or without the window in front.
@@ -101,29 +109,57 @@ fn panic_now<R: tauri::Runtime>(app: &AppHandle<R>) {
     let _ = app.emit("tray://lock-vault", ());
 }
 
-/// (Re)registers the saved shortcut. Returns the reason when it cannot be.
-pub fn apply(app: &AppHandle, state: &PanicHotkeyState) {
+/// (Re)registers all global shortcuts (panic + mini-vault).
+pub fn apply_all(app: &AppHandle) {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    let cfg = state.cfg.lock().map(|c| c.clone()).unwrap_or_default();
-    let result = if cfg.enabled {
-        match Shortcut::from_str(&cfg.shortcut) {
-            Ok(sc) => gs.register(sc).map_err(|e| format!("Could not register {}: {e}", cfg.shortcut)),
-            Err(_) => Err(format!("\"{}\" is not a valid shortcut.", cfg.shortcut)),
+
+    if let Some(state) = app.try_state::<PanicHotkeyState>() {
+        let cfg = state.cfg.lock().map(|c| c.clone()).unwrap_or_default();
+        let result = if cfg.enabled {
+            match Shortcut::from_str(&cfg.shortcut) {
+                Ok(sc) => gs.register(sc).map_err(|e| format!("Could not register {}: {e}", cfg.shortcut)),
+                Err(_) => Err(format!("\"{}\" is not a valid shortcut.", cfg.shortcut)),
+            }
+        } else {
+            Ok(())
+        };
+        if let Ok(mut e) = state.error.lock() {
+            *e = result.err();
         }
-    } else {
-        Ok(())
-    };
-    if let Ok(mut e) = state.error.lock() {
-        *e = result.err();
     }
+
+    if let Some(mini) = app.try_state::<crate::mini_vault::MiniVaultHotkeyState>() {
+        let result = match mini.active_shortcut() {
+            Some(shortcut) => match Shortcut::from_str(&shortcut) {
+                Ok(sc) => gs.register(sc).map_err(|e| format!("Could not register {shortcut}: {e}")),
+                Err(_) => Err(format!("\"{shortcut}\" is not a valid shortcut.")),
+            },
+            None => Ok(()),
+        };
+        mini.set_error(result.err());
+    }
+}
+
+pub fn apply(app: &AppHandle, _state: &PanicHotkeyState) {
+    apply_all(app);
 }
 
 pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::<R>::new()
-        .with_handler(|app, _sc, event| {
+        .with_handler(|app, sc, event| {
             if event.state() == ShortcutState::Pressed {
-                panic_now(app);
+                if let Some(mini) = app.try_state::<crate::mini_vault::MiniVaultHotkeyState>() {
+                    if mini.matches(sc) {
+                        crate::mini_vault::toggle(app);
+                        return;
+                    }
+                }
+                if let Some(panic_st) = app.try_state::<PanicHotkeyState>() {
+                    if panic_st.matches(sc) {
+                        panic_now(app);
+                    }
+                }
             }
         })
         .build()
@@ -149,7 +185,13 @@ pub fn set_panic_hotkey(
         if !shortcut.contains('+') {
             return Err(YeCryptError::InvalidPath("Use at least one modifier, for example Ctrl+Alt+L.".into()));
         }
-        let _ = sc;
+        if let Some(mini) = app.try_state::<crate::mini_vault::MiniVaultHotkeyState>() {
+            if mini.matches(&sc) {
+                return Err(YeCryptError::InvalidPath(
+                    "This shortcut is already used by the Quick Vault shortcut.".into(),
+                ));
+            }
+        }
     }
     if let Ok(mut c) = state.cfg.lock() {
         *c = Cfg { enabled, shortcut };
