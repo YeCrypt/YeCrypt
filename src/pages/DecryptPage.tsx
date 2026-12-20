@@ -63,6 +63,9 @@ export function DecryptPage() {
 
   const [busy, setBusy] = useState(false);
   const [mountedInfo, setMountedInfo] = useState<MountedDiskInfo | null>(null);
+  const [mountDrive, setMountDrive] = useState("Z:");
+  const [mountCapacityMib, setMountCapacityMib] = useState<number>(0);
+  const [mountAutoDismount, setMountAutoDismount] = useState<number>(30);
   const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -501,8 +504,9 @@ export function DecryptPage() {
           keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
           allowExtremeRatio: allowExtreme,
         },
-        "Z:",
-        30
+        mountCapacityMib > 0 ? mountCapacityMib : null,
+        mountDrive,
+        mountAutoDismount > 0 ? mountAutoDismount : null
       );
       if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
         rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
@@ -1054,15 +1058,53 @@ export function DecryptPage() {
           </button>
         )}
         {queue.length === 1 && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleMountVirtualDrive()}
-            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-3 text-sm font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
-          >
-            <HardDrive className="h-4 w-4" />
-            Mount Virtual Drive (Z:)
-          </button>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1.5">
+            <Select
+              value={mountDrive}
+              onChange={(e) => setMountDrive(e.target.value)}
+              aria-label="Drive letter"
+              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
+            >
+              {["Z:", "Y:", "X:", "W:", "V:", "M:"].map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={mountCapacityMib}
+              onChange={(e) => setMountCapacityMib(Number(e.target.value))}
+              aria-label="Virtual partition size in RAM"
+              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
+            >
+              <option value={0}>Auto (file + 64 MiB)</option>
+              <option value={128}>128 MiB</option>
+              <option value={256}>256 MiB</option>
+              <option value={512}>512 MiB</option>
+              <option value={1024}>1 GiB</option>
+              <option value={2048}>2 GiB</option>
+            </Select>
+            <Select
+              value={mountAutoDismount}
+              onChange={(e) => setMountAutoDismount(Number(e.target.value))}
+              aria-label="Auto-dismount after idle"
+              className="rounded-lg border border-zinc-800 bg-black px-2 py-1.5 text-xs text-zinc-200 focus:border-indigo-400 focus:outline-none"
+            >
+              <option value={0}>No timeout</option>
+              <option value={15}>15m idle</option>
+              <option value={30}>30m idle</option>
+              <option value={60}>60m idle</option>
+            </Select>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleMountVirtualDrive()}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/30 disabled:opacity-40"
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              Mount Drive
+            </button>
+          </div>
         )}
         {queue.length === 1 && (
           <button

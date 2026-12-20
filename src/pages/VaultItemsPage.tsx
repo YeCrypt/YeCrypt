@@ -1,3 +1,4 @@
+import Select from "../components/Select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -566,7 +567,7 @@ export function VaultItemsPage() {
               </div>
               <div>
                 <label className="mb-1 block text-zinc-400">PQC Key *</label>
-                <select
+                <Select
                   value={selectedKeyId}
                   onChange={(e) => setSelectedKeyId(e.target.value)}
                   className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"
@@ -576,7 +577,7 @@ export function VaultItemsPage() {
                       {k.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -630,7 +631,7 @@ export function VaultItemsPage() {
 
             {formFields.kind === "document" && (
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <select
+                <Select
                   value={formFields.docType}
                   onChange={(e) => setFormFields({ ...formFields, docType: e.target.value })}
                   className="rounded-xl border border-zinc-800 bg-black px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"
@@ -640,7 +641,7 @@ export function VaultItemsPage() {
                   <option value="national_id">National ID</option>
                   <option value="tax_id">Tax ID / SSN</option>
                   <option value="other">Other Document</option>
-                </select>
+                </Select>
                 <input
                   value={formFields.issuingCountry}
                   onChange={(e) => setFormFields({ ...formFields, issuingCountry: e.target.value })}

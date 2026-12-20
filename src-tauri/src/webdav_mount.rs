@@ -121,6 +121,7 @@ impl MountedDiskManager {
         cipher: CipherSuite,
         label: Option<String>,
         files: Vec<(String, Vec<u8>)>,
+        capacity_mib: Option<u64>,
         drive_letter: Option<String>,
         auto_dismount_minutes: Option<u64>,
     ) -> Result<MountedDiskInfo> {
@@ -129,6 +130,7 @@ impl MountedDiskManager {
             cipher,
             label,
             files,
+            capacity_mib,
         );
         self.mount_volume(container_path, vol, drive_letter, auto_dismount_minutes)
     }
@@ -388,6 +390,10 @@ fn teardown_entry(entry: MountedEntry) {
                 let _ = std::process::Command::new("net")
                     .args(["use", drv, "/delete", "/y"])
                     .output();
+                let url = format!("http://127.0.0.1:{}/{}/", entry.port, entry.share_name);
+                let _ = std::process::Command::new("net")
+                    .args(["use", &url, "/delete", "/y"])
+                    .output();
                 for mp_key in [
                     format!(
                         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
@@ -523,6 +529,12 @@ fn unregister_explorer_namespace(mount_id: &str) {
         .output();
     let _ = std::process::Command::new("reg")
         .args(["delete", &clsid_key, "/f"])
+        .output();
+    let _ = std::process::Command::new("ie4uinit.exe")
+        .arg("-show")
+        .output();
+    let _ = std::process::Command::new("rundll32.exe")
+        .args(["user32.dll,UpdatePerUserSystemParameters"])
         .output();
 }
 

@@ -161,11 +161,13 @@ export const api = {
     invoke<InMemoryPreviewResult>("preview_yec_in_memory", { req }),
   mountYecContainer: (
     req: DecryptRequest,
+    capacityMib: number | null,
     driveLetter: string | null,
     autoDismountMinutes: number | null
   ) =>
     tracked<MountedDiskInfo>("Mounting .yec in memory", "/decrypt", "mount_yec_container", {
       req,
+      capacityMib,
       driveLetter,
       autoDismountMinutes,
     }),

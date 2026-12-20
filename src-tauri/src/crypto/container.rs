@@ -1215,15 +1215,17 @@ where
 pub fn decrypt_to_memory_entries(
     req: &DecryptRequest,
     key_record: Option<&StoredKeyRecord>,
+    max_mount_mib: Option<u64>,
 ) -> Result<(CipherSuite, Vec<(String, Vec<u8>)>)> {
-    const MAX_MOUNT_BYTES: usize = 128 * 1024 * 1024;
+    let mib = max_mount_mib.unwrap_or(128).clamp(64, 2048);
+    let max_mount_bytes: usize = (mib as usize).saturating_mul(1024 * 1024);
     let mut raw_mem = Zeroizing::new(Vec::<u8>::new());
     let mut noop = |_p: CryptoProgress| {};
     let meta = decrypt_to_sink(
         req,
         key_record,
         &mut *raw_mem,
-        Some(MAX_MOUNT_BYTES),
+        Some(max_mount_bytes),
         &mut noop,
     )?;
 
@@ -1235,12 +1237,12 @@ pub fn decrypt_to_memory_entries(
             cursor,
             req.allow_extreme_ratio,
         )?;
-        let mut limited = decoder.take((MAX_MOUNT_BYTES as u64) + 1);
+        let mut limited = decoder.take((max_mount_bytes as u64) + 1);
         std::io::copy(&mut limited, &mut *decompressed)?;
-        if decompressed.len() > MAX_MOUNT_BYTES {
-            return Err(YeCryptError::InvalidFormat(
-                "Container exceeds the 128 MiB in-memory virtual drive limit. Extract it to a folder instead.".into(),
-            ));
+        if decompressed.len() > max_mount_bytes {
+            return Err(YeCryptError::InvalidFormat(format!(
+                "Container exceeds the {mib} MiB in-memory virtual drive limit. Increase the capacity or extract it to a folder."
+            )));
         }
     }
 

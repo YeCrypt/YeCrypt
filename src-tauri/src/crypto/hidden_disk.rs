@@ -611,6 +611,7 @@ impl UnlockedDiskVolume {
         cipher: CipherSuite,
         label: Option<String>,
         files: Vec<(String, Vec<u8>)>,
+        capacity_mib: Option<u64>,
     ) -> Self {
         let now = Utc::now().timestamp().max(0) as u64;
         let mut nodes = BTreeMap::new();
@@ -641,7 +642,10 @@ impl UnlockedDiskVolume {
                 },
             );
         }
-        let writable_limit = total_bytes.saturating_add(64 * 1024 * 1024);
+        let writable_limit = match capacity_mib {
+            Some(mib) if mib > 0 => total_bytes.max(mib.saturating_mul(1024 * 1024)),
+            _ => total_bytes.saturating_add(64 * 1024 * 1024),
+        };
         Self {
             container_path,
             kind: DiskVolumeKind::Outer,

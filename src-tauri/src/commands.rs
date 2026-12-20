@@ -266,6 +266,7 @@ pub async fn mount_yec_container(
     vault: State<'_, KeyVault>,
     disks: State<'_, crate::webdav_mount::MountedDiskManager>,
     req: DecryptRequest,
+    capacity_mib: Option<u64>,
     drive_letter: Option<String>,
     auto_dismount_minutes: Option<u64>,
 ) -> Result<crate::webdav_mount::MountedDiskInfo> {
@@ -278,11 +279,19 @@ pub async fn mount_yec_container(
         .file_stem()
         .map(|s| s.to_string_lossy().to_string());
     let (cipher, files) = tokio::task::spawn_blocking(move || {
-        crate::crypto::container::decrypt_to_memory_entries(&req, key_record.as_ref())
+        crate::crypto::container::decrypt_to_memory_entries(&req, key_record.as_ref(), capacity_mib)
     })
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
-    disks.mount_yec(&path_str, cipher, label, files, drive_letter, auto_dismount_minutes)
+    disks.mount_yec(
+        &path_str,
+        cipher,
+        label,
+        files,
+        capacity_mib,
+        drive_letter,
+        auto_dismount_minutes,
+    )
 }
 
 #[tauri::command]
