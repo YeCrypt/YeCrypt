@@ -799,6 +799,81 @@ export const api = {
     }>("clipboard_guard_dismiss", { clearClipboard }),
   clipboardGuardTakePendingSecret: () =>
     invoke<[string, string] | null>("clipboard_guard_take_pending_secret"),
+  getDeadMansSwitchStatus: () =>
+    invoke<{
+      enabled: boolean;
+      checkInDays: number;
+      lastCheckinUnix: number;
+      lastCheckinAt: string;
+      daysElapsed: number;
+      daysRemaining: number;
+      overdue: boolean;
+      uploadHeirPackageToCloud: boolean;
+      dismountVirtualDisks: boolean;
+      invalidateExtensionSessions: boolean;
+      lockVault: boolean;
+      triggered: boolean;
+      triggeredAt: string | null;
+      lastActionSummary: string | null;
+    }>("get_dead_mans_switch_status"),
+  configureDeadMansSwitch: (params: {
+    enabled: boolean;
+    checkInDays: number;
+    uploadHeirPackageToCloud: boolean;
+    dismountVirtualDisks: boolean;
+    invalidateExtensionSessions: boolean;
+    lockVault: boolean;
+  }) =>
+    invoke<{
+      enabled: boolean;
+      checkInDays: number;
+      lastCheckinUnix: number;
+      lastCheckinAt: string;
+      daysElapsed: number;
+      daysRemaining: number;
+      overdue: boolean;
+      uploadHeirPackageToCloud: boolean;
+      dismountVirtualDisks: boolean;
+      invalidateExtensionSessions: boolean;
+      lockVault: boolean;
+      triggered: boolean;
+      triggeredAt: string | null;
+      lastActionSummary: string | null;
+    }>("configure_dead_mans_switch", params),
+  checkinDeadMansSwitch: () =>
+    invoke<{
+      enabled: boolean;
+      checkInDays: number;
+      lastCheckinUnix: number;
+      lastCheckinAt: string;
+      daysElapsed: number;
+      daysRemaining: number;
+      overdue: boolean;
+      uploadHeirPackageToCloud: boolean;
+      dismountVirtualDisks: boolean;
+      invalidateExtensionSessions: boolean;
+      lockVault: boolean;
+      triggered: boolean;
+      triggeredAt: string | null;
+      lastActionSummary: string | null;
+    }>("checkin_dead_mans_switch"),
+  triggerLostDeviceLockdown: () =>
+    invoke<{
+      enabled: boolean;
+      checkInDays: number;
+      lastCheckinUnix: number;
+      lastCheckinAt: string;
+      daysElapsed: number;
+      daysRemaining: number;
+      overdue: boolean;
+      uploadHeirPackageToCloud: boolean;
+      dismountVirtualDisks: boolean;
+      invalidateExtensionSessions: boolean;
+      lockVault: boolean;
+      triggered: boolean;
+      triggeredAt: string | null;
+      lastActionSummary: string | null;
+    }>("trigger_lost_device_lockdown"),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),

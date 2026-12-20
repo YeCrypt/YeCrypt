@@ -34,6 +34,7 @@ import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { ClipboardGuardCard } from "../components/ClipboardGuardCard";
+import { DeadMansSwitchCard } from "../components/DeadMansSwitchCard";
 import { PanicHotkeyCard } from "../components/PanicHotkeyCard";
 import { MiniVaultHotkeyCard } from "../components/MiniVaultHotkeyCard";
 import { InAppHotkeysCard } from "../components/InAppHotkeysCard";
@@ -1063,6 +1064,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       <ContextLockCard lockCfg={lockCfg} />
       <ProximityLockCard />
       <ClipboardGuardCard />
+      <DeadMansSwitchCard />
 
       {/* Dedicated Self-Destroy Section */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">

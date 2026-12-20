@@ -44,6 +44,7 @@ pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
 pub mod clipboard_guard;
+pub mod dead_mans_switch;
 pub mod passphrase_policy;
 pub mod port_monitor;
 pub mod panic_hotkey;
@@ -301,6 +302,9 @@ pub fn run() {
             port_monitor::spawn_watcher(app.handle().clone());
             app.manage(ssh_agent::SshAgentManager::new(app.handle().clone()));
             app.manage(clipboard_guard::ClipboardGuardState::start(app.handle().clone()));
+            let dms = dead_mans_switch::DeadMansSwitchState::load(app_data_dir.clone());
+            app.manage(dms);
+            dead_mans_switch::spawn_watcher(app.handle().clone());
             app.manage(ActiveVaultPaths {
                 app_data_dir,
                 active_dir,
@@ -637,6 +641,10 @@ pub fn run() {
             clipboard_guard::clipboard_guard_configure,
             clipboard_guard::clipboard_guard_dismiss,
             clipboard_guard::clipboard_guard_take_pending_secret,
+            dead_mans_switch::get_dead_mans_switch_status,
+            dead_mans_switch::configure_dead_mans_switch,
+            dead_mans_switch::checkin_dead_mans_switch,
+            dead_mans_switch::trigger_lost_device_lockdown,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,
