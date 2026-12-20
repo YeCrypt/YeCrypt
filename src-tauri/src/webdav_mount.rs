@@ -173,15 +173,16 @@ impl MountedDiskManager {
             .filter(|d| !d.is_empty())
             .map(|d| if d.ends_with(':') { d } else { format!("{d}:") });
 
-        let display_label = label
-            .clone()
-            .unwrap_or_else(|| match kind {
-                DiskVolumeKind::Outer => "YeCrypt Vault".to_string(),
+        let display_label = match &label {
+            Some(l) if !l.trim().is_empty() => format!("YeCrypt · {}", l.trim()),
+            _ => match kind {
+                DiskVolumeKind::Outer => "YeCrypt Drive".to_string(),
                 DiskVolumeKind::Hidden => "YeCrypt Hidden".to_string(),
-            });
+            },
+        };
         let webdav_url = format!("http://127.0.0.1:{port}/{share_name}/");
         let (explorer_mounted, mount_note) = match &normalized_drive {
-            Some(drv) => try_map_windows_drive(drv, &webdav_url, port, &share_name, &display_label),
+            Some(drv) => try_map_windows_drive(&mount_id, drv, &webdav_url, port, &share_name, &display_label),
             None => (false, None),
         };
 
@@ -387,13 +388,28 @@ fn teardown_entry(entry: MountedEntry) {
                 let _ = std::process::Command::new("net")
                     .args(["use", drv, "/delete", "/y"])
                     .output();
-                let mp_key = format!(
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
-                    entry.port, entry.share_name
+                for mp_key in [
+                    format!(
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#{}",
+                        entry.port, entry.share_name
+                    ),
+                    format!(
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{}#DavWWWRoot#{}",
+                        entry.port, entry.share_name
+                    ),
+                ] {
+                    let _ = std::process::Command::new("reg")
+                        .args(["delete", &mp_key, "/f"])
+                        .output();
+                }
+                let letter = drv.trim_end_matches(':');
+                let drv_key = format!(
+                    r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}"
                 );
                 let _ = std::process::Command::new("reg")
-                    .args(["delete", &mp_key, "/f"])
+                    .args(["delete", &drv_key, "/f"])
                     .output();
+                unregister_explorer_namespace(&entry.mount_id);
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -401,6 +417,113 @@ fn teardown_entry(entry: MountedEntry) {
             }
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn mount_clsid(mount_id: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in mount_id.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    let tail = h & 0xffff_ffff_ffff;
+    format!("{{8E4C1B20-4A3D-4F5E-9A10-{tail:012X}}}")
+}
+
+#[cfg(target_os = "windows")]
+fn reg_set(key: &str, name: Option<&str>, kind: &str, val: &str) {
+    let mut args = vec!["add", key];
+    if let Some(n) = name {
+        args.push("/v");
+        args.push(n);
+    } else {
+        args.push("/ve");
+    }
+    args.push("/t");
+    args.push(kind);
+    args.push("/d");
+    args.push(val);
+    args.push("/f");
+    let _ = std::process::Command::new("reg").args(&args).output();
+}
+
+#[cfg(target_os = "windows")]
+fn register_explorer_namespace(mount_id: &str, target_path: &str, display_label: &str) {
+    let exe = match std::env::current_exe() {
+        Ok(p) => p.display().to_string(),
+        Err(_) => return,
+    };
+    let clsid = mount_clsid(mount_id);
+    let clsid_key = format!(r"HKCU\Software\Classes\CLSID\{clsid}");
+    reg_set(&clsid_key, None, "REG_SZ", display_label);
+    reg_set(&clsid_key, Some("System.IsPinnedToNameSpaceTree"), "REG_DWORD", "1");
+    reg_set(&clsid_key, Some("SortOrderIndex"), "REG_DWORD", "66");
+    reg_set(&format!(r"{clsid_key}\DefaultIcon"), None, "REG_SZ", &format!("\"{exe}\",0"));
+    reg_set(
+        &format!(r"{clsid_key}\InProcServer32"),
+        None,
+        "REG_SZ",
+        r"%SystemRoot%\system32\shell32.dll",
+    );
+    reg_set(
+        &format!(r"{clsid_key}\InProcServer32"),
+        Some("ThreadingModel"),
+        "REG_SZ",
+        "Both",
+    );
+    reg_set(
+        &format!(r"{clsid_key}\Instance"),
+        Some("CLSID"),
+        "REG_SZ",
+        "{0E5AAE11-A475-4c5b-AB00-C66DE400274E}",
+    );
+    reg_set(
+        &format!(r"{clsid_key}\Instance\InitPropertyBag"),
+        Some("Attributes"),
+        "REG_DWORD",
+        "17",
+    );
+    reg_set(
+        &format!(r"{clsid_key}\Instance\InitPropertyBag"),
+        Some("TargetFolderPath"),
+        "REG_SZ",
+        target_path,
+    );
+    reg_set(
+        &format!(r"{clsid_key}\ShellFolder"),
+        Some("FolderValueFlags"),
+        "REG_DWORD",
+        "40",
+    );
+    reg_set(
+        &format!(r"{clsid_key}\ShellFolder"),
+        Some("Attributes"),
+        "REG_DWORD",
+        "4034920525",
+    );
+
+    let ns_key = format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{clsid}"
+    );
+    reg_set(&ns_key, None, "REG_SZ", display_label);
+    let _ = std::process::Command::new("ie4uinit.exe")
+        .arg("-show")
+        .output();
+}
+
+#[cfg(target_os = "windows")]
+fn unregister_explorer_namespace(mount_id: &str) {
+    let clsid = mount_clsid(mount_id);
+    let clsid_key = format!(r"HKCU\Software\Classes\CLSID\{clsid}");
+    let ns_key = format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{clsid}"
+    );
+    let _ = std::process::Command::new("reg")
+        .args(["delete", &ns_key, "/f"])
+        .output();
+    let _ = std::process::Command::new("reg")
+        .args(["delete", &clsid_key, "/f"])
+        .output();
 }
 
 fn sanitize_share_name(label: Option<&str>, kind: DiskVolumeKind) -> String {
@@ -421,6 +544,7 @@ fn sanitize_share_name(label: Option<&str>, kind: DiskVolumeKind) -> String {
 }
 
 fn try_map_windows_drive(
+    mount_id: &str,
     drive: &str,
     webdav_url: &str,
     port: u16,
@@ -434,22 +558,36 @@ fn try_map_windows_drive(
             .output();
         match out {
             Ok(res) if res.status.success() => {
-                let mp_key = format!(
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{port}#{share_name}"
-                );
-                let _ = std::process::Command::new("reg")
-                    .args([
-                        "add",
-                        &mp_key,
-                        "/v",
-                        "_LabelFromReg",
-                        "/t",
+                for mp_key in [
+                    format!(
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{port}#{share_name}"
+                    ),
+                    format!(
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##127.0.0.1@{port}#DavWWWRoot#{share_name}"
+                    ),
+                ] {
+                    reg_set(&mp_key, Some("_LabelFromReg"), "REG_SZ", display_label);
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    let letter = drive.trim_end_matches(':');
+                    let drv_key = format!(
+                        r"HKCU\Software\Classes\Applications\Explorer.exe\Drives\{letter}"
+                    );
+                    reg_set(
+                        &format!(r"{drv_key}\DefaultIcon"),
+                        None,
                         "REG_SZ",
-                        "/d",
+                        &format!("\"{}\",0", exe.display()),
+                    );
+                    reg_set(
+                        &format!(r"{drv_key}\DefaultLabel"),
+                        None,
+                        "REG_SZ",
                         display_label,
-                        "/f",
-                    ])
-                    .output();
+                    );
+                }
+                let target_path = format!("{drive}\\");
+                register_explorer_namespace(mount_id, &target_path, display_label);
                 (true, None)
             }
             Ok(res) => {
