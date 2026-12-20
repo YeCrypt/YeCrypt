@@ -1203,7 +1203,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               Windows Explorer Integration
             </h3>
             <p className="text-xs text-zinc-400">
-              Registers per-user (no admin required) `.yec` double-click association and &ldquo;Encrypt with YeCrypt&rdquo; right-click menu.
+              Registers per-user (no admin required) `.yec` file associations and the &ldquo;YeCrypt&rdquo; right-click submenu (Encrypt, Sign, Strip Metadata, Shred).
             </p>
           </div>
         </div>

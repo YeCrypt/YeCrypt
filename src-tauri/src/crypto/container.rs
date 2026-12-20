@@ -1211,6 +1211,63 @@ where
     })
 }
 
+/// Decrypts a `.yec` container (single file or folder TAR) completely in memory for virtual drive mounting.
+pub fn decrypt_to_memory_entries(
+    req: &DecryptRequest,
+    key_record: Option<&StoredKeyRecord>,
+) -> Result<(CipherSuite, Vec<(String, Vec<u8>)>)> {
+    const MAX_MOUNT_BYTES: usize = 128 * 1024 * 1024;
+    let mut raw_mem = Zeroizing::new(Vec::<u8>::new());
+    let mut noop = |_p: CryptoProgress| {};
+    let meta = decrypt_to_sink(
+        req,
+        key_record,
+        &mut *raw_mem,
+        Some(MAX_MOUNT_BYTES),
+        &mut noop,
+    )?;
+
+    let mut decompressed = Zeroizing::new(Vec::<u8>::new());
+    {
+        let cursor = std::io::Cursor::new(raw_mem.as_slice());
+        let decoder = compress::guarded_decoder(
+            meta.header.compression_algo,
+            cursor,
+            req.allow_extreme_ratio,
+        )?;
+        let mut limited = decoder.take((MAX_MOUNT_BYTES as u64) + 1);
+        std::io::copy(&mut limited, &mut *decompressed)?;
+        if decompressed.len() > MAX_MOUNT_BYTES {
+            return Err(YeCryptError::InvalidFormat(
+                "Container exceeds the 128 MiB in-memory virtual drive limit. Extract it to a folder instead.".into(),
+            ));
+        }
+    }
+
+    let entries = match meta.header.source_kind {
+        SourceKind::SingleFile => vec![(meta.metadata.original_name, decompressed.to_vec())],
+        SourceKind::FolderArchive => {
+            let cursor = std::io::Cursor::new(decompressed.as_slice());
+            let mut archive = tar::Archive::new(cursor);
+            let mut out = Vec::new();
+            for entry_res in archive.entries()? {
+                let mut entry = entry_res?;
+                if entry.header().entry_type().is_dir() {
+                    continue;
+                }
+                let rel_path = entry.path()?.into_owned();
+                let rel_norm = normalize_archive_rel_path(&rel_path)?;
+                let mut buf = Zeroizing::new(Vec::new());
+                entry.read_to_end(&mut buf)?;
+                out.push((rel_norm, buf.to_vec()));
+            }
+            out
+        }
+    };
+
+    Ok((meta.header.cipher, entries))
+}
+
 fn detect_preview_kind(name: &str, bytes: &[u8]) -> (&'static str, &'static str) {
     let ext = Path::new(name)
         .extension()

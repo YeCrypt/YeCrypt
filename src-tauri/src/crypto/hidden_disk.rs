@@ -96,6 +96,7 @@ pub struct UnlockedDiskVolume {
     pub data_len: u64,
     pub writable_limit: u64,
     pub protect_hidden: bool,
+    pub in_memory_only: bool,
     master_key: Zeroizing<[u8; 32]>,
     nodes: BTreeMap<String, FsNode>,
 }
@@ -598,13 +599,68 @@ pub fn unlock_hidden_disk(
         data_len: header.data_len,
         writable_limit,
         protect_hidden,
+        in_memory_only: false,
         master_key: Zeroizing::new(header.master_key),
         nodes,
     })
 }
 
 impl UnlockedDiskVolume {
+    pub fn from_memory_files(
+        container_path: PathBuf,
+        cipher: CipherSuite,
+        label: Option<String>,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Self {
+        let now = Utc::now().timestamp().max(0) as u64;
+        let mut nodes = BTreeMap::new();
+        let mut total_bytes: u64 = 0;
+        for (raw_path, data) in files {
+            let norm = normalize_disk_path(&raw_path);
+            if norm == "/" {
+                continue;
+            }
+            if let Some((parent, _)) = norm.rsplit_once('/') {
+                if !parent.is_empty() {
+                    let mut cur = String::new();
+                    for seg in parent.split('/').filter(|s| !s.is_empty()) {
+                        cur.push('/');
+                        cur.push_str(seg);
+                        nodes
+                            .entry(cur.clone())
+                            .or_insert(FsNode::Dir { modified_unix: now });
+                    }
+                }
+            }
+            total_bytes = total_bytes.saturating_add(data.len() as u64);
+            nodes.insert(
+                norm,
+                FsNode::File {
+                    data,
+                    modified_unix: now,
+                },
+            );
+        }
+        let writable_limit = total_bytes.saturating_add(64 * 1024 * 1024);
+        Self {
+            container_path,
+            kind: DiskVolumeKind::Outer,
+            cipher,
+            label,
+            data_offset: 0,
+            data_len: 0,
+            writable_limit,
+            protect_hidden: false,
+            in_memory_only: true,
+            master_key: Zeroizing::new([0u8; 32]),
+            nodes,
+        }
+    }
+
     fn persist(&self) -> Result<()> {
+        if self.in_memory_only {
+            return Ok(());
+        }
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)

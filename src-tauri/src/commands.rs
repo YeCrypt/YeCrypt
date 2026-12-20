@@ -262,6 +262,30 @@ pub async fn list_yec_archive(
 }
 
 #[tauri::command]
+pub async fn mount_yec_container(
+    vault: State<'_, KeyVault>,
+    disks: State<'_, crate::webdav_mount::MountedDiskManager>,
+    req: DecryptRequest,
+    drive_letter: Option<String>,
+    auto_dismount_minutes: Option<u64>,
+) -> Result<crate::webdav_mount::MountedDiskInfo> {
+    let key_record = match req.key_id.as_deref() {
+        Some(id) if !id.trim().is_empty() => Some(vault.get(id)?),
+        _ => None,
+    };
+    let path_str = req.input_path.clone();
+    let label = Path::new(&path_str)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string());
+    let (cipher, files) = tokio::task::spawn_blocking(move || {
+        crate::crypto::container::decrypt_to_memory_entries(&req, key_record.as_ref())
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    disks.mount_yec(&path_str, cipher, label, files, drive_letter, auto_dismount_minutes)
+}
+
+#[tauri::command]
 pub async fn preview_yec_in_memory(
     app: AppHandle,
     vault: State<'_, KeyVault>,
@@ -1155,8 +1179,8 @@ pub fn get_windows_integration_status() -> Result<WindowsIntegrationStatus> {
             ))
         });
         let context_menu_installed =
-            reg_query_exists(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt")
-                && reg_query_exists(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
+            reg_query_exists(r"HKCU\Software\Classes\*\shell\YeCrypt")
+                && reg_query_exists(r"HKCU\Software\Classes\Directory\shell\YeCrypt");
         return Ok(WindowsIntegrationStatus {
             supported: true,
             yec_associated,
@@ -1196,18 +1220,38 @@ pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus>
                 )?;
             }
 
-            // 2. Explorer context menu ("Encrypt with YeCrypt") for files and folders
-            for root in [
-                r"HKCU\Software\Classes\*\shell\YeCryptEncrypt",
-                r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt",
+            // 2. Explorer cascading context menu ("YeCrypt") for files and folders
+            reg_delete(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt");
+            reg_delete(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
+
+            let file_root = r"HKCU\Software\Classes\*\shell\YeCrypt";
+            reg_add(file_root, Some("MUIVerb"), "YeCrypt")?;
+            reg_add(file_root, Some("Icon"), &format!("\"{exe}\",0"))?;
+            reg_add(file_root, Some("SubCommands"), "")?;
+            for (sub, label, flag) in [
+                ("01_Encrypt", "Encrypt with YeCrypt", "--encrypt"),
+                ("02_Sign", "Sign (.yecsig)", "--sign"),
+                ("03_Metadata", "Strip Metadata", "--metadata"),
+                ("04_Shred", "Shred with YeCrypt", "--shred"),
             ] {
-                reg_add(root, None, "Encrypt with YeCrypt")?;
-                reg_add(root, Some("Icon"), &format!("\"{exe}\",0"))?;
-                reg_add(
-                    &format!(r"{root}\command"),
-                    None,
-                    &format!("\"{exe}\" --encrypt \"%1\""),
-                )?;
+                let k = format!(r"{file_root}\shell\{sub}");
+                reg_add(&k, Some("MUIVerb"), label)?;
+                reg_add(&k, Some("Icon"), &format!("\"{exe}\",0"))?;
+                reg_add(&format!(r"{k}\command"), None, &format!("\"{exe}\" {flag} \"%1\""))?;
+            }
+
+            let dir_root = r"HKCU\Software\Classes\Directory\shell\YeCrypt";
+            reg_add(dir_root, Some("MUIVerb"), "YeCrypt")?;
+            reg_add(dir_root, Some("Icon"), &format!("\"{exe}\",0"))?;
+            reg_add(dir_root, Some("SubCommands"), "")?;
+            for (sub, label, flag) in [
+                ("01_Encrypt", "Encrypt with YeCrypt", "--encrypt"),
+                ("04_Shred", "Shred with YeCrypt", "--shred"),
+            ] {
+                let k = format!(r"{dir_root}\shell\{sub}");
+                reg_add(&k, Some("MUIVerb"), label)?;
+                reg_add(&k, Some("Icon"), &format!("\"{exe}\",0"))?;
+                reg_add(&format!(r"{k}\command"), None, &format!("\"{exe}\" {flag} \"%1\""))?;
             }
         } else {
             for (ext, prog_id, _) in YECRYPT_FILE_ASSOCS {
@@ -1216,6 +1260,8 @@ pub fn set_windows_integration(enable: bool) -> Result<WindowsIntegrationStatus>
             }
             reg_delete(r"HKCU\Software\Classes\*\shell\YeCryptEncrypt");
             reg_delete(r"HKCU\Software\Classes\Directory\shell\YeCryptEncrypt");
+            reg_delete(r"HKCU\Software\Classes\*\shell\YeCrypt");
+            reg_delete(r"HKCU\Software\Classes\Directory\shell\YeCrypt");
         }
         let _ = std::process::Command::new("ie4uinit.exe")
             .arg("-show")

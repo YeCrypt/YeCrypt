@@ -159,6 +159,16 @@ export const api = {
   listYecArchive: (req: DecryptRequest) => invoke<ArchiveListingResult>("list_yec_archive", { req }),
   previewYecInMemory: (req: DecryptRequest) =>
     invoke<InMemoryPreviewResult>("preview_yec_in_memory", { req }),
+  mountYecContainer: (
+    req: DecryptRequest,
+    driveLetter: string | null,
+    autoDismountMinutes: number | null
+  ) =>
+    tracked<MountedDiskInfo>("Mounting .yec in memory", "/decrypt", "mount_yec_container", {
+      req,
+      driveLetter,
+      autoDismountMinutes,
+    }),
   inspectTarget: (filePath: string) => invoke<InspectReport>("inspect_target", { filePath }),
   hashFile: (filePath: string) => tracked<FileHashesReport>("Hashing a file", "/hashes", "hash_file", { filePath }),
   exportChecksums: (destPath: string, content: string) =>

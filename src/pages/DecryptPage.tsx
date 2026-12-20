@@ -12,6 +12,7 @@ import {
   Folder,
   FolderOpen,
   FolderSearch,
+  HardDrive,
   Search,
   ShieldAlert,
   Trash2,
@@ -28,6 +29,7 @@ import type {
   ArchiveListingResult,
   CryptoProgress,
   DecryptResult,
+  MountedDiskInfo,
   InMemoryPreviewResult,
   InspectReport,
   KeyPairSummary,
@@ -60,6 +62,7 @@ export function DecryptPage() {
   const { getKeyPassphrase, isKeyUnlocked, rememberKeyPassphrase } = useVaultSession();
 
   const [busy, setBusy] = useState(false);
+  const [mountedInfo, setMountedInfo] = useState<MountedDiskInfo | null>(null);
   const [batchLabel, setBatchLabel] = useState("");
   const [progress, setProgress] = useState<CryptoProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -476,6 +479,38 @@ export function DecryptPage() {
       }));
     } finally {
       setBatchLabel("");
+      setBusy(false);
+    }
+  };
+
+  const handleMountVirtualDrive = async () => {
+    if (queue.length !== 1) return;
+    const item = queue[0];
+    setError(null);
+    setBusy(true);
+    try {
+      const { itemNeedsPass, itemNeedsPqc, effectiveKey, effectiveKeyPass } =
+        resolveSingleCredentials(item);
+      const info = await api.mountYecContainer(
+        {
+          inputPath: item.path,
+          outputDir: "",
+          passphrase: itemNeedsPass ? passphrase : null,
+          keyId: itemNeedsPqc ? effectiveKey?.id ?? null : null,
+          keyPassphrase: effectiveKeyPass,
+          keyfilePath: item.report.hasKeyfile ? keyfilePath.trim() || null : null,
+          allowExtremeRatio: allowExtreme,
+        },
+        "Z:",
+        30
+      );
+      if (effectiveKey?.hasPassphrase && effectiveKeyPass) {
+        rememberKeyPassphrase(effectiveKey.id, effectiveKeyPass);
+      }
+      setMountedInfo(info);
+    } catch (err) {
+      setError(String(err));
+    } finally {
       setBusy(false);
     }
   };
@@ -1022,6 +1057,17 @@ export function DecryptPage() {
           <button
             type="button"
             disabled={busy}
+            onClick={() => void handleMountVirtualDrive()}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-3 text-sm font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-40"
+          >
+            <HardDrive className="h-4 w-4" />
+            Mount Virtual Drive (Z:)
+          </button>
+        )}
+        {queue.length === 1 && (
+          <button
+            type="button"
+            disabled={busy}
             onClick={() => void handleEphemeralOpen()}
             className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-sm font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-40"
           >
@@ -1043,6 +1089,37 @@ export function DecryptPage() {
             : "Decrypt Binary"}
         </button>
       </div>
+
+      {mountedInfo && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 text-xs text-indigo-200">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-white">
+              Virtual Drive Mounted in RAM (Zero Disk Writes)
+            </p>
+            <p className="font-mono text-[11px] text-indigo-200">
+              {mountedInfo.explorerMounted && mountedInfo.driveLetter
+                ? `Drive ${mountedInfo.driveLetter}\\ · `
+                : ""}
+              {mountedInfo.webdavUrl}
+            </p>
+            {mountedInfo.mountNote && (
+              <p className="text-[11px] text-amber-300">{mountedInfo.mountNote}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void api
+                .dismountHiddenDisk(mountedInfo.mountId)
+                .then(() => setMountedInfo(null))
+                .catch(() => setMountedInfo(null));
+            }}
+            className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+          >
+            Dismount
+          </button>
+        </div>
+      )}
 
       <SecureViewerModal
         preview={previewData}

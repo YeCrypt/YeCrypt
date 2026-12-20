@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
@@ -26,6 +27,7 @@ interface ShredOutcome {
 }
 
 export function ShredderPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const jobs = useJobs();
   const [targets, setTargets] = useState<PathInfo[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, ShredOutcome>>({});
@@ -37,6 +39,15 @@ export function ShredderPage() {
   const [error, setError] = useState<string | null>(null);
 
   useAutoDismiss(error, () => setError(null), 6000);
+
+  useEffect(() => {
+    const t = searchParams.get("target");
+    if (t) {
+      void addTargetPaths([t]);
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     if (!confirmOpen) return;

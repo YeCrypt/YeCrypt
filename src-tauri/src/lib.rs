@@ -92,13 +92,22 @@ fn parse_launch_action() -> Option<LaunchAction> {
         return None;
     }
 
-    if args.len() >= 2 && args[0] == "--encrypt" {
-        let target = &args[1];
-        if Path::new(target).exists() {
-            return Some(LaunchAction {
-                action: "encrypt".into(),
-                path: target.clone(),
-            });
+    if args.len() >= 2 {
+        let action = match args[0].as_str() {
+            "--encrypt" => Some("encrypt"),
+            "--sign" => Some("sign"),
+            "--metadata" => Some("metadata"),
+            "--shred" => Some("shred"),
+            _ => None,
+        };
+        if let Some(act) = action {
+            let target = &args[1];
+            if Path::new(target).exists() {
+                return Some(LaunchAction {
+                    action: act.into(),
+                    path: target.clone(),
+                });
+            }
         }
     }
 
@@ -407,6 +416,7 @@ pub fn run() {
             commands::decrypt_target,
             commands::list_yec_archive,
             commands::preview_yec_in_memory,
+            commands::mount_yec_container,
             commands::inspect_target,
             commands::hash_file,
             commands::export_checksums,

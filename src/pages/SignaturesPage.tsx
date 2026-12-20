@@ -1,5 +1,6 @@
 import Select from "../components/Select";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
@@ -27,6 +28,7 @@ import type {
 } from "../types/crypto";
 
 export function SignaturesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const confirmMaster = useMasterConfirm();
   const [keys, setKeys] = useState<SigningKeySummary[]>([]);
   const [label, setLabel] = useState("");
@@ -34,6 +36,13 @@ export function SignaturesPage() {
 
   // Sign state
   const [fileToSign, setFileToSign] = useState("");
+  useEffect(() => {
+    const t = searchParams.get("target");
+    if (t) {
+      setFileToSign(t);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [selectedKeyId, setSelectedKeyId] = useState("");
   const [signKeyPass, setSignKeyPass] = useState("");
   const [signResult, setSignResult] = useState<SignResult | null>(null);

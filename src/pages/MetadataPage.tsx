@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
@@ -27,6 +28,7 @@ function buildCleanedPath(path: string): string {
 }
 
 export function MetadataPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<MetadataQueueItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +70,15 @@ export function MetadataPage() {
   const isDragging = useTauriDrop((paths) => {
     void addPaths(paths);
   });
+
+  useEffect(() => {
+    const t = searchParams.get("target");
+    if (t) {
+      void addPaths([t]);
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const handleBrowse = async () => {
     const selected = await open({

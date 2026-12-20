@@ -129,6 +129,12 @@ function AppShell() {
           navigate("/keys");
         } else if (launch.action === "signatures") {
           navigate("/signatures");
+        } else if (launch.action === "sign") {
+          navigate(`/signatures?target=${encodeURIComponent(launch.path)}`);
+        } else if (launch.action === "metadata") {
+          navigate(`/metadata?target=${encodeURIComponent(launch.path)}`);
+        } else if (launch.action === "shred") {
+          navigate(`/shredder?target=${encodeURIComponent(launch.path)}`);
         } else {
           navigate(`/encrypt?target=${encodeURIComponent(launch.path)}`);
         }

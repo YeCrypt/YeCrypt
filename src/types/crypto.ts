@@ -162,7 +162,7 @@ export interface GeneratedSecret {
 }
 
 export interface LaunchAction {
-  action: "encrypt" | "decrypt" | "backup" | "share" | "manifest" | "keyvault" | "signatures";
+  action: "encrypt" | "decrypt" | "backup" | "share" | "manifest" | "keyvault" | "signatures" | "sign" | "metadata" | "shred";
   path: string;
 }
 

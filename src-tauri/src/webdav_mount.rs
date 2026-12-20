@@ -112,6 +112,34 @@ impl MountedDiskManager {
             passphrase,
             protect_hidden_passphrase,
         )?;
+        self.mount_volume(container_path, vol, drive_letter, auto_dismount_minutes)
+    }
+
+    pub fn mount_yec(
+        &self,
+        container_path: &str,
+        cipher: CipherSuite,
+        label: Option<String>,
+        files: Vec<(String, Vec<u8>)>,
+        drive_letter: Option<String>,
+        auto_dismount_minutes: Option<u64>,
+    ) -> Result<MountedDiskInfo> {
+        let vol = UnlockedDiskVolume::from_memory_files(
+            Path::new(container_path).to_path_buf(),
+            cipher,
+            label,
+            files,
+        );
+        self.mount_volume(container_path, vol, drive_letter, auto_dismount_minutes)
+    }
+
+    fn mount_volume(
+        &self,
+        container_path: &str,
+        vol: UnlockedDiskVolume,
+        drive_letter: Option<String>,
+        auto_dismount_minutes: Option<u64>,
+    ) -> Result<MountedDiskInfo> {
         let kind = vol.kind;
         let cipher = vol.cipher;
         let label = vol.label.clone();
