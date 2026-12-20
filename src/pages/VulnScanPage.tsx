@@ -128,6 +128,7 @@ export function VulnScanPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [engine, setEngine] = useState("");
   const [imageScan, setImageScan] = useState<ImageScan | null>(null);
+  const [imageQuery, setImageQuery] = useState("");
   const [online, setOnline] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [ecoFilter, setEcoFilter] = useState("all");
@@ -255,6 +256,7 @@ export function VulnScanPage() {
     setBusy("scan");
     setError(null);
     try {
+      setImageQuery("");
       setImageScan(await api.scanContainerImages(root, engine, [...picked]));
     } catch (err) {
       setError(String(err));
@@ -287,6 +289,17 @@ export function VulnScanPage() {
   };
 
   const missing = report?.ecosystems.filter((e) => !e.dbReady) ?? [];
+
+  const imageShown = useMemo(() => {
+    const q = imageQuery.trim().toLowerCase();
+    const all = imageScan?.findings ?? [];
+    if (!q) return all;
+    return all.filter((f) =>
+      [f.package, f.version, f.id, f.ecosystem, f.summary, f.severity, ...f.cves, ...f.aliases].some((t) =>
+        t.toLowerCase().includes(q),
+      ),
+    );
+  }, [imageScan, imageQuery]);
 
   const shown = useMemo(() => {
     if (!report) return [] as VulnFinding[];
@@ -612,9 +625,12 @@ export function VulnScanPage() {
       {tab === "containers" && (
         <Panel>
           <p className="mb-3 text-xs text-zinc-400">
-            Images named in docker-compose files and Dockerfiles. Finding them is local. Looking for CVEs inside an
-            image needs Trivy or Grype, which pull the image from its registry and fetch their own vulnerability data,
-            so it only runs when you press the button.
+            The normal scan already reads every Dockerfile: packages installed in RUN lines at a pinned version and the
+            Go standard library of a golang:X.Y.Z base image are checked against OSV and show up under Results. To look
+            inside an image, use the built-in scanner (needs Docker): it exports the image, reads its Debian, Ubuntu or
+            Alpine package list and compares it with the OSV advisories of that release. Trivy or Grype, if installed,
+            cover more (RPM distributions and language packages). Either way the image is pulled, so it only runs when
+            you press the button.
           </p>
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
             {tools.map((t) => (
@@ -626,13 +642,13 @@ export function VulnScanPage() {
                     : "border-zinc-700 bg-zinc-800/40 text-zinc-500"
                 }
               >
-                {t.name} {t.path ? "found" : "not installed"}
+                {t.name === "builtin" ? "built-in (Docker)" : t.name} {t.path ? "found" : "not installed"}
               </Badge>
             ))}
             {tools.every((t) => !t.path) && (
               <span className="text-zinc-500">
-                Install Trivy (trivy.dev) or Grype to scan inside images. Without one you still get the reference checks
-                below.
+                Install Docker for the built-in scanner, or Trivy / Grype. Without one you still get the reference
+                checks below.
               </span>
             )}
           </div>
@@ -691,6 +707,7 @@ export function VulnScanPage() {
                             {h}
                           </p>
                         ))}
+                        {result?.ok && result.detail && <p className="mt-0.5 text-zinc-400">{result.detail}</p>}
                         {result && !result.ok && result.error && <p className="mt-0.5 text-rose-300">{result.error}</p>}
                       </div>
                     </label>
@@ -715,7 +732,7 @@ export function VulnScanPage() {
                       .filter((t) => t.path)
                       .map((t) => (
                         <option key={t.name} value={t.name}>
-                          {t.name}
+                          {t.name === "builtin" ? "Built-in (OSV)" : t.name}
                         </option>
                       ))}
                   </Select>
@@ -733,19 +750,48 @@ export function VulnScanPage() {
                     Scan {picked.size} image{picked.size === 1 ? "" : "s"}
                   </button>
                   <span className="text-xs text-zinc-500">
-                    The image names go to their registries and the scanner downloads the images. Large images take
+                    Images are pulled from their registries when Docker does not have them yet. Large images take
                     minutes.
                   </span>
+                  {engine === "builtin" &&
+                    dbs.some((d) => ["Debian", "Ubuntu", "Alpine"].includes(d.id) && !d.ready) && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void download(
+                            dbs
+                              .filter((d) => ["Debian", "Ubuntu", "Alpine"].includes(d.id) && !d.ready)
+                              .map((d) => d.id),
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-40"
+                      >
+                        <Download className="h-3 w-3" /> Download OS databases
+                      </button>
+                    )}
                 </div>
               )}
             </>
           )}
 
           {imageScan && imageScan.findings.length > 0 && (
-            <div className="mt-5 space-y-2">
-              {imageScan.findings.map((f) => (
+            <div className="mt-5 space-y-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <input
+                  value={imageQuery}
+                  onChange={(e) => setImageQuery(e.target.value)}
+                  placeholder={`Search ${imageScan.findings.length} findings by package, CVE, image or text`}
+                  className="w-full rounded-xl border border-zinc-800/80 bg-black py-2.5 pl-10 pr-3.5 text-sm text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-cyan-500/60"
+                />
+              </div>
+              {imageShown.map((f) => (
                 <FindingCard key={`${f.ecosystem}:${f.package}:${f.version}:${f.id}`} f={f} />
               ))}
+              {imageShown.length === 0 && (
+                <p className="py-4 text-center text-xs text-zinc-500">Nothing matches this search.</p>
+              )}
             </div>
           )}
           {imageScan && imageScan.findings.length === 0 && imageScan.results.every((x) => x.ok) && (
@@ -1179,7 +1225,7 @@ function FindingDetails({ f }: { f: VulnFinding }) {
           <div className="space-y-2">
             {full.withdrawn && <p className="text-amber-300">This advisory was withdrawn on {day(full.withdrawn)}.</p>}
             {full.details ? (
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-black p-3 font-sans text-xs leading-relaxed text-zinc-300">
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-word rounded-lg border border-zinc-800 bg-black p-3 font-sans text-xs leading-relaxed text-zinc-300">
                 {full.details}
               </pre>
             ) : (

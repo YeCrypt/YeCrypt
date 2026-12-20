@@ -65,6 +65,7 @@ pub enum Kind {
     JuliaManifest,
     Sbom,
     GithubWorkflow,
+    Dockerfile,
 }
 
 impl Kind {
@@ -105,6 +106,7 @@ impl Kind {
             Kind::JuliaManifest => "Pkg (Julia)",
             Kind::Sbom => "SBOM (CycloneDX / SPDX)",
             Kind::GithubWorkflow => "GitHub Actions workflow",
+            Kind::Dockerfile => "Dockerfile (RUN installs, Go base image)",
         }
     }
 }
@@ -167,6 +169,9 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
             return Some(Kind::GithubWorkflow);
         }
     }
+    if super::containers::is_dockerfile(name) {
+        return Some(Kind::Dockerfile);
+    }
     if lower.ends_with(".csproj") || lower.ends_with(".fsproj") || lower.ends_with(".vbproj") {
         return Some(Kind::Csproj);
     }
@@ -219,6 +224,7 @@ pub fn parse(kind: Kind, file_name: &str, text: &str) -> Parsed {
         Kind::JuliaManifest => julia_manifest(text),
         Kind::Sbom => sbom(text),
         Kind::GithubWorkflow => github_workflow(text),
+        Kind::Dockerfile => dockerfile(text),
     }
 }
 
@@ -1138,6 +1144,212 @@ fn github_workflow(text: &str) -> Parsed {
     out
 }
 
+// ───── Dockerfiles ─────
+
+/// Joins `\` continuations and drops comments, returning `(instruction, rest)` per instruction.
+fn docker_instructions(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for raw in text.lines() {
+        let line = raw.trim_end();
+        if cur.is_empty() && line.trim_start().starts_with('#') {
+            continue;
+        }
+        if let Some(stripped) = line.strip_suffix('\\') {
+            cur.push_str(stripped);
+            cur.push(' ');
+            continue;
+        }
+        cur.push_str(line);
+        let full = std::mem::take(&mut cur);
+        let full = full.trim();
+        if let Some((ins, rest)) = full.split_once(char::is_whitespace) {
+            out.push((ins.to_ascii_uppercase(), rest.trim().to_string()));
+        }
+    }
+    out
+}
+
+/// Splits a shell line into words, honouring simple quotes. Command separators become their own
+/// word so the caller can cut there.
+fn shell_words(s: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => cur.push(c),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    words.push(std::mem::take(&mut cur));
+                }
+            }
+            None if c == ';' || c == '|' || c == '&' => {
+                if !cur.is_empty() {
+                    words.push(std::mem::take(&mut cur));
+                }
+                // `&&`, `||`, `;` and a lone `|` all end the command.
+                while i + 1 < chars.len() && (chars[i + 1] == '&' || chars[i + 1] == '|') {
+                    i += 1;
+                }
+                words.push(";".to_string());
+            }
+            None => cur.push(c),
+        }
+        i += 1;
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+/// Options that take a value in `pip install`.
+const PIP_VALUE_OPTS: &[&str] = &[
+    "-r", "--requirement", "-c", "--constraint", "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "-t",
+    "--target", "--prefix", "--root", "--platform", "--python-version", "--implementation", "--abi", "--src", "-e",
+    "--editable", "--cache-dir", "--proxy", "--trusted-host",
+];
+
+fn plain_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 100 && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn exact_version(v: &str) -> bool {
+    starts_with_digit(v) && !v.contains(['$', '*', '<', '>', '=', '~', '^', ',', ' ']) && v.len() <= 60
+}
+
+fn docker_install(words: &[String], out: &mut Parsed) {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    // Find the package manager and the verb after it.
+    let mut i = 0;
+    while i < w.len() {
+        let is_pip = matches!(w[i], "pip" | "pip3") || (w[i].starts_with("python") && w.get(i + 1) == Some(&"-m") && w.get(i + 2).map(|x| x.starts_with("pip")).unwrap_or(false));
+        let eco_args: Option<(&'static str, usize)> = if is_pip {
+            let at = if w[i].starts_with("python") { i + 3 } else { i };
+            (w.get(at + 1) == Some(&"install")).then_some(("PyPI", at + 2))
+        } else if matches!(w[i], "npm" | "yarn" | "pnpm" | "bun") {
+            matches!(w.get(i + 1), Some(&"install" | &"i" | &"add")).then_some(("npm", i + 2))
+        } else if w[i] == "gem" {
+            (w.get(i + 1) == Some(&"install")).then_some(("RubyGems", i + 2))
+        } else if w[i] == "cargo" {
+            (w.get(i + 1) == Some(&"install")).then_some(("crates.io", i + 2))
+        } else if w[i] == "go" {
+            (w.get(i + 1) == Some(&"install")).then_some(("Go", i + 2))
+        } else {
+            None
+        };
+        let Some((eco, start)) = eco_args else {
+            i += 1;
+            continue;
+        };
+        let mut j = start;
+        let mut pending: Vec<&str> = Vec::new();
+        let mut explicit: Option<&str> = None; // gem -v / cargo --version
+        while j < w.len() && w[j] != ";" {
+            let a = w[j];
+            if eco == "PyPI" && PIP_VALUE_OPTS.contains(&a) {
+                j += 2;
+                continue;
+            }
+            if matches!(a, "-v" | "--version") && matches!(eco, "RubyGems" | "crates.io") {
+                explicit = w.get(j + 1).copied();
+                j += 2;
+                continue;
+            }
+            if let Some(v) = a.strip_prefix("--version=") {
+                explicit = Some(v);
+            } else if !a.starts_with('-') {
+                pending.push(a);
+            }
+            j += 1;
+        }
+        for a in &pending {
+            match eco {
+                "PyPI" => match a.split_once("==") {
+                    Some((n, v)) => {
+                        let name = n.split('[').next().unwrap_or(n);
+                        let v = v.split(';').next().unwrap_or(v);
+                        if exact_version(v) && plain_name(name) {
+                            out.deps.push(dep(eco, name, v, None));
+                        } else {
+                            out.skipped += 1;
+                        }
+                    }
+                    None => out.skipped += 1,
+                },
+                "npm" => {
+                    // `name@1.2.3` or `@scope/name@1.2.3`; local paths, URLs and tags are not versions.
+                    let at = a.rfind('@').filter(|i| *i > 0);
+                    match at {
+                        Some(i) if exact_version(&a[i + 1..]) && !a.contains("://") && !a.starts_with('.') => {
+                            out.deps.push(dep(eco, &a[..i], &a[i + 1..], None))
+                        }
+                        _ => out.skipped += 1,
+                    }
+                }
+                "RubyGems" | "crates.io" => {
+                    let inline = if eco == "RubyGems" { a.split_once(':') } else { a.split_once('@') };
+                    let (name, ver) = match (inline, explicit) {
+                        (Some((n, v)), _) => (n, Some(v)),
+                        (None, Some(v)) => (*a, Some(v)),
+                        (None, None) => (*a, None),
+                    };
+                    match ver {
+                        Some(v) if exact_version(v) && plain_name(name) => out.deps.push(dep(eco, name, v, None)),
+                        _ => out.skipped += 1,
+                    }
+                }
+                "Go" => match a.rsplit_once('@') {
+                    Some((p, v)) if v.starts_with('v') && exact_version(&v[1..]) => out.deps.push(dep(eco, p, &v[1..], None)),
+                    _ => out.skipped += 1,
+                },
+                _ => {}
+            }
+        }
+        i = j;
+    }
+}
+
+/// Packages a Dockerfile installs at a pinned version in its `RUN` lines (pip, npm, yarn, pnpm,
+/// bun, gem, cargo, go install), plus the Go standard library when the base image is `golang`.
+/// System packages (apt, apk) and the contents of the base image are not read: they depend on what
+/// the image really holds, which only a scanner that unpacks it can tell.
+fn dockerfile(text: &str) -> Parsed {
+    let mut out = Parsed::default();
+    for (ins, rest) in docker_instructions(text) {
+        match ins.as_str() {
+            "RUN" => {
+                if rest.starts_with('[') {
+                    continue; // exec form: no shell, so no installer chain to read
+                }
+                docker_install(&shell_words(&rest), &mut out);
+            }
+            "FROM" => {
+                let words: Vec<&str> = rest.split_whitespace().filter(|w| !w.starts_with("--")).collect();
+                let Some(image) = words.first() else { continue };
+                let (repo, tag, _) = super::containers::split_reference(image).unwrap_or_default();
+                if matches!(repo.as_str(), "golang" | "docker.io/library/golang" | "library/golang") {
+                    let ver: String = tag.unwrap_or_default().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                    let ver = ver.trim_end_matches('.').to_string();
+                    if ver.split('.').count() == 3 && ver.split('.').all(|p| !p.is_empty()) {
+                        out.deps.push(dep("Go", "stdlib", ver, None));
+                    } else {
+                        out.skipped += 1; // `golang:1.22` follows whichever patch is newest
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1415,6 +1627,35 @@ source = "git+https://github.com/x/y#abcdef"
         assert_eq!(p.skipped, 2);
         assert_eq!(kind_of(Path::new("repo/.github/workflows/ci.yml")), Some(Kind::GithubWorkflow));
         assert_eq!(kind_of(Path::new("repo/docker-compose.yml")), None);
+    }
+
+    #[test]
+    fn dockerfile_installs_and_go_base_image_are_read() {
+        let df = r#"# comment
+FROM golang:1.21.5-alpine AS build
+RUN pip install --no-cache-dir -r req.txt flask==2.0.1 "requests[socks]==2.25.0" numpy && \
+    pip3 install -i https://idx.example/simple django==3.2.1 ; python -m pip install pyyaml==5.3
+RUN npm install -g lodash@4.17.20 @scope/pkg@1.2.3 express@^4 left-pad
+RUN yarn add minimist@1.2.5 && gem install rails -v 6.1.0 && cargo install ripgrep --version 13.0.0
+RUN go install golang.org/x/tools/cmd/goimports@v0.1.0 github.com/x/y@latest
+RUN ["pip", "install", "ignored==1.0"]
+FROM golang:1.22
+RUN pip install pinned==$VERSION
+"#;
+        let p = parse(Kind::Dockerfile, "Dockerfile", df);
+        let got = pairs(&p);
+        for (n, v) in [
+            ("stdlib", "1.21.5"), ("flask", "2.0.1"), ("requests", "2.25.0"), ("django", "3.2.1"), ("pyyaml", "5.3"),
+            ("lodash", "4.17.20"), ("@scope/pkg", "1.2.3"), ("minimist", "1.2.5"), ("rails", "6.1.0"),
+            ("ripgrep", "13.0.0"), ("golang.org/x/tools/cmd/goimports", "0.1.0"),
+        ] {
+            assert!(got.contains(&(n.to_string(), v.to_string())), "{n}@{v} missing from {got:?}");
+        }
+        assert!(!got.iter().any(|(n, _)| n == "ignored" || n == "pinned" || n == "express" || n == "numpy"));
+        // numpy, express@^4, left-pad, github.com/x/y@latest, golang:1.22 and pinned==$VERSION cannot be judged.
+        assert_eq!(p.skipped, 6, "{p:?}");
+        assert_eq!(kind_of(Path::new("svc/Dockerfile")), Some(Kind::Dockerfile));
+        assert_eq!(kind_of(Path::new("svc/api.Dockerfile")), Some(Kind::Dockerfile));
     }
 
     #[test]

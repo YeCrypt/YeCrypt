@@ -81,6 +81,9 @@ struct OsvRecord {
     id: String,
     #[serde(default)]
     aliases: Vec<String>,
+    /// Debian, Ubuntu and Alpine name the CVE they repackage here instead of in `aliases`.
+    #[serde(default)]
+    upstream: Vec<String>,
     #[serde(default)]
     summary: Option<String>,
     #[serde(default)]
@@ -139,6 +142,30 @@ struct OsvRange {
 }
 
 // ───── names, URLs and paths ─────
+
+/// Linux distributions have one dump each, holding one ecosystem per release (`Debian:12`).
+pub fn is_distro(ecosystem: &str) -> bool {
+    matches!(ecosystem, "Debian" | "Alpine" | "Ubuntu")
+}
+
+/// The release part of an OSV ecosystem such as `Debian:12`, `Alpine:v3.19` or `Ubuntu:22.04:LTS`.
+/// `None` for entries that do not belong to a plain release (Ubuntu Pro).
+fn release_of(dump: &str, osv_ecosystem: &str) -> Option<String> {
+    let rest = osv_ecosystem.strip_prefix(dump)?;
+    if rest.is_empty() {
+        return Some(String::new());
+    }
+    let rest = rest.strip_prefix(':')?;
+    if rest.starts_with("Pro") || rest.starts_with("FIPS") {
+        return None;
+    }
+    Some(rest.split(':').next().unwrap_or("").to_string())
+}
+
+/// The key a distribution package is stored under: `release|name`.
+pub fn distro_key(release: &str, name: &str) -> String {
+    format!("{release}|{name}")
+}
 
 /// The form a package name is stored and looked up under.
 pub fn normalize(ecosystem: &str, name: &str) -> String {
@@ -373,9 +400,16 @@ fn entries_of(rec: &OsvRecord, ecosystem: &str) -> Vec<(String, Adv)> {
     let mut out = Vec::new();
     for a in &rec.affected {
         let Some(pkg) = &a.package else { continue };
-        if pkg.ecosystem != ecosystem {
+        let key = if is_distro(ecosystem) {
+            match release_of(ecosystem, &pkg.ecosystem) {
+                Some(release) => distro_key(&release, &pkg.name),
+                None => continue,
+            }
+        } else if pkg.ecosystem == ecosystem {
+            normalize(ecosystem, &pkg.name)
+        } else {
             continue;
-        }
+        };
         let ranges: Vec<Vec<(u8, String)>> = a
             .ranges
             .iter()
@@ -388,10 +422,18 @@ fn entries_of(rec: &OsvRecord, ecosystem: &str) -> Vec<(String, Adv)> {
         }
         let (severity, cvss) = if malware { ("critical".to_string(), None) } else { severity_of(rec, a) };
         out.push((
-            normalize(ecosystem, &pkg.name),
+            key,
             Adv {
                 id: rec.id.clone(),
-                aliases: rec.aliases.clone(),
+                aliases: {
+                    let mut a = rec.aliases.clone();
+                    for u in &rec.upstream {
+                        if !a.contains(u) {
+                            a.push(u.clone());
+                        }
+                    }
+                    a
+                },
                 summary: summary.clone(),
                 severity,
                 cvss,
@@ -525,7 +567,7 @@ pub fn load(dir: &Path, ecosystem: &str) -> Result<Option<Arc<Index>>> {
             }
         }
     }
-    let file = BufReader::new(File::open(&path)?);
+    let file = BufReader::new(File::open(&path).map_err(|e| YeCryptError::InvalidPath(format!("Could not open {}: {e}", path.display())))?);
     let index: Index = serde_json::from_reader(file)
         .map_err(|e| YeCryptError::InvalidFormat(format!("The {ecosystem} vulnerability database is damaged, download it again: {e}")))?;
     let index = Arc::new(index);

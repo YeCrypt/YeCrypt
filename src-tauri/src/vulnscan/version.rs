@@ -196,11 +196,150 @@ fn pep440_cmp(a: &str, b: &str) -> Option<Ordering> {
     Some(key(a)?.cmp(&key(b)?))
 }
 
+// ───── Linux distributions ─────
+
+fn dpkg_order(c: Option<u8>) -> i32 {
+    match c {
+        None => 0,
+        Some(c) if c.is_ascii_digit() => 0,
+        Some(c) if c.is_ascii_alphabetic() => c as i32,
+        Some(b'~') => -1,
+        Some(c) => c as i32 + 256,
+    }
+}
+
+/// dpkg's comparison of one version part (upstream version or Debian revision).
+fn dpkg_part(a: &[u8], b: &[u8]) -> Ordering {
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() || j < b.len() {
+        let mut first_diff = 0i32;
+        while (i < a.len() && !a[i].is_ascii_digit()) || (j < b.len() && !b[j].is_ascii_digit()) {
+            let (ac, bc) = (dpkg_order(a.get(i).copied()), dpkg_order(b.get(j).copied()));
+            if ac != bc {
+                return ac.cmp(&bc);
+            }
+            i += 1;
+            j += 1;
+        }
+        while i < a.len() && a[i] == b'0' {
+            i += 1;
+        }
+        while j < b.len() && b[j] == b'0' {
+            j += 1;
+        }
+        while i < a.len() && a[i].is_ascii_digit() && j < b.len() && b[j].is_ascii_digit() {
+            if first_diff == 0 {
+                first_diff = a[i] as i32 - b[j] as i32;
+            }
+            i += 1;
+            j += 1;
+        }
+        if i < a.len() && a[i].is_ascii_digit() {
+            return Ordering::Greater;
+        }
+        if j < b.len() && b[j].is_ascii_digit() {
+            return Ordering::Less;
+        }
+        if first_diff != 0 {
+            return first_diff.cmp(&0);
+        }
+    }
+    Ordering::Equal
+}
+
+/// Debian and Ubuntu: `[epoch:]upstream[-revision]`.
+pub fn dpkg_cmp(a: &str, b: &str) -> Ordering {
+    fn split(v: &str) -> (u64, &str, &str) {
+        let v = v.trim();
+        let (epoch, rest) = match v.split_once(':') {
+            Some((e, r)) if !e.is_empty() && e.bytes().all(|c| c.is_ascii_digit()) => (e.parse().unwrap_or(0), r),
+            _ => (0, v),
+        };
+        match rest.rsplit_once('-') {
+            Some((u, r)) => (epoch, u, r),
+            None => (epoch, rest, ""),
+        }
+    }
+    let ((ea, ua, ra), (eb, ub, rb)) = (split(a), split(b));
+    ea.cmp(&eb).then_with(|| dpkg_part(ua.as_bytes(), ub.as_bytes())).then_with(|| dpkg_part(ra.as_bytes(), rb.as_bytes()))
+}
+
+/// Alpine: `1.2.3a_rc1-r4`. Numbers, an optional letter, `_suffix[N]` parts, then the `-rN` revision.
+pub fn apk_cmp(a: &str, b: &str) -> Ordering {
+    struct V {
+        nums: Vec<u64>,
+        letter: u8,
+        suffixes: Vec<(i32, u64)>,
+        rev: u64,
+    }
+    fn rank(s: &str) -> i32 {
+        match s {
+            "alpha" => -4,
+            "beta" => -3,
+            "pre" => -2,
+            "rc" => -1,
+            "cvs" => 1,
+            "svn" => 2,
+            "git" => 3,
+            "hg" => 4,
+            "p" => 5,
+            _ => 0,
+        }
+    }
+    fn parse(v: &str) -> V {
+        let v = v.trim();
+        let (main, rev) = match v.rsplit_once("-r") {
+            Some((m, r)) if !r.is_empty() && r.bytes().all(|c| c.is_ascii_digit()) => (m, r.parse().unwrap_or(0)),
+            _ => (v, 0),
+        };
+        let mut parts = main.split('_');
+        let head = parts.next().unwrap_or("");
+        let letter = head.bytes().last().filter(|c| c.is_ascii_lowercase()).unwrap_or(0);
+        let digits = if letter != 0 { &head[..head.len() - 1] } else { head };
+        let nums = digits.split('.').map(|p| p.parse().unwrap_or(0)).collect();
+        let suffixes = parts
+            .map(|p| {
+                let name: String = p.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+                let n = p[name.len()..].parse().unwrap_or(0);
+                (rank(&name), n)
+            })
+            .collect();
+        V { nums, letter, suffixes, rev }
+    }
+    let (x, y) = (parse(a), parse(b));
+    for i in 0..x.nums.len().max(y.nums.len()) {
+        // A missing component sorts before any present one: 1.0 < 1.0.1
+        let o = match (x.nums.get(i), y.nums.get(i)) {
+            (Some(p), Some(q)) => p.cmp(q),
+            (Some(_), None) => Ordering::Greater,
+            (None, Some(_)) => Ordering::Less,
+            (None, None) => Ordering::Equal,
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+    x.letter
+        .cmp(&y.letter)
+        .then_with(|| {
+            for i in 0..x.suffixes.len().max(y.suffixes.len()) {
+                let o = x.suffixes.get(i).unwrap_or(&(0, 0)).cmp(y.suffixes.get(i).unwrap_or(&(0, 0)));
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+            Ordering::Equal
+        })
+        .then(x.rev.cmp(&y.rev))
+}
+
 /// Compares two versions the way `ecosystem` orders them, falling back to the forgiving comparison
 /// when a version does not fit the ecosystem's scheme.
 pub fn compare_in(ecosystem: &str, a: &str, b: &str) -> Ordering {
     let exact = match ecosystem {
         "PyPI" => pep440_cmp(a, b),
+        "Debian" | "Ubuntu" => Some(dpkg_cmp(a, b)),
+        "Alpine" => Some(apk_cmp(a, b)),
         "npm" | "crates.io" | "Go" | "Pub" | "Hex" | "Julia" | "SwiftURL" | "NuGet" | "ConanCenter" | "GitHub Actions" => {
             semver_cmp(a, b)
         }
@@ -275,6 +414,34 @@ mod tests {
         assert_eq!(compare_in("Go", "v1.2.3", "1.2.3"), Equal);
         assert_eq!(compare_in("NuGet", "1.0.0.1", "1.0.0"), Greater);
         assert_eq!(compare_in("npm", "1.10.0", "1.9.0"), Greater);
+    }
+
+    #[test]
+    fn dpkg_ordering_matches_debian_policy() {
+        let chain = ["1.0~rc1", "1.0", "1.0-1", "1.0-1+deb12u1", "1.0-2", "1.0+b1", "1.0.1-1", "1:0.5-1"];
+        for w in chain.windows(2) {
+            assert_eq!(dpkg_cmp(w[0], w[1]), Less, "{} < {}", w[0], w[1]);
+            assert_eq!(dpkg_cmp(w[1], w[0]), Greater);
+        }
+        assert_eq!(dpkg_cmp("1.0-1", "1.0-1"), Equal);
+        assert_eq!(dpkg_cmp("0:1.0-1", "1.0-1"), Equal, "no epoch means epoch 0");
+        assert_eq!(dpkg_cmp("3.0.11-1~deb12u1", "3.0.11-1~deb12u2"), Less);
+        assert_eq!(dpkg_cmp("3.0.11-1~deb12u2", "3.0.11-1"), Less, "a tilde sorts before the plain revision");
+        assert_eq!(dpkg_cmp("2.36-9+deb12u3", "2.36-9+deb12u10"), Less, "numbers compare as numbers");
+        assert_eq!(dpkg_cmp("1.2a", "1.2.1"), Less, "letters sort before punctuation");
+    }
+
+    #[test]
+    fn apk_ordering() {
+        let chain = ["1.0_alpha1", "1.0_beta1", "1.0_rc1", "1.0", "1.0-r1", "1.0-r2", "1.0_p1", "1.0.1", "1.0.1a", "1.1", "1.10"];
+        for w in chain.windows(2) {
+            assert_eq!(apk_cmp(w[0], w[1]), Less, "{} < {}", w[0], w[1]);
+        }
+        assert_eq!(apk_cmp("3.1.4-r5", "3.1.4-r5"), Equal);
+        assert_eq!(apk_cmp("3.1.4-r5", "3.1.4-r10"), Less);
+        assert_eq!(apk_cmp("8.5.0-r0", "8.4.0-r9"), Greater);
+        assert_eq!(compare_in("Alpine", "1.2.3-r1", "1.2.3-r2"), Less);
+        assert_eq!(compare_in("Debian", "1.0~rc1", "1.0"), Less);
     }
 
     #[test]

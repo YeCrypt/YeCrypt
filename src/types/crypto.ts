@@ -1568,6 +1568,8 @@ export interface ImageScanResult {
   ok: boolean;
   error: string | null;
   findings: number;
+  /** What was scanned, e.g. "Debian GNU/Linux 12 · 142 packages". */
+  detail: string | null;
 }
 
 export interface ImageScan {

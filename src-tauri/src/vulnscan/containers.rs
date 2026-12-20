@@ -54,6 +54,8 @@ pub struct ImageResult {
     pub ok: bool,
     pub error: Option<String>,
     pub findings: usize,
+    /// What was scanned, e.g. `Debian GNU/Linux 12 · 142 packages`.
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -257,7 +259,7 @@ pub fn find_images(root: &Path) -> Result<(Vec<ImageInfo>, Vec<String>)> {
 
 // ───── running Trivy or Grype ─────
 
-fn find_in_path(name: &str) -> Option<PathBuf> {
+pub(super) fn find_in_path(name: &str) -> Option<PathBuf> {
     let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ""] } else { &[""] };
     std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| {
         exts.iter().map(|e| dir.join(format!("{name}{e}"))).find(|p| p.is_file())
@@ -265,10 +267,12 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
 }
 
 pub fn tools() -> Vec<ToolInfo> {
-    ["trivy", "grype"]
-        .iter()
-        .map(|n| ToolInfo { name: n.to_string(), path: find_in_path(n).map(|p| p.display().to_string()) })
-        .collect()
+    // The built-in scanner needs Docker to export the image.
+    let mut out = vec![ToolInfo { name: "builtin".into(), path: find_in_path("docker").map(|p| p.display().to_string()) }];
+    out.extend(
+        ["trivy", "grype"].iter().map(|n| ToolInfo { name: n.to_string(), path: find_in_path(n).map(|p| p.display().to_string()) }),
+    );
+    out
 }
 
 fn run(program: &Path, args: &[&str]) -> Result<Vec<u8>> {
@@ -294,7 +298,7 @@ fn run(program: &Path, args: &[&str]) -> Result<Vec<u8>> {
     });
     let start = Instant::now();
     let status = loop {
-        if let Some(s) = child.try_wait()? {
+        if let Some(s) = child.try_wait().map_err(|e| YeCryptError::Network(format!("Lost track of {}: {e}", program.display())))? {
             break s;
         }
         if start.elapsed() > PER_IMAGE_TIMEOUT {
@@ -422,8 +426,51 @@ pub fn parse_grype(image: &str, sources: &[String], v: &Value) -> Vec<Finding> {
     out
 }
 
+fn sort_findings(findings: &mut [Finding]) {
+    findings.sort_by(|a, b| {
+        super::severity_rank(&b.severity)
+            .cmp(&super::severity_rank(&a.severity))
+            .then(b.cvss.partial_cmp(&a.cvss).unwrap_or(std::cmp::Ordering::Equal))
+            .then(a.ecosystem.cmp(&b.ecosystem))
+            .then(a.package.cmp(&b.package))
+    });
+}
+
+/// The built-in scanner: Docker exports each image and its OS packages are checked against OSV.
+fn scan_builtin(images: &[ImageInfo], db_dir: &Path) -> ImageScan {
+    let mut scan = ImageScan { engine: "builtin".into(), results: Vec::new(), findings: Vec::new() };
+    for img in images {
+        let outcome = super::imagescan::load_via_docker(&img.reference)
+            .and_then(|files| super::imagescan::match_files(&img.reference, &img.sources, &files, db_dir));
+        match outcome {
+            Ok(r) => {
+                scan.results.push(ImageResult {
+                    reference: img.reference.clone(),
+                    ok: true,
+                    error: None,
+                    findings: r.findings.len(),
+                    detail: Some(format!("{} · {} packages", r.os, r.packages)),
+                });
+                scan.findings.extend(r.findings);
+            }
+            Err(e) => scan.results.push(ImageResult {
+                reference: img.reference.clone(),
+                ok: false,
+                error: Some(e.to_string()),
+                findings: 0,
+                detail: None,
+            }),
+        }
+    }
+    sort_findings(&mut scan.findings);
+    scan
+}
+
 /// Scans the named images with `engine` (`trivy` or `grype`).
-pub fn scan_images(engine: &str, images: &[ImageInfo]) -> Result<ImageScan> {
+pub fn scan_images(engine: &str, images: &[ImageInfo], db_dir: &Path) -> Result<ImageScan> {
+    if engine == "builtin" {
+        return Ok(scan_builtin(images, db_dir));
+    }
     let path = match engine {
         "trivy" | "grype" => find_in_path(engine).ok_or_else(|| YeCryptError::InvalidPath(format!("{engine} is not installed or not on PATH.")))?,
         other => return Err(YeCryptError::InvalidPath(format!("Unknown scanner `{other}`: use trivy or grype."))),
@@ -431,7 +478,7 @@ pub fn scan_images(engine: &str, images: &[ImageInfo]) -> Result<ImageScan> {
     let mut scan = ImageScan { engine: engine.to_string(), results: Vec::new(), findings: Vec::new() };
     for img in images {
         if !safe_reference(&img.reference) {
-            scan.results.push(ImageResult { reference: img.reference.clone(), ok: false, error: Some("Not a valid image reference.".into()), findings: 0 });
+            scan.results.push(ImageResult { reference: img.reference.clone(), ok: false, error: Some("Not a valid image reference.".into()), findings: 0, detail: None });
             continue;
         }
         let args: Vec<&str> = if engine == "trivy" {
@@ -445,19 +492,13 @@ pub fn scan_images(engine: &str, images: &[ImageInfo]) -> Result<ImageScan> {
         match outcome {
             Ok(v) => {
                 let f = if engine == "trivy" { parse_trivy(&img.reference, &img.sources, &v) } else { parse_grype(&img.reference, &img.sources, &v) };
-                scan.results.push(ImageResult { reference: img.reference.clone(), ok: true, error: None, findings: f.len() });
+                scan.results.push(ImageResult { reference: img.reference.clone(), ok: true, error: None, findings: f.len(), detail: None });
                 scan.findings.extend(f);
             }
-            Err(e) => scan.results.push(ImageResult { reference: img.reference.clone(), ok: false, error: Some(e.to_string()), findings: 0 }),
+            Err(e) => scan.results.push(ImageResult { reference: img.reference.clone(), ok: false, error: Some(e.to_string()), findings: 0, detail: None }),
         }
     }
-    scan.findings.sort_by(|a, b| {
-        super::severity_rank(&b.severity)
-            .cmp(&super::severity_rank(&a.severity))
-            .then(b.cvss.partial_cmp(&a.cvss).unwrap_or(std::cmp::Ordering::Equal))
-            .then(a.ecosystem.cmp(&b.ecosystem))
-            .then(a.package.cmp(&b.package))
-    });
+    sort_findings(&mut scan.findings);
     Ok(scan)
 }
 

@@ -13,6 +13,7 @@
 
 pub mod containers;
 pub mod history;
+pub mod imagescan;
 pub mod lockfiles;
 pub mod online;
 pub mod osv;
@@ -54,6 +55,10 @@ pub const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem { id: "Julia", label: "Julia General registry" },
     Ecosystem { id: "ConanCenter", label: "ConanCenter (C / C++)" },
     Ecosystem { id: "GitHub Actions", label: "GitHub Actions (workflows)" },
+    // Operating-system packages, for the container image scanner.
+    Ecosystem { id: "Debian", label: "Debian (images)" },
+    Ecosystem { id: "Ubuntu", label: "Ubuntu (images)" },
+    Ecosystem { id: "Alpine", label: "Alpine (images)" },
 ];
 
 pub fn ecosystem(id: &str) -> Option<&'static Ecosystem> {
@@ -617,14 +622,20 @@ pub async fn vuln_find_images(root_dir: String) -> Result<(Vec<containers::Image
 /// Scans images with Trivy or Grype. The scanner pulls the image and fetches its own data; the
 /// folder is searched again so only references found there can be scanned.
 #[tauri::command]
-pub async fn download_and_scan_images(root_dir: String, engine: String, references: Vec<String>) -> Result<containers::ImageScan> {
+pub async fn download_and_scan_images(
+    paths: State<'_, ActiveVaultPaths>,
+    root_dir: String,
+    engine: String,
+    references: Vec<String>,
+) -> Result<containers::ImageScan> {
+    let dir = db_dir(&paths);
     tauri::async_runtime::spawn_blocking(move || {
         let (found, _) = containers::find_images(Path::new(&root_dir))?;
         let chosen: Vec<containers::ImageInfo> = found.into_iter().filter(|i| references.contains(&i.reference)).collect();
         if chosen.is_empty() {
             return Err(YeCryptError::InvalidPath("None of the selected images is named in this folder.".into()));
         }
-        containers::scan_images(&engine, &chosen)
+        containers::scan_images(&engine, &chosen, &dir)
     })
     .await
     .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?

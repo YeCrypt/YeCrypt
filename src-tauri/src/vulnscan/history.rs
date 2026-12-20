@@ -82,10 +82,12 @@ pub fn apply(report: &mut VulnReport, dir: &Path) -> Result<()> {
         }
     }
     let snap = Snapshot { root: report.root.clone(), scanned_at: report.scanned_at.clone(), ready, keys };
+    let ctx = |what: &str, e: std::io::Error| YeCryptError::InvalidPath(format!("{what} {}: {e}", path.display()));
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent).map_err(|e| ctx("Could not create", e))?;
     }
-    fs::write(&path, serde_json::to_vec(&snap).map_err(|e| YeCryptError::Serialization(e.to_string()))?)?;
+    fs::write(&path, serde_json::to_vec(&snap).map_err(|e| YeCryptError::Serialization(e.to_string()))?)
+        .map_err(|e| ctx("Could not save the scan history to", e))?;
     Ok(())
 }
 
