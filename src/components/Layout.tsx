@@ -309,6 +309,10 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
     activeSection = "System";
     activeLabel = "Settings";
     ActiveIcon = Settings;
+  } else if (pathname === "/trash") {
+    activeSection = "System";
+    activeLabel = "Trash";
+    ActiveIcon = Trash2;
   } else if (pathname === "/about") {
     activeSection = "System";
     activeLabel = "About";
