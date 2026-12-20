@@ -3,13 +3,15 @@ import {
   AlertTriangle,
   BadgeCheck,
   Bookmark,
+  CheckCircle2,
   Copy,
   Globe,
   Home,
   Laptop,
-  Loader2,
+  Link2,
   Network,
   OctagonX,
+  RadioTower,
   RefreshCw,
   ShieldAlert,
   ShieldQuestion,
@@ -27,40 +29,62 @@ type ConnFilter = "public" | "private" | "all" | "unsigned";
 const EXPOSURE = {
   all: { label: "All networks", cls: "bg-amber-500/15 text-amber-300", icon: Globe },
   network: { label: "One network", cls: "bg-sky-500/15 text-sky-300", icon: Network },
-  local: { label: "This PC only", cls: "bg-zinc-800/80 text-zinc-400", icon: Laptop },
+  local: { label: "This PC only", cls: "bg-zinc-800 text-zinc-400", icon: Laptop },
 } as const;
 
 const REMOTE = {
   public: { label: "Internet", cls: "bg-amber-500/15 text-amber-300", icon: Globe },
   private: { label: "Local network", cls: "bg-sky-500/15 text-sky-300", icon: Home },
-  loopback: { label: "This PC", cls: "bg-zinc-800/80 text-zinc-400", icon: Laptop },
+  loopback: { label: "This PC", cls: "bg-zinc-800 text-zinc-400", icon: Laptop },
 } as const;
 
-const pill = (on: boolean) =>
+const chip = "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium";
+
+const filterCls = (on: boolean) =>
   `rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
     on
       ? "border-cyan-500/40 bg-linear-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-200"
       : "border-zinc-800 bg-black/60 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
   }`;
 
+const tabCls = (on: boolean) =>
+  `inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+    on ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200" : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:text-zinc-200"
+  }`;
+
+function SummaryTile({ icon: Icon, label, count, tone }: { icon: typeof Globe; label: string; count: number; tone: "plain" | "warn" | "bad" | "info" }) {
+  const hot = count > 0 && tone !== "plain";
+  const color = !hot ? "text-zinc-100" : tone === "bad" ? "text-rose-300" : tone === "warn" ? "text-amber-300" : "text-cyan-300";
+  const iconColor = !hot ? "text-cyan-400" : tone === "bad" ? "text-rose-400" : tone === "warn" ? "text-amber-400" : "text-cyan-400";
+  return (
+    <div className="rounded-xl border border-zinc-800/80 bg-black/60 px-4 py-3">
+      <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+        <Icon className={`h-3.5 w-3.5 ${iconColor}`} />
+        {label}
+      </div>
+      <p className={`mt-1 font-mono text-2xl font-bold ${color}`}>{count}</p>
+    </div>
+  );
+}
+
 function SignatureBadge({ sig }: { sig: SignatureInfo | undefined | null }) {
   if (sig === null) return null; // no path to check
-  if (!sig) return <span className="rounded-lg bg-zinc-800/80 px-2 py-0.5 text-[10px] text-zinc-500">Checking signature…</span>;
+  if (!sig) return <span className={`${chip} bg-zinc-800 text-zinc-500`}>Checking signature…</span>;
   if (sig.status === "signed")
     return (
-      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300" title="Valid Authenticode signature">
+      <span className={`${chip} bg-emerald-500/15 text-emerald-300`} title="Valid Authenticode signature">
         <BadgeCheck className="h-3 w-3" /> {sig.signer ?? "Signed"}
       </span>
     );
   if (sig.status === "invalid")
     return (
-      <span className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300" title="The signature is broken or not trusted: the file may have been changed">
+      <span className={`${chip} bg-rose-500/15 text-rose-300`} title="The signature is broken or not trusted: the file may have been changed">
         <ShieldAlert className="h-3 w-3" /> Bad signature
       </span>
     );
   if (sig.status === "unsigned")
     return (
-      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" title="No publisher signature. Not proof of malware, but worth knowing">
+      <span className={`${chip} bg-amber-500/15 text-amber-300`} title="No publisher signature. Not proof of malware, but worth knowing">
         <ShieldQuestion className="h-3 w-3" /> Unsigned
       </span>
     );
@@ -180,12 +204,13 @@ export function PortMonitorPage() {
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setNotice("Copied."));
 
   const actions = (pid: number, process: string, isYecrypt: boolean, text: string) => (
-    <div className="flex shrink-0 gap-1.5">
+    <div className="flex shrink-0 items-center gap-2">
       <button
         type="button"
         onClick={() => copy(text)}
         title="Copy details"
-        className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:border-cyan-500/40 hover:text-cyan-300"
+        aria-label="Copy details"
+        className="rounded-lg border border-zinc-800 p-1.5 text-cyan-300 transition hover:border-cyan-500/40"
       >
         <Copy className="h-3.5 w-3.5" />
       </button>
@@ -194,8 +219,9 @@ export function PortMonitorPage() {
           type="button"
           disabled={busy !== null}
           onClick={() => void endProcess(pid, process)}
-          title="End this process"
-          className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-40"
+          title="End process"
+          aria-label="End process"
+          className="rounded-lg border border-zinc-800 p-1.5 text-rose-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 disabled:opacity-40"
         >
           <OctagonX className="h-3.5 w-3.5" />
         </button>
@@ -203,12 +229,12 @@ export function PortMonitorPage() {
     </div>
   );
 
-  const ownerLine = (process: string, pid: number, path: string | null, isYecrypt: boolean, extra?: React.ReactNode) => (
-    <>
+  const owner = (process: string, pid: number, path: string | null, isYecrypt: boolean, extra?: React.ReactNode) => (
+    <div className="min-w-0 flex-1">
       <p className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-white">{process}</span>
-        <span className="text-zinc-500">PID {pid}</span>
-        {isYecrypt && <span className="rounded-lg bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">YeCrypt</span>}
+        <span className="truncate text-sm font-medium text-white">{process}</span>
+        <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">PID {pid}</span>
+        {isYecrypt && <span className={`${chip} bg-indigo-500/15 text-indigo-300`}>YeCrypt</span>}
         <SignatureBadge sig={sigOf(path)} />
         {extra}
       </p>
@@ -217,32 +243,37 @@ export function PortMonitorPage() {
           {path}
         </p>
       )}
-    </>
+    </div>
   );
 
-  const stats: [string, number, string][] =
-    tab === "listening"
-      ? [
-          ["Open Ports", report?.entries.length ?? 0, "text-zinc-100"],
-          ["Reachable From Network", report?.exposedCount ?? 0, "text-amber-300"],
-          ["Risky", report?.riskyCount ?? 0, report?.riskyCount ? "text-rose-300" : "text-zinc-100"],
-          ["New Since Baseline", report?.newCount ?? 0, report?.newCount ? "text-cyan-300" : "text-zinc-100"],
-        ]
-      : [
-          ["Connections", conns?.entries.length ?? 0, "text-zinc-100"],
-          ["To The Internet", conns?.publicCount ?? 0, "text-amber-300"],
-          ["Programs", conns?.programCount ?? 0, "text-zinc-100"],
-          ["Unsigned Programs", unsignedPids.size, unsignedPids.size ? "text-amber-300" : "text-zinc-100"],
-        ];
+  const portFilters: [PortFilter, string, number][] = report
+    ? [
+        ["exposed", "Reachable from the network", report.exposedCount],
+        ["new", "New", report.newCount],
+        ["risky", "Risky", report.riskyCount],
+        ["all", "All", report.entries.length],
+      ]
+    : [];
+  const connFilters: [ConnFilter, string, number][] = conns
+    ? [
+        ["public", "Internet", conns.publicCount],
+        ["private", "Local network", conns.entries.filter((e) => e.remoteKind === "private").length],
+        ["unsigned", "Unsigned programs", conns.entries.filter((e) => unsignedPids.has(e.pid)).length],
+        ["all", "All", conns.entries.length],
+      ]
+    : [];
+  const shown = tab === "listening" ? portRows.length : connRows.length;
 
   return (
     <div className="space-y-6">
       <header>
-        <h2 className="text-2xl font-bold tracking-tight text-white">Port Monitor</h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          See which programs on this PC accept connections, where they connect to, and who signed them. A snapshot to
-          spot something unexpected, not a firewall or an antivirus.
-        </p>
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-white">Port Monitor</h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            See which programs on this PC accept connections, where they connect to, and who signed them. Everything is
+            read locally; it is a snapshot, not a firewall or an antivirus.
+          </p>
+        </div>
       </header>
 
       {error && (
@@ -251,158 +282,73 @@ export function PortMonitorPage() {
           <span>{error}</span>
         </div>
       )}
-      {notice && <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">{notice}</div>}
+      {notice && (
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      <nav className="flex flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
+        <button type="button" onClick={() => setTab("listening")} className={tabCls(tab === "listening")}>
+          <RadioTower className="h-3.5 w-3.5" />
+          Listening Ports
+        </button>
+        <button type="button" onClick={() => setTab("connections")} className={tabCls(tab === "connections")}>
+          <Link2 className="h-3.5 w-3.5" />
+          Active Connections
+        </button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {tab === "listening" && report && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void saveBaseline()}
+              title="Remember the ports open now, so a port that opens later is marked New"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-indigo-500/40 disabled:opacity-40"
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${busy === "baseline" ? "animate-pulse" : ""}`} />
+              Mark as Expected
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void scan()}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40 disabled:opacity-40"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busy === "scan" ? "animate-spin" : ""}`} />
+            Re-Scan
+          </button>
+        </div>
+      </nav>
 
       {!report || !conns ? (
-        <div className="rounded-2xl border border-dashed border-zinc-800/80 bg-zinc-950/50 p-14 text-center">
-          <Network className="mx-auto h-10 w-10 text-zinc-600" />
-          <p className="mt-3 text-sm text-zinc-400">{busy ? "Reading ports and connections…" : "Click Scan Ports to list the open ports."}</p>
-        </div>
+        <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-10 text-center shadow-xl">
+          <Network className={`mx-auto h-10 w-10 ${busy ? "animate-pulse text-cyan-400" : "text-zinc-600"}`} />
+          <p className="mt-3 text-sm text-zinc-400">{busy ? "Reading ports and connections…" : "Click Re-Scan to list the open ports."}</p>
+        </section>
       ) : (
-        <div className="space-y-5">
-          <div className="flex gap-1.5">
-            <button type="button" onClick={() => setTab("listening")} className={pill(tab === "listening")}>
-              Listening ports <span className="ml-1.5 opacity-70">{report.entries.length}</span>
-            </button>
-            <button type="button" onClick={() => setTab("connections")} className={pill(tab === "connections")}>
-              Active connections <span className="ml-1.5 opacity-70">{conns.entries.length}</span>
-            </button>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {stats.map(([k, v, tone]) => (
-              <div key={k} className="rounded-xl border border-zinc-800/80 bg-[#09090d] p-4">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">{k}</p>
-                <p className={`mt-1 text-sm font-medium ${tone}`}>{v}</p>
-              </div>
-            ))}
-          </div>
-
-          <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                {tab === "listening" ? `Ports (${portRows.length})` : `Connections (${connRows.length})`}
-              </span>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter by program, address, port or PID..."
-                className="min-w-64 rounded-xl border border-zinc-800/80 bg-black px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none"
-              />
+        <>
+          <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {tab === "listening" ? (
+                <>
+                  <SummaryTile icon={RadioTower} label="Open ports" count={report.entries.length} tone="plain" />
+                  <SummaryTile icon={Globe} label="Reachable" count={report.exposedCount} tone="warn" />
+                  <SummaryTile icon={AlertTriangle} label="Risky" count={report.riskyCount} tone="bad" />
+                  <SummaryTile icon={Sparkles} label="New since baseline" count={report.newCount} tone="info" />
+                </>
+              ) : (
+                <>
+                  <SummaryTile icon={Link2} label="Connections" count={conns.entries.length} tone="plain" />
+                  <SummaryTile icon={Globe} label="To the internet" count={conns.publicCount} tone="warn" />
+                  <SummaryTile icon={Laptop} label="Programs" count={conns.programCount} tone="plain" />
+                  <SummaryTile icon={ShieldQuestion} label="Unsigned programs" count={unsignedPids.size} tone="warn" />
+                </>
+              )}
             </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {tab === "listening"
-                ? (
-                    [
-                      ["exposed", "Reachable from the network", report.exposedCount],
-                      ["new", "New", report.newCount],
-                      ["risky", "Risky", report.riskyCount],
-                      ["all", "All", report.entries.length],
-                    ] as [PortFilter, string, number][]
-                  ).map(([id, label, n]) => (
-                    <button key={id} type="button" onClick={() => setPortFilter(id)} className={pill(portFilter === id)}>
-                      {label} <span className="ml-1.5 opacity-70">{n}</span>
-                    </button>
-                  ))
-                : (
-                    [
-                      ["public", "Internet", conns.publicCount],
-                      ["private", "Local network", conns.entries.filter((e) => e.remoteKind === "private").length],
-                      ["unsigned", "Unsigned programs", conns.entries.filter((e) => unsignedPids.has(e.pid)).length],
-                      ["all", "All", conns.entries.length],
-                    ] as [ConnFilter, string, number][]
-                  ).map(([id, label, n]) => (
-                    <button key={id} type="button" onClick={() => setConnFilter(id)} className={pill(connFilter === id)}>
-                      {label} <span className="ml-1.5 opacity-70">{n}</span>
-                    </button>
-                  ))}
-            </div>
-
-            {(tab === "listening" ? portRows.length : connRows.length) === 0 ? (
-              <p className="rounded-xl border border-zinc-800/80 bg-black/60 p-6 text-center text-xs text-zinc-500">Nothing matches this filter.</p>
-            ) : tab === "listening" ? (
-              <div className="space-y-2">
-                {portRows.map((e: PortEntry) => {
-                  const ex = EXPOSURE[e.exposure];
-                  return (
-                    <div
-                      key={`${e.protocol}-${e.address}-${e.port}-${e.pid}`}
-                      className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-xs ${
-                        e.risk ? "border-rose-500/30 bg-rose-500/5" : "border-zinc-800/80 bg-black/60"
-                      }`}
-                    >
-                      <div className="w-32 shrink-0">
-                        <p className="font-mono text-sm text-white">
-                          {e.port} <span className="rounded-full bg-black/50 px-2 py-0.5 font-mono text-[10px] text-cyan-300">{e.protocol}</span>
-                        </p>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={e.address}>
-                          {e.address}
-                        </p>
-                      </div>
-                      <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${ex.cls}`}>
-                        <ex.icon className="h-3 w-3" />
-                        {ex.label}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        {ownerLine(
-                          e.process,
-                          e.pid,
-                          e.path,
-                          e.isYecrypt,
-                          e.isNew && (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                              <Sparkles className="h-3 w-3" /> New
-                            </span>
-                          ),
-                        )}
-                        {e.risk && (
-                          <p className="mt-1 flex items-start gap-1.5 text-rose-300">
-                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                            {e.risk}. Make sure the Windows firewall blocks it unless you need it.
-                          </p>
-                        )}
-                      </div>
-                      {actions(e.pid, e.process, e.isYecrypt, `${e.protocol} ${e.address}:${e.port} — ${e.process} (PID ${e.pid})${e.path ? ` — ${e.path}` : ""}`)}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {connRows.map((e: ConnEntry, i) => {
-                  const rk = REMOTE[e.remoteKind];
-                  const bad = unsignedPids.has(e.pid) && e.remoteKind === "public";
-                  return (
-                    <div
-                      key={`${e.pid}-${e.localPort}-${e.remoteAddress}-${e.remotePort}-${i}`}
-                      className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-xs ${
-                        bad ? "border-amber-500/30 bg-amber-500/5" : "border-zinc-800/80 bg-black/60"
-                      }`}
-                    >
-                      <div className="w-52 shrink-0">
-                        <p className="truncate font-mono text-sm text-white" title={`${e.remoteAddress}:${e.remotePort}`}>
-                          {e.remoteAddress}
-                          <span className="text-zinc-500">:{e.remotePort}</span>
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-zinc-500">
-                          {e.state} · from port {e.localPort}
-                        </p>
-                      </div>
-                      <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${rk.cls}`}>
-                        <rk.icon className="h-3 w-3" />
-                        {rk.label}
-                      </span>
-                      <div className="min-w-0 flex-1">{ownerLine(e.process, e.pid, e.path, e.isYecrypt)}</div>
-                      {actions(e.pid, e.process, e.isYecrypt, `${e.process} (PID ${e.pid}) → ${e.remoteAddress}:${e.remotePort} [${e.state}]${e.path ? ` — ${e.path}` : ""}`)}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <p className="text-[11px] leading-relaxed text-zinc-500">
+            <p className="mt-3 text-xs text-zinc-500">
               Scanned {new Date(report.scannedAt).toLocaleTimeString()}.{" "}
               {tab === "listening"
                 ? report.baselineAt
@@ -412,32 +358,122 @@ export function PortMonitorPage() {
               {tab === "listening" && report.hiddenPaths > 0 && ` ${report.hiddenPaths} program path(s) need administrator rights to read; the name and PID are shown.`}
             </p>
           </section>
-        </div>
-      )}
 
-      <div className="flex flex-wrap justify-end gap-2.5">
-        {report && tab === "listening" && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => void saveBaseline()}
-            title="Remember the ports open now, so a port that opens later is marked New"
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-indigo-500/50 disabled:opacity-40"
-          >
-            {busy === "baseline" ? <Loader2 className="h-4 w-4 animate-spin text-indigo-400" /> : <Bookmark className="h-4 w-4 text-indigo-400" />}
-            Mark as Expected
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void scan()}
-          className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-black shadow-lg shadow-indigo-500/20 hover:brightness-110 disabled:opacity-40"
-        >
-          {busy === "scan" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {busy === "scan" ? "Scanning..." : "Scan Ports"}
-        </button>
-      </div>
+          <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-300">
+                {tab === "listening" ? <RadioTower className="h-4 w-4 text-cyan-400" /> : <Link2 className="h-4 w-4 text-cyan-400" />}
+                {tab === "listening" ? "Ports" : "Connections"}
+                <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">{shown}</span>
+              </h3>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter by program, address, port or PID..."
+                className="w-72 rounded-xl border border-zinc-800/80 bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {tab === "listening"
+                ? portFilters.map(([id, label, n]) => (
+                    <button key={id} type="button" onClick={() => setPortFilter(id)} className={filterCls(portFilter === id)}>
+                      {label} <span className="ml-1 font-mono opacity-70">{n}</span>
+                    </button>
+                  ))
+                : connFilters.map(([id, label, n]) => (
+                    <button key={id} type="button" onClick={() => setConnFilter(id)} className={filterCls(connFilter === id)}>
+                      {label} <span className="ml-1 font-mono opacity-70">{n}</span>
+                    </button>
+                  ))}
+            </div>
+
+            {shown === 0 ? (
+              <p className="flex items-center gap-2 text-xs text-emerald-300/90">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Nothing matches this filter.
+              </p>
+            ) : tab === "listening" ? (
+              <ul className="space-y-2">
+                {portRows.map((e: PortEntry) => {
+                  const ex = EXPOSURE[e.exposure];
+                  return (
+                    <li
+                      key={`${e.protocol}-${e.address}-${e.port}-${e.pid}`}
+                      className={`rounded-xl border px-4 py-2.5 ${e.risk ? "border-rose-500/30 bg-rose-500/5" : "border-zinc-800/70 bg-black/60"}`}
+                    >
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-32 shrink-0">
+                          <p className="font-mono text-sm font-semibold text-cyan-300">
+                            {e.port} <span className="text-[11px] font-normal text-zinc-500">{e.protocol}</span>
+                          </p>
+                          <p className="truncate font-mono text-[11px] text-zinc-500" title={e.address}>
+                            {e.address}
+                          </p>
+                        </div>
+                        <span className={`${chip} shrink-0 ${ex.cls}`}>
+                          <ex.icon className="h-3 w-3" />
+                          {ex.label}
+                        </span>
+                        {owner(
+                          e.process,
+                          e.pid,
+                          e.path,
+                          e.isYecrypt,
+                          e.isNew && (
+                            <span className={`${chip} bg-cyan-500/15 text-cyan-300`}>
+                              <Sparkles className="h-3 w-3" /> New
+                            </span>
+                          ),
+                        )}
+                        {actions(e.pid, e.process, e.isYecrypt, `${e.protocol} ${e.address}:${e.port} — ${e.process} (PID ${e.pid})${e.path ? ` — ${e.path}` : ""}`)}
+                      </div>
+                      {e.risk && (
+                        <p className="mt-2 flex items-start gap-1.5 border-t border-zinc-800/60 pt-2 text-[11px] text-rose-300">
+                          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                          {e.risk}. Make sure the Windows firewall blocks it unless you need it.
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <ul className="space-y-2">
+                {connRows.map((e: ConnEntry, i) => {
+                  const rk = REMOTE[e.remoteKind];
+                  const flagged = unsignedPids.has(e.pid) && e.remoteKind === "public";
+                  return (
+                    <li
+                      key={`${e.pid}-${e.localPort}-${e.remoteAddress}-${e.remotePort}-${i}`}
+                      className={`rounded-xl border px-4 py-2.5 ${flagged ? "border-amber-500/30 bg-amber-500/5" : "border-zinc-800/70 bg-black/60"}`}
+                    >
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-52 shrink-0">
+                          <p className="truncate font-mono text-sm font-semibold text-cyan-300" title={`${e.remoteAddress}:${e.remotePort}`}>
+                            {e.remoteAddress}
+                            <span className="font-normal text-zinc-500">:{e.remotePort}</span>
+                          </p>
+                          <p className="text-[11px] text-zinc-500">
+                            {e.state} · from port {e.localPort}
+                          </p>
+                        </div>
+                        <span className={`${chip} shrink-0 ${rk.cls}`}>
+                          <rk.icon className="h-3 w-3" />
+                          {rk.label}
+                        </span>
+                        {owner(e.process, e.pid, e.path, e.isYecrypt)}
+                        {actions(e.pid, e.process, e.isYecrypt, `${e.process} (PID ${e.pid}) → ${e.remoteAddress}:${e.remotePort} [${e.state}]${e.path ? ` — ${e.path}` : ""}`)}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }
