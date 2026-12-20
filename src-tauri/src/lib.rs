@@ -44,6 +44,7 @@ pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
 pub mod passphrase_policy;
+pub mod port_monitor;
 pub mod panic_hotkey;
 pub mod proximity;
 pub mod passkey;
@@ -610,6 +611,8 @@ pub fn run() {
             commands::set_context_lock,
             archive_guard::inspect_archive,
             passphrase_policy::master_passphrase_rules,
+            port_monitor::scan_ports,
+            port_monitor::save_port_baseline,
             archive_guard::inspect_file,
             proximity::get_proximity_lock,
             proximity::set_proximity_lock,

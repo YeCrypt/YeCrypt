@@ -22,6 +22,7 @@ const FolderManifestPage = lazy(() => import("./pages/FolderManifestPage").then(
 const HashesPage = lazy(() => import("./pages/HashesPage").then((m) => ({ default: m.HashesPage })));
 const HiddenDiskPage = lazy(() => import("./pages/HiddenDiskPage").then((m) => ({ default: m.HiddenDiskPage })));
 const HistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.HistoryPage })));
+const PortMonitorPage = lazy(() => import("./pages/PortMonitorPage").then((m) => ({ default: m.PortMonitorPage })));
 const InspectorPage = lazy(() => import("./pages/InspectorPage").then((m) => ({ default: m.InspectorPage })));
 const KeyVaultPage = lazy(() => import("./pages/KeyVaultPage").then((m) => ({ default: m.KeyVaultPage })));
 const MetadataPage = lazy(() => import("./pages/MetadataPage").then((m) => ({ default: m.MetadataPage })));
@@ -236,6 +237,7 @@ function AppShell() {
           <Route path="signatures" element={<SignaturesPage />} />
           <Route path="manifest" element={<FolderManifestPage />} />
           <Route path="inspect" element={<InspectorPage />} />
+          <Route path="ports" element={<PortMonitorPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

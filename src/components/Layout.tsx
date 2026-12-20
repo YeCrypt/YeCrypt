@@ -8,6 +8,7 @@ import {
   FileSearch,
   ScanEye,
   Binary,
+  Network,
   BrushCleaning,
   Dices,
   FilePlus2,
@@ -137,6 +138,7 @@ const navSections: NavSection[] = [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "File Inspector", icon: Binary },
+      { to: "/ports", label: "Port Monitor", icon: Network },
     ],
   },
   {

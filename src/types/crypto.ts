@@ -1418,3 +1418,26 @@ export interface ArchiveReport {
 export type AnyInspection =
   | { kind: "yec"; report: InspectReport }
   | { kind: "archive"; report: ArchiveReport };
+
+export interface PortEntry {
+  protocol: "TCP" | "UDP";
+  address: string;
+  port: number;
+  exposure: "local" | "all" | "network";
+  pid: number;
+  process: string;
+  path: string | null;
+  isYecrypt: boolean;
+  risk: string | null;
+  isNew: boolean;
+}
+
+export interface PortReport {
+  entries: PortEntry[];
+  scannedAt: string;
+  baselineAt: string | null;
+  exposedCount: number;
+  riskyCount: number;
+  newCount: number;
+  hiddenPaths: number;
+}

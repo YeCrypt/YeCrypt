@@ -52,6 +52,7 @@ import type {
   ContextLockStatus,
   ProximityStatus,
   ArchiveReport,
+  PortReport,
   AnyInspection,
   BluetoothDeviceInfo,
   PanicHotkeyStatus,
@@ -650,6 +651,8 @@ export const api = {
   getPanicHotkey: () => invoke<PanicHotkeyStatus>("get_panic_hotkey"),
   setPanicHotkey: (enabled: boolean, shortcut: string) =>
     invoke<PanicHotkeyStatus>("set_panic_hotkey", { enabled, shortcut }),
+  scanPorts: () => invoke<PortReport>("scan_ports"),
+  savePortBaseline: () => invoke<PortReport>("save_port_baseline"),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),
