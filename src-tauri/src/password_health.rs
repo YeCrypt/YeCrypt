@@ -401,6 +401,7 @@ mod tests {
             url: String::new(),
             category: "Login".into(),
             notes: String::new(),
+            attachments: Vec::new(),
             created_at: updated.to_rfc3339(),
             updated_at: updated.to_rfc3339(),
         }

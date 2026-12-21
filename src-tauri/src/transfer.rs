@@ -387,6 +387,7 @@ mod tests {
             url: "https://example.test/login".into(),
             category: cat.into(),
             notes: "line1\nsays \"hi\", ok".into(),
+            attachments: Vec::new(),
             created_at: "2026-01-01T00:00:00+00:00".into(),
             updated_at: "2026-02-01T00:00:00+00:00".into(),
         }
