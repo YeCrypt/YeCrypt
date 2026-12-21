@@ -996,8 +996,8 @@ export const api = {
   downloadVulnDb: (ecosystems: string[]) =>
     tracked<VulnDbStatus[]>("Downloading vulnerability database", "/vuln-scan", "download_vuln_db", { ecosystems }),
   removeVulnDb: (ecosystemId: string) => invoke<VulnDbStatus[]>("remove_vuln_db", { ecosystemId }),
-  exportVulnReport: (report: VulnReport, destPath: string) =>
-    invoke<void>("export_vuln_report", { report, destPath }),
+  exportVulnReport: (report: VulnReport, destPath: string, imageScan?: ImageScan | null) =>
+    invoke<void>("export_vuln_report", { report, imageScan: imageScan ?? null, destPath }),
   onVulnDbProgress: (cb: (p: VulnDbProgress) => void): Promise<UnlistenFn> =>
     listen<VulnDbProgress>("vuln://db-progress", (event) => cb(event.payload)),
   scanPorts: () => invoke<PortReport>("scan_ports"),

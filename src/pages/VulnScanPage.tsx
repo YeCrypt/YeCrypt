@@ -281,7 +281,7 @@ export function VulnScanPage() {
     if (!dest) return;
     setBusy("export");
     try {
-      await api.exportVulnReport(report, dest);
+      await api.exportVulnReport(report, dest, imageScan);
       setNotice(`Report saved to ${dest}`);
     } catch (err) {
       setError(String(err));

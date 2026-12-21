@@ -519,7 +519,10 @@ pub fn coverage() -> Vec<LanguageCoverage> {
 
 pub fn markdown(r: &VulnReport) -> String {
     let mut s = String::new();
-    s.push_str(&format!("# Dependency vulnerability report\n\n- Project: `{}`\n- Scanned: {}\n", r.root, r.scanned_at));
+    let scanned_fmt = chrono::DateTime::parse_from_rfc3339(&r.scanned_at)
+        .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_else(|_| r.scanned_at.clone());
+    s.push_str(&format!("# Dependency vulnerability report\n\n- Project: `{}`\n- Scanned: {}\n", r.root, scanned_fmt));
     s.push_str(&format!(
         "- Packages checked: {}  \n- Vulnerable packages: {}\n- Findings: {} critical, {} high, {} moderate, {} low, {} unrated; {} malicious\n\n",
         r.packages_total, r.vulnerable_packages, r.counts.critical, r.counts.high, r.counts.moderate, r.counts.low,
@@ -558,6 +561,61 @@ pub fn markdown(r: &VulnReport) -> String {
         s.push_str("\n## Notes\n\n");
         for n in &r.notes {
             s.push_str(&format!("- {n}\n"));
+        }
+    }
+    s
+}
+
+pub fn markdown_with_images(r: &VulnReport, image_scan: Option<&containers::ImageScan>) -> String {
+    let mut s = markdown(r);
+    let Some(img) = image_scan else {
+        return s;
+    };
+    s.push_str("\n## Docker / Container Image Vulnerabilities\n\n");
+    s.push_str(&format!("- Scanner engine: `{}`\n", img.engine));
+    for res in &img.results {
+        if res.ok {
+            let detail = res.detail.as_deref().unwrap_or("scanned");
+            s.push_str(&format!(
+                "- `{}`: {} finding(s) ({})\n",
+                res.reference, res.findings, detail
+            ));
+        } else {
+            let err = res.error.as_deref().unwrap_or("scan failed");
+            s.push_str(&format!("- `{}`: error ({})\n", res.reference, err));
+        }
+    }
+    if img.findings.is_empty() {
+        s.push_str("\nNo known vulnerabilities found in the scanned container images.\n");
+    } else {
+        s.push_str("\n| Severity | Package | Version | Advisory | Fixed in | Image / Source |\n|---|---|---|---|---|---|\n");
+        let cell = |t: &str| t.replace('|', "\\|").replace('\n', " ");
+        for f in &img.findings {
+            let id = if f.cves.is_empty() {
+                f.id.clone()
+            } else {
+                format!("{} ({})", f.id, f.cves.join(", "))
+            };
+            let sev = if f.malware {
+                "MALWARE".to_string()
+            } else {
+                f.severity.clone()
+            };
+            let fixed = if f.fixed_in.is_empty() {
+                "no fix listed".to_string()
+            } else {
+                f.fixed_in.join(", ")
+            };
+            s.push_str(&format!(
+                "| {} | {} ({}) | {} | {} | {} | {} |\n",
+                sev,
+                cell(&f.package),
+                f.ecosystem,
+                cell(&f.version),
+                cell(&id),
+                cell(&fixed),
+                cell(&f.files.join(", "))
+            ));
         }
     }
     s
@@ -710,13 +768,31 @@ pub fn remove_vuln_db(paths: State<'_, ActiveVaultPaths>, ecosystem_id: String) 
 
 /// Writes the report as JSON, or as Markdown when the file name ends in `.md`.
 #[tauri::command]
-pub async fn export_vuln_report(report: VulnReport, dest_path: String) -> Result<()> {
+pub async fn export_vuln_report(
+    report: VulnReport,
+    image_scan: Option<containers::ImageScan>,
+    dest_path: String,
+) -> Result<()> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct CombinedVulnExport<'a> {
+        #[serde(flatten)]
+        report: &'a VulnReport,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        image_scan: &'a Option<containers::ImageScan>,
+    }
+
     tauri::async_runtime::spawn_blocking(move || {
         let dest = Path::new(&dest_path);
         let body = if dest.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) {
-            markdown(&report)
+            markdown_with_images(&report, image_scan.as_ref())
         } else {
-            serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))?
+            let combined = CombinedVulnExport {
+                report: &report,
+                image_scan: &image_scan,
+            };
+            serde_json::to_string_pretty(&combined)
+                .map_err(|e| YeCryptError::Serialization(e.to_string()))?
         };
         fs::write(dest, body)?;
         Ok(())
