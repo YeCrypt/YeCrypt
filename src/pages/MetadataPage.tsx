@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
+  Copy,
   FilePlus2,
   FolderPlus,
+  Lock,
   ShieldAlert,
   Trash2,
   X,
@@ -19,6 +21,7 @@ interface MetadataQueueItem {
   name: string;
   report: MetadataReport;
   stripped?: MetadataStripResult;
+  afterReport?: MetadataReport;
 }
 
 function buildCleanedPath(path: string): string {
@@ -28,6 +31,7 @@ function buildCleanedPath(path: string): string {
 }
 
 export function MetadataPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<MetadataQueueItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -118,8 +122,9 @@ export function MetadataPage() {
       for (const item of items) {
         const dest = buildCleanedPath(item.path);
         const res = await api.stripMetadata(item.path, dest);
+        const afterReport = await api.inspectMetadata(res.outputPath).catch(() => undefined);
         cleanedCount += 1;
-        updated.push({ ...item, stripped: res });
+        updated.push({ ...item, stripped: res, afterReport });
       }
       setItems(updated);
       setNotice(`Losslessly stripped metadata from ${cleanedCount} file(s).`);
@@ -128,6 +133,46 @@ export function MetadataPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const strippedItems = items.filter((i) => i.stripped);
+  const totalOriginalBytes = strippedItems.reduce((acc, i) => acc + (i.stripped?.originalSize ?? 0), 0);
+  const totalCleanedBytes = strippedItems.reduce((acc, i) => acc + (i.stripped?.cleanedSize ?? 0), 0);
+  const totalBytesRemoved = strippedItems.reduce((acc, i) => acc + (i.stripped?.bytesRemoved ?? 0), 0);
+  const allRemovedTags = Array.from(
+    new Set(strippedItems.flatMap((i) => i.stripped?.removedTags ?? []))
+  );
+  const remainingTagsCount = strippedItems.reduce(
+    (acc, i) => acc + (i.afterReport?.foundTags.length ?? 0),
+    0
+  );
+
+  const handleEncryptCleanBatch = () => {
+    const paths = strippedItems
+      .map((i) => i.stripped?.outputPath)
+      .filter((p): p is string => Boolean(p));
+    if (paths.length === 0) return;
+    sessionStorage.setItem("yec_encrypt_prefill", JSON.stringify(paths));
+    navigate("/encrypt");
+  };
+
+  const handleCopyDiffReport = () => {
+    const lines = [
+      "# YeCrypt Metadata Stripper — Before / After Report",
+      `- Files cleaned: ${strippedItems.length}`,
+      `- Total size: ${formatBytes(totalOriginalBytes)} -> ${formatBytes(totalCleanedBytes)} (${formatBytes(totalBytesRemoved)} removed)`,
+      `- Removed metadata categories: ${allRemovedTags.length > 0 ? allRemovedTags.join(", ") : "None"}`,
+      `- Remaining tags after verification: ${remainingTagsCount}`,
+      "",
+      ...strippedItems.map((i) => {
+        const beforeTags = i.report.foundTags.length > 0 ? i.report.foundTags.join(", ") : "None";
+        const removed = i.stripped?.removedTags.length ? i.stripped.removedTags.join(", ") : "None";
+        const afterTags = i.afterReport?.foundTags.length ? i.afterReport.foundTags.join(", ") : "Clean (0 tags)";
+        return `## ${i.name} (${i.report.format})\n- Before: ${formatBytes(i.stripped!.originalSize)} | Tags: ${beforeTags}\n- After: ${formatBytes(i.stripped!.cleanedSize)} | Removed: ${removed} | Verified: ${afterTags}\n- Output: ${i.stripped!.outputPath}`;
+      }),
+    ];
+    void navigator.clipboard.writeText(lines.join("\n"));
+    setNotice("Before / After Markdown report copied to clipboard.");
   };
 
   return (
@@ -212,12 +257,39 @@ export function MetadataPage() {
                     </span>
                   </div>
                   {item.stripped ? (
-                    <p className="mt-1 text-emerald-400">
-                      Cleaned ({formatBytes(item.stripped.bytesRemoved)} removed) →{" "}
-                      <span className="font-mono text-zinc-300">
-                        {item.stripped.outputPath}
-                      </span>
-                    </p>
+                    <div className="mt-1.5 space-y-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2 text-zinc-400">
+                        <span>
+                          Before: <strong className="text-zinc-200">{formatBytes(item.stripped.originalSize)}</strong>
+                          {item.report.foundTags.length > 0 ? ` (${item.report.foundTags.join(", ")})` : " (0 tags)"}
+                        </span>
+                        <span className="text-zinc-600">→</span>
+                        <span className="text-emerald-300">
+                          After: <strong>{formatBytes(item.stripped.cleanedSize)}</strong>
+                          {item.afterReport
+                            ? item.afterReport.foundTags.length === 0
+                              ? " · Verified clean (0 tags)"
+                              : ` · Remaining: ${item.afterReport.foundTags.join(", ")}`
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-emerald-400">
+                          -{formatBytes(item.stripped.bytesRemoved)}
+                        </span>
+                        {item.stripped.removedTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300"
+                          >
+                            -{tag}
+                          </span>
+                        ))}
+                        <span className="truncate font-mono text-[10px] text-zinc-500">
+                          {item.stripped.outputPath}
+                        </span>
+                      </div>
+                    </div>
                   ) : item.report.hasMetadata ? (
                     <p className="mt-1 text-amber-300">
                       Detected: {item.report.foundTags.join(", ")}
@@ -240,6 +312,56 @@ export function MetadataPage() {
                 </button>
               </div>
             ))}
+          </div>
+        )}
+
+        {strippedItems.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-emerald-200">
+                  Before / After Batch Report ({strippedItems.length} file{strippedItems.length === 1 ? "" : "s"})
+                </p>
+                <p className="mt-0.5 text-zinc-400">
+                  {formatBytes(totalOriginalBytes)} → {formatBytes(totalCleanedBytes)} (
+                  <strong className="text-emerald-300">{formatBytes(totalBytesRemoved)} removed</strong>) ·{" "}
+                  <strong className={remainingTagsCount === 0 ? "text-emerald-300" : "text-amber-300"}>
+                    {remainingTagsCount} tag(s) remaining
+                  </strong>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyDiffReport}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+                >
+                  <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                  Copy Report (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEncryptCleanBatch}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-linear-to-r from-cyan-400 to-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-black hover:brightness-110"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Encrypt Clean Batch (.yec)
+                </button>
+              </div>
+            </div>
+            {allRemovedTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-zinc-400">Removed:</span>
+                {allRemovedTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

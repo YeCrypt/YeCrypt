@@ -166,6 +166,18 @@ export function EncryptPage() {
   useEffect(() => {
     const dropped = takeDrop();
     if (dropped) void addTargetPaths(dropped);
+    try {
+      const prefill = sessionStorage.getItem("yec_encrypt_prefill");
+      if (prefill) {
+        sessionStorage.removeItem("yec_encrypt_prefill");
+        const paths = JSON.parse(prefill) as unknown;
+        if (Array.isArray(paths) && paths.length > 0) {
+          void addTargetPaths(paths.filter((p): p is string => typeof p === "string"));
+        }
+      }
+    } catch {
+      // ignore invalid prefill
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
