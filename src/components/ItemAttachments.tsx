@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Download, Eye, FileText, Paperclip, X } from "lucide-react";
+import { Download, Eye, FileText, Mic, Paperclip, Square, Volume2, X } from "lucide-react";
 import { api } from "../lib/tauri";
 import type { ItemAttachment } from "../types/crypto";
 
@@ -36,6 +36,13 @@ function isPreviewableImage(att: ItemAttachment): boolean {
   );
 }
 
+function isPreviewableAudio(att: ItemAttachment): boolean {
+  return (
+    att.mimeType.startsWith("audio/") ||
+    /\.(webm|ogg|wav|mp3|m4a)$/i.test(att.name)
+  );
+}
+
 export function ItemAttachmentsEditor({
   attachments,
   onChange,
@@ -44,7 +51,82 @@ export function ItemAttachmentsEditor({
   onChange: (next: ItemAttachment[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [recSecs, setRecSecs] = useState(0);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recording) return;
+    const id = window.setInterval(() => setRecSecs((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [recording]);
+
+  useEffect(() => {
+    return () => {
+      recorderRef.current?.stop();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const startVoiceMemo = async () => {
+    if (attachments.length >= MAX_FILES) {
+      setErr(`Max ${MAX_FILES} attachments per item.`);
+      return;
+    }
+    setErr(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        chunksRef.current = [];
+        if (blob.size === 0) return;
+        if (blob.size > MAX_BYTES) {
+          setErr("Voice memo exceeds the 2 MiB attachment limit.");
+          return;
+        }
+        const buf = await blob.arrayBuffer();
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const ext = (recorder.mimeType || "").includes("ogg") ? "ogg" : "webm";
+        onChange([
+          ...attachments,
+          {
+            id: `voice-${Date.now()}`,
+            name: `voice-memo-${stamp}.${ext}`,
+            mimeType: recorder.mimeType || "audio/webm",
+            size: blob.size,
+            dataB64: arrayBufferToBase64(buf),
+          },
+        ]);
+      };
+      setRecSecs(0);
+      recorder.start();
+      setRecording(true);
+    } catch (e) {
+      setErr(`Microphone unavailable: ${String(e)}`);
+    }
+  };
+
+  const stopVoiceMemo = () => {
+    setRecording(false);
+    recorderRef.current?.stop();
+  };
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -85,15 +167,38 @@ export function ItemAttachmentsEditor({
           className="hidden"
           onChange={(e) => void handleFiles(e.target.files)}
         />
-        <button
-          type="button"
-          disabled={attachments.length >= MAX_FILES}
-          onClick={() => inputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-cyan-500/40 disabled:opacity-40"
-        >
-          <Paperclip className="h-3 w-3 text-cyan-400" />
-          Attach file
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {recording ? (
+            <button
+              type="button"
+              onClick={stopVoiceMemo}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/25"
+            >
+              <Square className="h-3 w-3 animate-pulse" />
+              Stop &amp; Attach ({String(Math.floor(recSecs / 60)).padStart(2, "0")}:
+              {String(recSecs % 60).padStart(2, "0")})
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={attachments.length >= MAX_FILES}
+              onClick={() => void startVoiceMemo()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-rose-500/40 disabled:opacity-40"
+            >
+              <Mic className="h-3 w-3 text-rose-400" />
+              Record Voice Memo
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={attachments.length >= MAX_FILES || recording}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-cyan-500/40 disabled:opacity-40"
+          >
+            <Paperclip className="h-3 w-3 text-cyan-400" />
+            Attach file
+          </button>
+        </div>
       </div>
 
       {err && <p className="text-[11px] text-rose-400">{err}</p>}
@@ -161,14 +266,14 @@ export function ItemAttachmentsList({
             <Paperclip className="h-3 w-3 text-cyan-400" />
             <span className="max-w-40 truncate">{att.name}</span>
             <span className="text-zinc-500">{formatBytes(att.size)}</span>
-            {(isPreviewableImage(att) || isPreviewableText(att)) && (
+            {(isPreviewableImage(att) || isPreviewableText(att) || isPreviewableAudio(att)) && (
               <button
                 type="button"
                 onClick={() => setPreview(preview?.id === att.id ? null : att)}
                 className="p-0.5 text-zinc-400 hover:text-cyan-300"
-                title="Preview"
+                title={isPreviewableAudio(att) ? "Play in memory" : "Preview"}
               >
-                <Eye className="h-3 w-3" />
+                {isPreviewableAudio(att) ? <Volume2 className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
               </button>
             )}
             <button
@@ -200,6 +305,13 @@ export function ItemAttachmentsList({
               src={`data:${preview.mimeType};base64,${preview.dataB64}`}
               alt={preview.name}
               className="max-h-56 rounded-lg object-contain"
+            />
+          ) : isPreviewableAudio(preview) ? (
+            <audio
+              controls
+              autoPlay
+              src={`data:${preview.mimeType};base64,${preview.dataB64}`}
+              className="w-full"
             />
           ) : (
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-zinc-200">

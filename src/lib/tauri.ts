@@ -610,6 +610,14 @@ export const api = {
     expiresAt: string | null;
     filePath: string;
   }) => tracked<FileEntryMetadata>("Encrypting an attachment", "/files", "save_file_entry", params),
+  saveFileBytesEntry: (params: {
+    keyId: string;
+    entryPassphrase: string;
+    label: string;
+    expiresAt: string | null;
+    fileName: string;
+    dataB64: string;
+  }) => invoke<FileEntryMetadata>("save_file_bytes_entry", params),
   generateSshKey: (params: {
     keyId: string;
     entryPassphrase: string;

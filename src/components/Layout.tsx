@@ -556,6 +556,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
             <Info className="h-3.5 w-3.5 shrink-0" />
           </NavLink>
         </div>
+        <div className="mx-3 h-px bg-zinc-800/80 shadow-[0_2px_10px_rgba(0,0,0,0.85)]" />
 
         <nav
           className={`flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2 ${

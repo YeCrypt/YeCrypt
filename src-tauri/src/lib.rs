@@ -631,6 +631,7 @@ pub fn run() {
             file_vault::list_file_entries,
             file_vault::list_expiring_files,
             file_vault::save_file_entry,
+            file_vault::save_file_bytes_entry,
             file_vault::generate_ssh_key,
             file_vault::import_ssh_key,
             file_vault::decrypt_file_entry,

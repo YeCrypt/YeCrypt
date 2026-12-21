@@ -666,6 +666,52 @@ pub async fn save_file_entry(
 }
 
 #[tauri::command]
+pub async fn save_file_bytes_entry(
+    vault: State<'_, crate::vault::KeyVault>,
+    files: State<'_, FileVault>,
+    auto_sync: State<'_, crate::cloud_sync::AutoSyncManager>,
+    key_id: String,
+    entry_passphrase: String,
+    label: String,
+    expires_at: Option<String>,
+    file_name: String,
+    data_b64: String,
+) -> Result<FileEntryMetadata> {
+    let key_record = vault.get(&key_id)?;
+    let store = (*files).clone();
+    let meta = tokio::task::spawn_blocking(move || -> Result<FileEntryMetadata> {
+        let data = Zeroizing::new(
+            B64.decode(&data_b64)
+                .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?,
+        );
+        if data.len() as u64 > MAX_FILE_BYTES {
+            return Err(YeCryptError::InvalidPath(format!(
+                "Voice memos / attachments are limited to {} MiB.",
+                MAX_FILE_BYTES / 1024 / 1024
+            )));
+        }
+        store.save(
+            &key_record,
+            &entry_passphrase,
+            NewEntry {
+                kind: KIND_FILE,
+                label: &label,
+                expires_at,
+                name: &file_name,
+                data: &data,
+                public_key: None,
+                fingerprint: None,
+                algorithm: None,
+            },
+        )
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))??;
+    auto_sync.notify_vault_changed();
+    Ok(meta)
+}
+
+#[tauri::command]
 pub async fn generate_ssh_key(
     vault: State<'_, crate::vault::KeyVault>,
     files: State<'_, FileVault>,
