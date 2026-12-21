@@ -142,7 +142,7 @@ Key material lives in zeroizing buffers.
 
 ## Automation
 
-- **`yec` CLI**: hash, notes, passwords, `env run` (with `.yec-env.toml` profiles, output masking and named-pipe `.env` injection), `shell` (isolated terminal with `.yec-env.toml`, `SSH_AUTH_SOCK`, `KUBECONFIG`/`DOCKER_CONFIG` and disabled command history), `kube`, `git-credential` and TOTP from scripts and CI.
+- **`yec` CLI**: hash, notes, passwords, `env run` (with `.yec-env.toml` profiles, output masking and named-pipe `.env` injection), `shell` (isolated terminal with `.yec-env.toml`, `SSH_AUTH_SOCK`, `KUBECONFIG`/`DOCKER_CONFIG` and disabled command history), `kube`, `git-credential`, `vuln` and TOTP from scripts and CI. See [`docs/cli/README.md`](docs/cli/README.md).
 - **Task queue**: long-running work (encrypt, shred, upload) runs in the background with progress and cancellation. It keeps going when you change page.
 - **Status Center** in the header shows every running task and vault operation.
 
