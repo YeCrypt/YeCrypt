@@ -54,6 +54,7 @@ const TextCryptoPage = lazy(() => import("./pages/TextCryptoPage").then((m) => (
 const TraceCleanerPage = lazy(() => import("./pages/TraceCleanerPage").then((m) => ({ default: m.TraceCleanerPage })));
 const WatchFolderPage = lazy(() => import("./pages/WatchFolderPage").then((m) => ({ default: m.WatchFolderPage })));
 const KubeVaultPage = lazy(() => import("./pages/KubeVaultPage").then((m) => ({ default: m.KubeVaultPage })));
+const BenchmarkPage = lazy(() => import("./pages/BenchmarkPage").then((m) => ({ default: m.BenchmarkPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -253,6 +254,7 @@ function AppShell() {
           <Route path="manifest" element={<FolderManifestPage />} />
           <Route path="inspect" element={<InspectorPage />} />
           <Route path="ports" element={<PortMonitorPage />} />
+          <Route path="benchmark" element={<BenchmarkPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

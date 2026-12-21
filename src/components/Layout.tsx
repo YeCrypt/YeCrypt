@@ -26,6 +26,7 @@ import {
   Flame,
   FolderCheck,
   FolderCog,
+  Gauge,
   HardDrive,
   Hash,
   HeartPulse,
@@ -135,6 +136,7 @@ const navSections: NavSection[] = [
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "File Inspector", icon: Binary },
       { to: "/ports", label: "Port Monitor", icon: Network },
+      { to: "/benchmark", label: "Crypto Benchmark", icon: Gauge },
     ],
   },
   {

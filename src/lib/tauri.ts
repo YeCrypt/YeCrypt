@@ -1047,6 +1047,27 @@ export const api = {
   deleteKubeEntry: (id: string) => invoke<void>("delete_kube_entry", { id }),
   readDefaultKubeOrDocker: (kind: string) =>
     invoke<[string, string]>("read_default_kube_or_docker", { kind }),
+  runCryptoBenchmark: () =>
+    invoke<{
+      cpuThreads: number;
+      payloadMib: number;
+      ciphers: { id: string; name: string; encryptMibS: number; decryptMibS: number }[];
+      compressions: {
+        id: string;
+        name: string;
+        compressMibS: number;
+        decompressMibS: number;
+        ratioPercent: number;
+      }[];
+      kdfs: { preset: string; memoryMib: number; iterations: number; durationMs: number }[];
+      recommendations: {
+        useCase: string;
+        cipher: string;
+        compression: string;
+        kdf: string;
+        reason: string;
+      }[];
+    }>("run_crypto_benchmark"),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),

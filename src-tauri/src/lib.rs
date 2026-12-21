@@ -43,6 +43,7 @@ pub mod trash;
 pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
+pub mod benchmark;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
 pub mod passphrase_policy;
@@ -656,6 +657,7 @@ pub fn run() {
             dead_mans_switch::configure_dead_mans_switch,
             dead_mans_switch::checkin_dead_mans_switch,
             dead_mans_switch::trigger_lost_device_lockdown,
+            benchmark::run_crypto_benchmark,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,
