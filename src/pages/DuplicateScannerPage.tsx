@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import Select from "../components/Select";
 import {
   CheckCircle2,
   CopyCheck,
@@ -180,7 +181,7 @@ export function DuplicateScannerPage() {
             </label>
             <label className="flex items-center gap-2">
               <span className="text-zinc-400">Shred passes:</span>
-              <select
+              <Select
                 value={passes}
                 onChange={(e) => setPasses(Number(e.target.value))}
                 className="rounded-lg border border-zinc-800 bg-black px-2 py-1 text-xs text-zinc-200"
@@ -188,7 +189,7 @@ export function DuplicateScannerPage() {
                 <option value={1}>1 pass</option>
                 <option value={3}>3 passes</option>
                 <option value={7}>7 passes</option>
-              </select>
+              </Select>
             </label>
           </div>
           <button

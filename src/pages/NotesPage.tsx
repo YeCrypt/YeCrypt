@@ -281,12 +281,8 @@ export function NotesPage() {
 
       {/* New Secure Note */}
       {showForm && (
-      <Modal title="Create encrypted note" wide onClose={() => setShowForm(false)}>
+      <Modal title="Create Encrypted Note" wide onClose={() => setShowForm(false)}>
       <form onSubmit={handleSaveNote} className="space-y-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-          2. Create Encrypted Note
-        </h3>
-
         <div className="grid gap-3 md:grid-cols-3">
           <input
             ref={titleRef}
