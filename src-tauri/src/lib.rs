@@ -44,6 +44,7 @@ pub mod scheduled_backup;
 pub mod context_lock;
 pub mod archive_guard;
 pub mod benchmark;
+pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
 pub mod duplicate_scanner;
@@ -664,6 +665,14 @@ pub fn run() {
             benchmark::run_crypto_benchmark,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
+            browser_scanner::scan_browser_history_threats,
+            browser_scanner::list_threat_datasets,
+            browser_scanner::update_threat_dataset,
+            browser_scanner::toggle_threat_dataset,
+            browser_scanner::delete_threat_dataset,
+            browser_scanner::import_custom_threat_dataset,
+            browser_scanner::add_custom_online_dataset,
+            browser_scanner::save_browser_scan_report,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

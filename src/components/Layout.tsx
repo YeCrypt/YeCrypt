@@ -29,6 +29,7 @@ import {
   FolderCheck,
   FolderCog,
   Gauge,
+  Globe,
   HardDrive,
   Hash,
   HeartPulse,
@@ -147,6 +148,7 @@ const navSections: NavSection[] = [
     title: "Audit",
     items: [
       { to: "/audit", label: "Security Audit", icon: Activity },
+      { to: "/browser-scan", label: "Browser Threat Scan", icon: Globe },
       { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },

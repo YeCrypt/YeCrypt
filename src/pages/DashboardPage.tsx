@@ -24,6 +24,7 @@ import {
   FolderCheck,
   FolderCog,
   Gauge,
+  Globe,
   HardDrive,
   Hash,
   HeartPulse,
@@ -365,6 +366,13 @@ const quickActionGroups = [
         desc: "Posture score 0–100%",
         icon: Activity,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/browser-scan",
+        title: "Browser Threat Scan",
+        desc: "Phishing & risky URL audit",
+        icon: Globe,
+        accent: "text-rose-400 bg-rose-500/10",
       },
       {
         to: "/health",

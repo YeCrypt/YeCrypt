@@ -1,0 +1,1527 @@
+//! Offline Browser History Phishing & Malicious Site Scanner.
+//!
+//! Reads Chromium (`History`) and Firefox (`places.sqlite`) SQLite databases
+//! via Windows' built-in `winsqlite3.dll` (copying locked files to a temporary
+//! read-only copy that is deleted immediately after querying) and inspects URLs
+//! for phishing/typosquatting, Punycode homographs, deceptive subdomains,
+//! suspicious TLDs, raw-IP lures, unencrypted auth pages, and leaked tokens.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Result, YeCryptError};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserProfileInfo {
+    pub browser: String,
+    pub profile: String,
+    pub db_path: String,
+    pub urls_scanned: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserThreatFinding {
+    pub browser: String,
+    pub profile: String,
+    pub url: String,
+    pub domain: String,
+    pub title: String,
+    pub visit_count: i64,
+    pub last_visit_unix: i64,
+    pub severity: String, // "high" | "medium" | "low"
+    pub category: String,
+    pub reason: String,
+    pub target_brand: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserThreatCounts {
+    pub high: usize,
+    pub medium: usize,
+    pub low: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScanReport {
+    pub scanned_at: String,
+    pub profiles: Vec<BrowserProfileInfo>,
+    pub total_urls_scanned: usize,
+    pub datasets_used: Vec<String>,
+    pub dataset_entries_loaded: usize,
+    pub counts: BrowserThreatCounts,
+    pub findings: Vec<BrowserThreatFinding>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreatDatasetStatus {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub kind: String, // "urls" | "domains"
+    pub source_url: String,
+    pub builtin: bool,
+    pub downloaded: bool,
+    pub enabled: bool,
+    pub entry_count: usize,
+    pub size_bytes: u64,
+    pub updated_at: Option<String>,
+}
+
+struct RawHistoryRow {
+    url: String,
+    title: String,
+    visit_count: i64,
+    last_visit_unix: i64,
+}
+
+// ───────────────────── Windows built-in winsqlite3.dll ─────────────────────
+
+#[cfg(target_os = "windows")]
+mod sqlite_win {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(lp_lib_file_name: *const u16) -> isize;
+        fn FreeLibrary(h_lib_module: isize) -> i32;
+        fn GetProcAddress(h_module: isize, lp_proc_name: *const u8) -> *const c_void;
+    }
+
+    type FnOpenV2 = unsafe extern "C" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int;
+    type FnCloseV2 = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnPrepareV2 = unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut *mut c_void, *mut *const c_char) -> c_int;
+    type FnStep = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnFinalize = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnColText = unsafe extern "C" fn(*mut c_void, c_int) -> *const c_char;
+    type FnColInt64 = unsafe extern "C" fn(*mut c_void, c_int) -> i64;
+
+    const SQLITE_OK: c_int = 0;
+    const SQLITE_ROW: c_int = 100;
+    const SQLITE_OPEN_READONLY: c_int = 0x0000_0001;
+
+    pub fn query_history(db_copy: &Path, sql: &str, is_firefox: bool) -> Result<Vec<RawHistoryRow>> {
+        let dll_wide: Vec<u16> = OsStr::new("winsqlite3.dll")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let hmod = unsafe { LoadLibraryW(dll_wide.as_ptr()) };
+        if hmod == 0 {
+            return Err(YeCryptError::InvalidPath(
+                "Could not load Windows built-in winsqlite3.dll".into(),
+            ));
+        }
+
+        let load_sym = |name: &[u8]| -> Option<*const c_void> {
+            let p = unsafe { GetProcAddress(hmod, name.as_ptr()) };
+            if p.is_null() { None } else { Some(p) }
+        };
+
+        let res = (|| -> Result<Vec<RawHistoryRow>> {
+            let open_v2: FnOpenV2 = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_open_v2\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_open_v2".into()))?)
+            };
+            let close_v2: FnCloseV2 = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_close_v2\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_close_v2".into()))?)
+            };
+            let prepare_v2: FnPrepareV2 = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_prepare_v2\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_prepare_v2".into()))?)
+            };
+            let step: FnStep = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_step\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_step".into()))?)
+            };
+            let finalize: FnFinalize = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_finalize\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_finalize".into()))?)
+            };
+            let col_text: FnColText = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_column_text\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_column_text".into()))?)
+            };
+            let col_int64: FnColInt64 = unsafe {
+                std::mem::transmute(load_sym(b"sqlite3_column_int64\0").ok_or_else(|| YeCryptError::PqcError("Missing sqlite3_column_int64".into()))?)
+            };
+
+            let c_path = CString::new(db_copy.to_string_lossy().as_bytes())
+                .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+            let mut db: *mut c_void = std::ptr::null_mut();
+            let rc = unsafe { open_v2(c_path.as_ptr(), &mut db, SQLITE_OPEN_READONLY, std::ptr::null()) };
+            if rc != SQLITE_OK || db.is_null() {
+                if !db.is_null() {
+                    unsafe { close_v2(db) };
+                }
+                return Err(YeCryptError::InvalidPath("Failed to open SQLite history copy".into()));
+            }
+
+            let c_sql = CString::new(sql).map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+            let mut stmt: *mut c_void = std::ptr::null_mut();
+            let prc = unsafe { prepare_v2(db, c_sql.as_ptr(), -1, &mut stmt, std::ptr::null_mut()) };
+            if prc != SQLITE_OK || stmt.is_null() {
+                unsafe { close_v2(db) };
+                return Err(YeCryptError::InvalidFormat("Failed to prepare SQLite query".into()));
+            }
+
+            let mut rows = Vec::new();
+            while unsafe { step(stmt) } == SQLITE_ROW {
+                let url_ptr = unsafe { col_text(stmt, 0) };
+                if url_ptr.is_null() {
+                    continue;
+                }
+                let url = unsafe { CStr::from_ptr(url_ptr) }.to_string_lossy().to_string();
+                let title_ptr = unsafe { col_text(stmt, 1) };
+                let title = if title_ptr.is_null() {
+                    String::new()
+                } else {
+                    unsafe { CStr::from_ptr(title_ptr) }.to_string_lossy().to_string()
+                };
+                let visit_count = unsafe { col_int64(stmt, 2) };
+                let raw_ts = unsafe { col_int64(stmt, 3) };
+                // Convert Chromium WebKit timestamp (microseconds since 1601) or Firefox PRTime (microseconds since 1970)
+                let last_visit_unix = if is_firefox {
+                    raw_ts / 1_000_000
+                } else if raw_ts > 11_644_473_600_000_000 {
+                    (raw_ts / 1_000_000) - 11_644_473_600
+                } else {
+                    0
+                };
+                rows.push(RawHistoryRow {
+                    url,
+                    title,
+                    visit_count,
+                    last_visit_unix,
+                });
+            }
+            unsafe {
+                finalize(stmt);
+                close_v2(db);
+            }
+            Ok(rows)
+        })();
+
+        unsafe { FreeLibrary(hmod) };
+        res
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod sqlite_win {
+    use super::*;
+    pub fn query_history(_db_copy: &Path, _sql: &str, _is_firefox: bool) -> Result<Vec<RawHistoryRow>> {
+        Ok(Vec::new())
+    }
+}
+
+// ───────────────────── Browser Discovery ─────────────────────
+
+fn discover_browser_dbs() -> Vec<(String, String, PathBuf, bool)> {
+    let mut out = Vec::new();
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
+
+    if let Some(ref l) = local {
+        for (browser, rel) in [
+            ("Google Chrome", "Google/Chrome/User Data"),
+            ("Microsoft Edge", "Microsoft/Edge/User Data"),
+            ("Brave", "BraveSoftware/Brave-Browser/User Data"),
+            ("Vivaldi", "Vivaldi/User Data"),
+        ] {
+            let base = l.join(rel);
+            if let Ok(rd) = fs::read_dir(&base) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        let hist = p.join("History");
+                        if hist.is_file() {
+                            let prof = p
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| "Default".into());
+                            out.push((browser.to_string(), prof, hist, false));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(ref r) = roaming {
+        let opera = r.join("Opera Software/Opera Stable/History");
+        if opera.is_file() {
+            out.push(("Opera".into(), "Default".into(), opera, false));
+        }
+        let ff_profiles = r.join("Mozilla/Firefox/Profiles");
+        if let Ok(rd) = fs::read_dir(&ff_profiles) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    let places = p.join("places.sqlite");
+                    if places.is_file() {
+                        let prof = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "default".into());
+                        out.push(("Firefox".into(), prof, places, true));
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+// ───────────────────── Phishing & Threat Analysis ─────────────────────
+
+const KNOWN_BRANDS: &[&str] = &[
+    "paypal.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "google.com",
+    "apple.com",
+    "icloud.com",
+    "amazon.com",
+    "github.com",
+    "gitlab.com",
+    "binance.com",
+    "coinbase.com",
+    "metamask.io",
+    "phantom.app",
+    "blockchain.com",
+    "facebook.com",
+    "instagram.com",
+    "netflix.com",
+    "steampowered.com",
+    "discord.com",
+    "dropbox.com",
+    "proton.me",
+    "cloudflare.com",
+    "stripe.com",
+    "nubank.com.br",
+    "itau.com.br",
+    "bradesco.com.br",
+    "santander.com.br",
+    "mercadolivre.com.br",
+];
+
+const TRUSTED_OFFICIAL_DOMAINS: &[&str] = &[
+    "google.com",
+    "google.com.br",
+    "googleapis.com",
+    "googleusercontent.com",
+    "googlevideo.com",
+    "gstatic.com",
+    "youtube.com",
+    "youtu.be",
+    "ytimg.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "live.com",
+    "office.com",
+    "office365.com",
+    "windows.com",
+    "azure.com",
+    "msn.com",
+    "bing.com",
+    "apple.com",
+    "icloud.com",
+    "mzstatic.com",
+    "amazon.com",
+    "amazon.com.br",
+    "amazonaws.com",
+    "github.com",
+    "github.io",
+    "githubusercontent.com",
+    "githubassets.com",
+    "gitlab.com",
+    "cloudflare.com",
+    "cloudfront.net",
+    "discord.com",
+    "discordapp.com",
+    "discord.gg",
+    "proton.me",
+    "protonmail.com",
+    "steampowered.com",
+    "steamcommunity.com",
+    "steamstatic.com",
+    "paypal.com",
+    "paypal.com.br",
+    "mercadolivre.com.br",
+    "mercadopago.com.br",
+    "nubank.com.br",
+    "itau.com.br",
+    "bradesco.com.br",
+    "santander.com.br",
+    "gov.br",
+    "bb.com.br",
+    "caixa.gov.br",
+    "stripe.com",
+    "facebook.com",
+    "fbcdn.net",
+    "instagram.com",
+    "cdninstagram.com",
+    "netflix.com",
+    "nflxvideo.net",
+    "dropbox.com",
+    "dropboxusercontent.com",
+    "binance.com",
+    "coinbase.com",
+    "metamask.io",
+    "phantom.app",
+    "blockchain.com",
+    // Common legitimate dictionary words within edit distance 1 of a brand SLD
+    "cloud.com",
+    "finance.com",
+    "pineapple.com",
+    "stipe.com",
+    "strife.com",
+];
+
+const MULTI_PART_SUFFIXES: &[&str] = &[
+    "com.br", "org.br", "net.br", "gov.br", "edu.br", "adv.br", "eng.br",
+    "co.uk", "org.uk", "gov.uk", "ac.uk",
+    "com.au", "net.au", "org.au",
+    "co.jp", "ne.jp", "or.jp",
+    "com.mx", "com.ar", "co.in", "com.tw", "com.cn", "co.kr",
+];
+
+const SUSPICIOUS_TLDS: &[&str] = &[
+    ".tk", ".ml", ".ga", ".cf", ".gq", ".top", ".click", ".loan", ".work", ".zip", ".mov", ".rest",
+    ".cam", ".icu",
+];
+
+const LURE_KEYWORDS: &[&str] = &[
+    "login", "signin", "verify", "verification", "suspend", "unlock", "wallet", "seed",
+    "airdrop", "claim", "webscr", "update-billing", "security-alert", "password-reset",
+];
+
+const SECRET_QUERY_KEYS: &[&str] = &[
+    "api_key", "apikey", "access_token", "secret", "password", "passwd",
+    "private_key", "auth_token", "client_secret", "id_token", "token",
+];
+
+fn extract_host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next()?.trim_start_matches('[')
+    } else {
+        host_port.split(':').next()?
+    };
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() { None } else { Some(h) }
+}
+
+/// Splits a domain into (subdomains, registrable_domain, sld, tld).
+fn split_domain(host: &str) -> (Vec<&str>, String, String, String) {
+    let parts: Vec<&str> = host.split('.').filter(|s| !s.is_empty()).collect();
+    if parts.len() < 2 {
+        return (vec![], host.to_string(), host.to_string(), String::new());
+    }
+    let last_two = format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1]);
+    let suffix_len = if parts.len() >= 3 && MULTI_PART_SUFFIXES.contains(&last_two.as_str()) {
+        2
+    } else {
+        1
+    };
+    let tld = parts[parts.len() - suffix_len..].join(".");
+    let sld_idx = parts.len() - suffix_len - 1;
+    let sld = parts[sld_idx].to_string();
+    let registrable = format!("{sld}.{tld}");
+    let subs = parts[..sld_idx].to_vec();
+    (subs, registrable, sld, tld)
+}
+
+fn is_trusted_domain(host: &str) -> bool {
+    TRUSTED_OFFICIAL_DOMAINS
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+fn normalize_confusables(s: &str) -> String {
+    s.replace("rn", "m")
+        .replace("vv", "w")
+        .replace('0', "o")
+        .replace('1', "l")
+        .replace('3', "e")
+        .replace('5', "s")
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let av: Vec<char> = a.chars().collect();
+    let bv: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=bv.len()).collect();
+    let mut cur = vec![0; bv.len() + 1];
+    for (i, &ca) in av.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, &cb) in bv.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (cur[j] + 1).min(prev[j + 1] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[bv.len()]
+}
+
+fn is_local_or_private_host(host: &str) -> bool {
+    if host == "localhost" || host == "::1" || host.ends_with(".local") || host.ends_with(".internal") {
+        return true;
+    }
+    if is_ipv4(host) {
+        let octets: Vec<u8> = host.split('.').filter_map(|p| p.parse::<u8>().ok()).collect();
+        if octets.len() == 4 {
+            let (a, b) = (octets[0], octets[1]);
+            return a == 0
+                || a == 10
+                || a == 127
+                || (a == 100 && (64..=127).contains(&b)) // CGNAT / Tailscale
+                || (a == 169 && b == 254) // Link-local
+                || (a == 172 && (16..=31).contains(&b)) // RFC1918
+                || (a == 192 && b == 168); // RFC1918
+        }
+    }
+    false
+}
+
+fn is_ipv4(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4 && parts.iter().all(|p| p.parse::<u8>().is_ok())
+}
+
+fn has_leaked_secret_param(url_l: &str) -> bool {
+    let query_or_frag = url_l
+        .split_once('?')
+        .map(|(_, q)| q)
+        .or_else(|| url_l.split_once('#').map(|(_, f)| f));
+    let Some(tail) = query_or_frag else {
+        return false;
+    };
+    for pair in tail.split(['&', '#', ';']) {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if val.len() < 8
+            || matches!(val, "true" | "false" | "null" | "none" | "undefined" | "0" | "1")
+        {
+            continue;
+        }
+        if SECRET_QUERY_KEYS.contains(&key) {
+            return true;
+        }
+    }
+    false
+}
+
+// ───────────────────── Threat Intelligence Datasets ─────────────────────
+
+struct BuiltinFeed {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    kind: &'static str,
+    source_url: &'static str,
+    mirrors: &'static [&'static str],
+}
+
+const BUILTIN_FEEDS: &[BuiltinFeed] = &[
+    BuiltinFeed {
+        id: "openphish",
+        name: "OpenPhish Community",
+        description: "Active phishing URLs updated continuously by OpenPhish.",
+        kind: "urls",
+        source_url: "https://openphish.com/feed.txt",
+        mirrors: &[
+            "https://openphish.com/feed.txt",
+            "https://raw.githubusercontent.com/openphish/public_feed/main/feed.txt",
+        ],
+    },
+    BuiltinFeed {
+        id: "urlhaus",
+        name: "URLhaus Online (Malware Filter)",
+        description: "Active malware distribution hosts & IPs sourced from abuse.ch URLhaus.",
+        kind: "domains",
+        source_url: "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
+        mirrors: &[
+            "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
+            "https://raw.githubusercontent.com/curbengh/urlhaus-filter/master/urlhaus-filter-online.txt",
+        ],
+    },
+    BuiltinFeed {
+        id: "phishing_db",
+        name: "Phishing.Database Active",
+        description: "Verified active phishing domains from Mitchell Krogza's Phishing.Database.",
+        kind: "domains",
+        source_url: "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+        mirrors: &[
+            "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+            "https://malware-filter.gitlab.io/malware-filter/phishing-filter-domains.txt",
+        ],
+    },
+    BuiltinFeed {
+        id: "phishing_army",
+        name: "Phishing Army Extended",
+        description: "Curated domain blocklist of active phishing infrastructure.",
+        kind: "domains",
+        source_url: "https://phishing.army/download/phishing_army_blocklist_extended.txt",
+        mirrors: &[
+            "https://phishing.army/download/phishing_army_blocklist_extended.txt",
+            "https://phishing.army/download/phishing_army_blocklist.txt",
+        ],
+    },
+];
+
+fn feeds_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("YeCrypt").join("threat-feeds")
+}
+
+fn feeds_meta_path() -> PathBuf {
+    feeds_dir().join("feeds-meta.json")
+}
+
+fn feed_data_path(id: &str) -> PathBuf {
+    feeds_dir().join(format!("{id}.txt"))
+}
+
+fn normalize_url_for_match(url: &str) -> String {
+    let trimmed = url.trim();
+    let without_frag = trimmed.split('#').next().unwrap_or(trimmed);
+    let mut out = without_frag.to_ascii_lowercase();
+    while out.ends_with('/') && out.len() > "https://a.b".len() {
+        out.pop();
+    }
+    out
+}
+
+fn load_dataset_statuses_sync() -> Vec<ThreatDatasetStatus> {
+    let meta_path = feeds_meta_path();
+    let saved: Vec<ThreatDatasetStatus> = fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let saved_map: HashMap<String, ThreatDatasetStatus> =
+        saved.into_iter().map(|s| (s.id.clone(), s)).collect();
+
+    let mut result = Vec::new();
+    for bf in BUILTIN_FEEDS {
+        let data_exists = feed_data_path(bf.id).exists();
+        if let Some(mut st) = saved_map.get(bf.id).cloned() {
+            st.name = bf.name.into();
+            st.description = bf.description.into();
+            st.kind = bf.kind.into();
+            st.source_url = bf.source_url.into();
+            st.builtin = true;
+            st.downloaded = data_exists;
+            if !data_exists {
+                st.entry_count = 0;
+                st.size_bytes = 0;
+                st.updated_at = None;
+            }
+            result.push(st);
+        } else {
+            result.push(ThreatDatasetStatus {
+                id: bf.id.into(),
+                name: bf.name.into(),
+                description: bf.description.into(),
+                kind: bf.kind.into(),
+                source_url: bf.source_url.into(),
+                builtin: true,
+                downloaded: data_exists,
+                enabled: true,
+                entry_count: 0,
+                size_bytes: 0,
+                updated_at: None,
+            });
+        }
+    }
+
+    for (_, mut st) in saved_map {
+        if !st.builtin {
+            st.downloaded = feed_data_path(&st.id).exists();
+            result.push(st);
+        }
+    }
+    result
+}
+
+fn save_dataset_statuses_sync(statuses: &[ThreatDatasetStatus]) -> Result<()> {
+    let dir = feeds_dir();
+    fs::create_dir_all(&dir)?;
+    let json = serde_json::to_string_pretty(statuses)
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+    fs::write(feeds_meta_path(), json)?;
+    Ok(())
+}
+
+fn split_csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                if in_quotes && chars.peek() == Some(&'"') {
+                    cur.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            ',' if !in_quotes => {
+                fields.push(cur.trim().to_string());
+                cur.clear();
+            }
+            _ => cur.push(c),
+        }
+    }
+    fields.push(cur.trim().to_string());
+    fields
+}
+
+fn looks_like_domain(s: &str) -> bool {
+    if s.len() < 4 || s.len() > 253 || !s.contains('.') || s.contains(' ') {
+        return false;
+    }
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() < 2 {
+        return false;
+    }
+    let tld = parts.last().copied().unwrap_or("");
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.iter().all(|p| {
+        !p.is_empty()
+            && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !p.starts_with('-')
+            && !p.ends_with('-')
+    })
+}
+
+fn parse_feed_entries(raw: &str, kind: &str) -> Vec<String> {
+    let mut set = HashSet::new();
+    for line in raw.lines() {
+        let s = line.trim();
+        if s.is_empty() || s.starts_with('#') || s.starts_with('!') || s.starts_with("//") {
+            continue;
+        }
+        // Support hosts-file format: `0.0.0.0 evil.com` or `127.0.0.1 evil.com`
+        if let Some(rest) = s.strip_prefix("0.0.0.0").or_else(|| s.strip_prefix("127.0.0.1")) {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                let candidate = trimmed.split_whitespace().next().unwrap_or(trimmed);
+                if kind == "domains" && looks_like_domain(&candidate.to_ascii_lowercase()) && !is_local_or_private_host(&candidate.to_ascii_lowercase()) {
+                    set.insert(candidate.to_ascii_lowercase());
+                }
+                continue;
+            }
+        }
+
+        let candidates: Vec<String> = if s.contains(',') {
+            split_csv_fields(s)
+        } else {
+            vec![s.to_string()]
+        };
+
+        for cand in candidates {
+            let t = cand.trim().trim_matches('"').trim();
+            if t.is_empty() {
+                continue;
+            }
+            let tl = t.to_ascii_lowercase();
+            if kind == "urls" {
+                if tl.starts_with("http://") || tl.starts_with("https://") {
+                    set.insert(normalize_url_for_match(t));
+                }
+            } else {
+                let host = if tl.contains("://") {
+                    extract_host(&tl).unwrap_or_default()
+                } else {
+                    tl.split('/').next().unwrap_or(&tl).trim().to_string()
+                };
+                if (looks_like_domain(&host) || is_ipv4(&host)) && !is_local_or_private_host(&host) {
+                    set.insert(host);
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = set.into_iter().collect();
+    out.sort();
+    out
+}
+
+#[derive(Default)]
+struct LoadedDatasets {
+    urls: HashMap<String, String>,
+    domains: HashMap<String, String>,
+    active_names: Vec<String>,
+    total_entries: usize,
+}
+
+impl LoadedDatasets {
+    fn load_enabled() -> Self {
+        let mut loaded = Self::default();
+        for st in load_dataset_statuses_sync() {
+            if !st.enabled || !st.downloaded {
+                continue;
+            }
+            let path = feed_data_path(&st.id);
+            let Ok(content) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let mut count = 0usize;
+            for line in content.lines() {
+                let s = line.trim();
+                if s.is_empty() {
+                    continue;
+                }
+                if st.kind == "urls" {
+                    loaded.urls.entry(s.to_string()).or_insert_with(|| st.name.clone());
+                } else {
+                    loaded.domains.entry(s.to_string()).or_insert_with(|| st.name.clone());
+                }
+                count += 1;
+            }
+            if count > 0 {
+                loaded.total_entries += count;
+                loaded.active_names.push(st.name);
+            }
+        }
+        loaded
+    }
+
+    fn match_entry(&self, url_l: &str, host: &str) -> Option<(&'static str, String)> {
+        if !self.urls.is_empty() {
+            let norm = normalize_url_for_match(url_l);
+            if let Some(feed_name) = self.urls.get(&norm) {
+                return Some(("URL", feed_name.clone()));
+            }
+        }
+        if !self.domains.is_empty() && !is_trusted_domain(host) {
+            if let Some(feed_name) = self.domains.get(host) {
+                return Some(("Domain", feed_name.clone()));
+            }
+            // Also check parent domain labels (e.g. login.evil.com -> evil.com)
+            let parts: Vec<&str> = host.split('.').collect();
+            for i in 1..parts.len().saturating_sub(1) {
+                let parent = parts[i..].join(".");
+                if let Some(feed_name) = self.domains.get(&parent) {
+                    return Some(("Domain", feed_name.clone()));
+                }
+            }
+        }
+        None
+    }
+}
+
+fn analyze_url(
+    browser: &str,
+    profile: &str,
+    row: &RawHistoryRow,
+    custom_brands: &[String],
+    datasets: &LoadedDatasets,
+    include_heuristics: bool,
+) -> Option<BrowserThreatFinding> {
+    let url_l = row.url.to_ascii_lowercase();
+    if !(url_l.starts_with("http://") || url_l.starts_with("https://")) {
+        return None;
+    }
+    let host = extract_host(&url_l)?;
+    if is_local_or_private_host(&host) {
+        return None;
+    }
+
+    // 0. Exact Threat Intelligence Dataset match (highest confidence)
+    if let Some((kind, feed_name)) = datasets.match_entry(&url_l, &host) {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "high".into(),
+            category: "Threat Intel Dataset".into(),
+            reason: format!("Matched known malicious/phishing {kind} in local dataset '{feed_name}'."),
+            target_brand: Some(feed_name),
+        });
+    }
+
+    if !include_heuristics {
+        return None;
+    }
+
+    // 1. Punycode / IDN homograph attack
+    if host.split('.').any(|lbl| lbl.starts_with("xn--")) {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "high".into(),
+            category: "Homograph / Punycode".into(),
+            reason: "Uses Punycode (xn--) which can visually spoof trusted domains.".into(),
+            target_brand: None,
+        });
+    }
+
+    // 2. Credential obfuscation (`https://trusted.com@evil.com`)
+    if let Some((_, rest)) = url_l.split_once("://") {
+        if let Some(auth) = rest.split(['/', '?', '#']).next() {
+            if auth.contains('@') {
+                return Some(BrowserThreatFinding {
+                    browser: browser.into(),
+                    profile: profile.into(),
+                    url: row.url.clone(),
+                    domain: host,
+                    title: row.title.clone(),
+                    visit_count: row.visit_count,
+                    last_visit_unix: row.last_visit_unix,
+                    severity: "high".into(),
+                    category: "URL Authority Spoof".into(),
+                    reason: "Contains '@' in URL authority, a classic phishing trick to hide the real destination host.".into(),
+                    target_brand: None,
+                });
+            }
+        }
+    }
+
+    // 3. Look-alike / Typosquatting against known brands + custom domains
+    if !is_ipv4(&host) && !is_trusted_domain(&host) {
+        let (sub_labels, host_reg, host_sld, _host_tld) = split_domain(&host);
+        let host_sld_norm = normalize_confusables(&host_sld);
+        let sub_joined = sub_labels.join(".");
+
+        let all_brands: Vec<&str> = KNOWN_BRANDS
+            .iter()
+            .copied()
+            .chain(custom_brands.iter().map(String::as_str))
+            .collect();
+
+        for brand in &all_brands {
+            let b = brand.trim().to_ascii_lowercase();
+            if b.is_empty() || host == b || host.ends_with(&format!(".{b}")) {
+                continue;
+            }
+            let (_, brand_reg, brand_sld, _) = split_domain(&b);
+            if host_reg == brand_reg || brand_sld.len() < 5 {
+                continue;
+            }
+
+            // Deceptive subdomain impersonating a brand (e.g. paypal.com.verify-user.xyz or paypal.verify-user.xyz)
+            let has_brand_in_sub = sub_joined.contains(&brand_reg)
+                || sub_labels.iter().any(|lbl| *lbl == brand_sld);
+            if has_brand_in_sub && host_sld != brand_sld {
+                return Some(BrowserThreatFinding {
+                    browser: browser.into(),
+                    profile: profile.into(),
+                    url: row.url.clone(),
+                    domain: host,
+                    title: row.title.clone(),
+                    visit_count: row.visit_count,
+                    last_visit_unix: row.last_visit_unix,
+                    severity: "high".into(),
+                    category: "Phishing / Look-Alike".into(),
+                    reason: format!("Deceptive subdomain impersonating '{b}'."),
+                    target_brand: Some(b),
+                });
+            }
+
+            // Same SLD on a different TLD is only suspicious if the TLD is high-risk
+            if host_sld == brand_sld {
+                if SUSPICIOUS_TLDS.iter().any(|tld| host.ends_with(tld)) {
+                    return Some(BrowserThreatFinding {
+                        browser: browser.into(),
+                        profile: profile.into(),
+                        url: row.url.clone(),
+                        domain: host,
+                        title: row.title.clone(),
+                        visit_count: row.visit_count,
+                        last_visit_unix: row.last_visit_unix,
+                        severity: "high".into(),
+                        category: "Phishing / Look-Alike".into(),
+                        reason: format!("Brand name '{brand_sld}' hosted on high-risk TLD."),
+                        target_brand: Some(b),
+                    });
+                }
+                continue;
+            }
+
+            let dist_raw = levenshtein(&host_sld, &brand_sld);
+            let brand_sld_norm = normalize_confusables(&brand_sld);
+            let confusable_exact = host_sld_norm == brand_sld_norm;
+            let max_dist = if brand_sld.len() >= 8 { 2 } else { 1 };
+            if confusable_exact || (dist_raw > 0 && dist_raw <= max_dist) {
+                return Some(BrowserThreatFinding {
+                    browser: browser.into(),
+                    profile: profile.into(),
+                    url: row.url.clone(),
+                    domain: host,
+                    title: row.title.clone(),
+                    visit_count: row.visit_count,
+                    last_visit_unix: row.last_visit_unix,
+                    severity: "high".into(),
+                    category: "Typosquatting".into(),
+                    reason: format!("Domain closely resembles '{b}' (edit distance {dist_raw})."),
+                    target_brand: Some(b),
+                });
+            }
+        }
+    }
+
+    // 4. Leaked tokens/secrets in URL query or fragment
+    if has_leaked_secret_param(&url_l)
+        || url_l.contains("discord.com/api/webhooks/")
+        || url_l.contains("hooks.slack.com/services/")
+    {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "high".into(),
+            category: "Secret Exposed in URL".into(),
+            reason: "URL contains a sensitive token, secret, password, or webhook key stored in browser history.".into(),
+            target_brand: None,
+        });
+    }
+
+    // 5. Suspicious TLD + Phishing lure keyword
+    let has_bad_tld = SUSPICIOUS_TLDS.iter().any(|tld| host.ends_with(tld));
+    let has_lure = LURE_KEYWORDS.iter().any(|kw| url_l.contains(kw));
+    if has_bad_tld && has_lure {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "medium".into(),
+            category: "Suspicious Phishing Lure".into(),
+            reason: "High-risk TLD combined with authentication/wallet lure keywords.".into(),
+            target_brand: None,
+        });
+    }
+
+    // 6. Direct public IPv4 URL
+    if is_ipv4(&host) {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "medium".into(),
+            category: "Raw IP Endpoint".into(),
+            reason: "Direct connection to a public IPv4 address instead of a verified domain.".into(),
+            target_brand: None,
+        });
+    }
+
+    // 7. Executable download over plain HTTP
+    if url_l.starts_with("http://")
+        && [".exe", ".msi", ".scr", ".bat", ".ps1", ".vbs", ".hta"]
+            .iter()
+            .any(|ext| url_l.split('?').next().unwrap_or("").ends_with(ext))
+    {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "medium".into(),
+            category: "Insecure Executable URL".into(),
+            reason: "Executable file URL over unencrypted HTTP.".into(),
+            target_brand: None,
+        });
+    }
+
+    // 8. Unencrypted HTTP login/auth page
+    if url_l.starts_with("http://")
+        && ["/login", "/signin", "/auth", "/oauth", "/admin"]
+            .iter()
+            .any(|p| url_l.contains(p))
+    {
+        return Some(BrowserThreatFinding {
+            browser: browser.into(),
+            profile: profile.into(),
+            url: row.url.clone(),
+            domain: host,
+            title: row.title.clone(),
+            visit_count: row.visit_count,
+            last_visit_unix: row.last_visit_unix,
+            severity: "low".into(),
+            category: "Unencrypted Auth Page".into(),
+            reason: "Authentication or admin page visited over plain HTTP without TLS.".into(),
+            target_brand: None,
+        });
+    }
+
+    None
+}
+
+pub fn scan_browser_histories(
+    limit_per_profile: usize,
+    custom_brands: Vec<String>,
+    include_heuristics: bool,
+) -> Result<BrowserScanReport> {
+    let datasets = LoadedDatasets::load_enabled();
+    let dbs = discover_browser_dbs();
+    let mut profiles = Vec::new();
+    let mut findings = Vec::new();
+    let mut total_urls_scanned = 0usize;
+    let mut seen = HashSet::new();
+
+    for (idx, (browser, profile, db_path, is_firefox)) in dbs.into_iter().enumerate() {
+        let tmp = std::env::temp_dir().join(format!(
+            "yec-bscan-{}-{idx}-{}.sqlite",
+            std::process::id(),
+            chrono::Utc::now().timestamp_millis()
+        ));
+        if fs::copy(&db_path, &tmp).is_err() {
+            continue;
+        }
+        let sql = if is_firefox {
+            format!(
+                "SELECT url, COALESCE(title, ''), COALESCE(visit_count, 0), COALESCE(last_visit_date, 0) FROM moz_places ORDER BY last_visit_date DESC LIMIT {limit_per_profile}"
+            )
+        } else {
+            format!(
+                "SELECT url, COALESCE(title, ''), COALESCE(visit_count, 0), COALESCE(last_visit_time, 0) FROM urls ORDER BY last_visit_time DESC LIMIT {limit_per_profile}"
+            )
+        };
+        let rows = sqlite_win::query_history(&tmp, &sql, is_firefox).unwrap_or_default();
+        let _ = fs::remove_file(&tmp);
+
+        total_urls_scanned += rows.len();
+        profiles.push(BrowserProfileInfo {
+            browser: browser.clone(),
+            profile: profile.clone(),
+            db_path: db_path.display().to_string(),
+            urls_scanned: rows.len(),
+        });
+
+        for row in rows {
+            if let Some(f) = analyze_url(
+                &browser,
+                &profile,
+                &row,
+                &custom_brands,
+                &datasets,
+                include_heuristics,
+            ) {
+                let key = format!("{}|{}|{}", f.browser, f.category, f.url);
+                if seen.insert(key) {
+                    findings.push(f);
+                }
+            }
+        }
+    }
+
+    findings.sort_by(|a, b| {
+        let rank = |s: &str| match s {
+            "high" => 3,
+            "medium" => 2,
+            _ => 1,
+        };
+        rank(&b.severity)
+            .cmp(&rank(&a.severity))
+            .then_with(|| b.last_visit_unix.cmp(&a.last_visit_unix))
+    });
+
+    let mut counts = BrowserThreatCounts::default();
+    for f in &findings {
+        match f.severity.as_str() {
+            "high" => counts.high += 1,
+            "medium" => counts.medium += 1,
+            _ => counts.low += 1,
+        }
+    }
+
+    Ok(BrowserScanReport {
+        scanned_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        profiles,
+        total_urls_scanned,
+        datasets_used: datasets.active_names,
+        dataset_entries_loaded: datasets.total_entries,
+        counts,
+        findings,
+    })
+}
+
+#[tauri::command]
+pub async fn scan_browser_history_threats(
+    limit_per_profile: Option<usize>,
+    custom_domains: Option<Vec<String>>,
+    include_heuristics: Option<bool>,
+) -> Result<BrowserScanReport> {
+    let limit = limit_per_profile.unwrap_or(5000).clamp(100, 25_000);
+    let brands = custom_domains.unwrap_or_default();
+    let heuristics = include_heuristics.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || scan_browser_histories(limit, brands, heuristics))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_threat_datasets() -> Result<Vec<ThreatDatasetStatus>> {
+    Ok(load_dataset_statuses_sync())
+}
+
+#[tauri::command]
+pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
+    let statuses = load_dataset_statuses_sync();
+    let existing = statuses
+        .iter()
+        .find(|s| s.id == id)
+        .cloned()
+        .ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown dataset: {id}")))?;
+
+    let urls: Vec<String> = if let Some(bf) = BUILTIN_FEEDS.iter().find(|b| b.id == id) {
+        bf.mirrors.iter().map(|u| (*u).to_string()).collect()
+    } else if !existing.source_url.is_empty() {
+        vec![existing.source_url.clone()]
+    } else {
+        return Err(YeCryptError::InvalidPath(
+            "Custom local dataset has no remote URL to refresh.".into(),
+        ));
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(45))
+        .user_agent("Mozilla/5.0 (compatible; YeCrypt/1.0)")
+        .build()
+        .map_err(|e| YeCryptError::InvalidPath(format!("HTTP client error: {e}")))?;
+
+    let mut body_opt: Option<String> = None;
+    let mut last_err = String::new();
+    for url in &urls {
+        match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(text) if !text.trim().is_empty() => {
+                    body_opt = Some(text);
+                    break;
+                }
+                Ok(_) => last_err = format!("{url}: empty response"),
+                Err(e) => last_err = format!("{url}: {e}"),
+            },
+            Ok(resp) => {
+                last_err = format!("{url}: HTTP {}", resp.status());
+            }
+            Err(e) => {
+                last_err = format!("{url}: {e}");
+            }
+        }
+    }
+
+    let body = body_opt.ok_or_else(|| {
+        YeCryptError::InvalidPath(format!("All feed mirrors failed ({last_err})"))
+    })?;
+
+    let kind = existing.kind.clone();
+    let id_clone = existing.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = parse_feed_entries(&body, &kind);
+        if entries.is_empty() {
+            return Err(YeCryptError::InvalidPath(
+                "Feed downloaded but contained 0 valid entries.".into(),
+            ));
+        }
+        let serialized = entries.join("\n");
+        let dir = feeds_dir();
+        fs::create_dir_all(&dir)?;
+        let data_path = feed_data_path(&id_clone);
+        fs::write(&data_path, serialized.as_bytes())?;
+
+        let mut statuses = load_dataset_statuses_sync();
+        let target = statuses
+            .iter_mut()
+            .find(|s| s.id == id_clone)
+            .ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown dataset: {id_clone}")))?;
+
+        target.downloaded = true;
+        target.enabled = true;
+        target.entry_count = entries.len();
+        target.size_bytes = serialized.len() as u64;
+        target.updated_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+
+        let updated = target.clone();
+        save_dataset_statuses_sync(&statuses)?;
+        Ok(updated)
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn toggle_threat_dataset(id: String, enabled: bool) -> Result<Vec<ThreatDatasetStatus>> {
+    let mut statuses = load_dataset_statuses_sync();
+    if let Some(st) = statuses.iter_mut().find(|s| s.id == id) {
+        st.enabled = enabled;
+    }
+    save_dataset_statuses_sync(&statuses)?;
+    Ok(statuses)
+}
+
+#[tauri::command]
+pub fn delete_threat_dataset(id: String) -> Result<Vec<ThreatDatasetStatus>> {
+    let _ = fs::remove_file(feed_data_path(&id));
+    let mut statuses = load_dataset_statuses_sync();
+    if let Some(pos) = statuses.iter().position(|s| s.id == id) {
+        if statuses[pos].builtin {
+            statuses[pos].downloaded = false;
+            statuses[pos].entry_count = 0;
+            statuses[pos].size_bytes = 0;
+            statuses[pos].updated_at = None;
+        } else {
+            statuses.remove(pos);
+        }
+    }
+    save_dataset_statuses_sync(&statuses)?;
+    Ok(statuses)
+}
+
+#[tauri::command]
+pub fn import_custom_threat_dataset(
+    file_path: String,
+    name: Option<String>,
+) -> Result<ThreatDatasetStatus> {
+    let path = Path::new(&file_path);
+    let raw = fs::read_to_string(path)?;
+    let url_count = raw
+        .lines()
+        .take(200)
+        .filter(|l| {
+            let tl = l.to_ascii_lowercase();
+            tl.contains("http://") || tl.contains("https://")
+        })
+        .count();
+    let kind = if url_count > 0 { "urls" } else { "domains" };
+    let entries = parse_feed_entries(&raw, kind);
+    if entries.is_empty() {
+        return Err(YeCryptError::InvalidPath(
+            "No valid domains or URLs found in the selected file.".into(),
+        ));
+    }
+
+    let id = format!("custom_{}", chrono::Utc::now().timestamp_millis());
+    let display_name = name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| {
+            path.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Custom Blocklist".into())
+        });
+
+    let serialized = entries.join("\n");
+    fs::create_dir_all(feeds_dir())?;
+    fs::write(feed_data_path(&id), serialized.as_bytes())?;
+
+    let status = ThreatDatasetStatus {
+        id,
+        name: display_name,
+        description: format!("Imported from {}", path.display()),
+        kind: kind.into(),
+        source_url: String::new(),
+        builtin: false,
+        downloaded: true,
+        enabled: true,
+        entry_count: entries.len(),
+        size_bytes: serialized.len() as u64,
+        updated_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
+    };
+
+    let mut statuses = load_dataset_statuses_sync();
+    statuses.push(status.clone());
+    save_dataset_statuses_sync(&statuses)?;
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn add_custom_online_dataset(
+    url: String,
+    name: Option<String>,
+    kind: Option<String>,
+) -> Result<ThreatDatasetStatus> {
+    let clean_url = url.trim().to_string();
+    let lower = clean_url.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err(YeCryptError::InvalidPath(
+            "Dataset URL must start with http:// or https://".into(),
+        ));
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(45))
+        .user_agent("Mozilla/5.0 (compatible; YeCrypt/1.0)")
+        .build()
+        .map_err(|e| YeCryptError::InvalidPath(format!("HTTP client error: {e}")))?;
+
+    let resp = client
+        .get(&clean_url)
+        .send()
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(format!("Failed to download feed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(YeCryptError::InvalidPath(format!(
+            "Feed server returned HTTP {}",
+            resp.status()
+        )));
+    }
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(format!("Failed to read feed body: {e}")))?;
+    if body.trim().is_empty() {
+        return Err(YeCryptError::InvalidPath("Feed returned an empty response.".into()));
+    }
+
+    let host_hint = extract_host(&lower).unwrap_or_else(|| "Custom Online Feed".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        let detected_kind = match kind.as_deref().map(str::trim) {
+            Some("urls") => "urls",
+            Some("domains") => "domains",
+            _ => {
+                let url_count = body
+                    .lines()
+                    .filter(|l| {
+                        let t = l.trim();
+                        !t.is_empty() && !t.starts_with('#') && !t.starts_with('!') && !t.starts_with("//")
+                    })
+                    .take(200)
+                    .filter(|l| {
+                        let tl = l.to_ascii_lowercase();
+                        tl.contains("http://") || tl.contains("https://")
+                    })
+                    .count();
+                if url_count > 0 { "urls" } else { "domains" }
+            }
+        };
+
+        let entries = parse_feed_entries(&body, detected_kind);
+        if entries.is_empty() {
+            return Err(YeCryptError::InvalidPath(
+                "No valid domains, IPs, or URLs found in the remote feed.".into(),
+            ));
+        }
+
+        let id = format!("custom_url_{}", chrono::Utc::now().timestamp_millis());
+        let display_name = name
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(host_hint);
+
+        let serialized = entries.join("\n");
+        fs::create_dir_all(feeds_dir())?;
+        fs::write(feed_data_path(&id), serialized.as_bytes())?;
+
+        let status = ThreatDatasetStatus {
+            id,
+            name: display_name,
+            description: format!("Online feed: {clean_url}"),
+            kind: detected_kind.into(),
+            source_url: clean_url,
+            builtin: false,
+            downloaded: true,
+            enabled: true,
+            entry_count: entries.len(),
+            size_bytes: serialized.len() as u64,
+            updated_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
+        };
+
+        let mut statuses = load_dataset_statuses_sync();
+        statuses.push(status.clone());
+        save_dataset_statuses_sync(&statuses)?;
+        Ok(status)
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn save_browser_scan_report(path: String, content: String) -> Result<()> {
+    fs::write(Path::new(&path), content.as_bytes())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_phishing_typosquatting_and_leaked_tokens() {
+        let mk = |u: &str| RawHistoryRow {
+            url: u.into(),
+            title: "Login".into(),
+            visit_count: 1,
+            last_visit_unix: 1_700_000_000,
+        };
+        let empty_ds = LoadedDatasets::default();
+        let f1 = analyze_url("Chrome", "Default", &mk("https://paypa1.com/signin"), &[], &empty_ds, true).unwrap();
+        assert_eq!(f1.severity, "high");
+        assert_eq!(f1.category, "Typosquatting");
+
+        let f2 = analyze_url("Chrome", "Default", &mk("https://xn--pypal-4ve.com/login"), &[], &empty_ds, true).unwrap();
+        assert_eq!(f2.severity, "high");
+        assert_eq!(f2.category, "Homograph / Punycode");
+
+        let f3 = analyze_url("Firefox", "default", &mk("https://app.example.com/cb?access_token=ghp_abc123456789"), &[], &empty_ds, true).unwrap();
+        assert_eq!(f3.severity, "high");
+        assert_eq!(f3.category, "Secret Exposed in URL");
+
+        let f4 = analyze_url("Chrome", "Default", &mk("https://paypal.com.verify-user.xyz/login"), &[], &empty_ds, true).unwrap();
+        assert_eq!(f4.severity, "high");
+        assert_eq!(f4.category, "Phishing / Look-Alike");
+
+        // Dataset match test
+        let mut ds = LoadedDatasets::default();
+        ds.domains.insert("evil-phish-example.org".into(), "OpenPhish".into());
+        let f5 = analyze_url("Chrome", "Default", &mk("https://login.evil-phish-example.org/auth"), &[], &ds, false).unwrap();
+        assert_eq!(f5.category, "Threat Intel Dataset");
+
+        // Legitimate domains must NOT trigger false positives
+        for legit in [
+            "https://github.com/YeDawa/YeCrypt",
+            "https://www.google.com.br/search?q=yecrypt",
+            "https://login.live.com/oauth20_authorize.srf",
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            "https://pineapple.com/recipes",
+            "https://finance.com/markets",
+            "https://cloud.com/pricing",
+            "https://uol.com.br/",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&page_token=CAAQAA",
+            "http://172.17.0.1:8080/dashboard",
+        ] {
+            assert!(
+                analyze_url("Chrome", "Default", &mk(legit), &[], &empty_ds, true).is_none(),
+                "false positive on legitimate URL: {legit}"
+            );
+        }
+    }
+}

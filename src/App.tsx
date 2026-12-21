@@ -59,6 +59,7 @@ const KubeVaultPage = lazy(() => import("./pages/KubeVaultPage").then((m) => ({ 
 const BenchmarkPage = lazy(() => import("./pages/BenchmarkPage").then((m) => ({ default: m.BenchmarkPage })));
 const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").then((m) => ({ default: m.DuplicateScannerPage })));
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
+const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -267,6 +268,7 @@ function AppShell() {
           <Route path="benchmark" element={<BenchmarkPage />} />
           <Route path="duplicates" element={<DuplicateScannerPage />} />
           <Route path="jwt" element={<JwtStudioPage />} />
+          <Route path="browser-scan" element={<BrowserScannerPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

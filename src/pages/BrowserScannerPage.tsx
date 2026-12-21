@@ -1,0 +1,811 @@
+import { useEffect, useMemo, useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  Database,
+  Download,
+  FolderOpen,
+  Globe,
+  Link2,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import Select from "../components/Select";
+import { api, formatBytes } from "../lib/tauri";
+
+type BrowserScanReport = Awaited<ReturnType<typeof api.scanBrowserHistoryThreats>>;
+type ThreatDatasetStatus = Awaited<ReturnType<typeof api.listThreatDatasets>>[number];
+type SeverityFilter = "all" | "high" | "medium" | "low";
+
+const LIMIT_OPTIONS = [
+  { value: "1000", label: "1,000 URLs / profile" },
+  { value: "2500", label: "2,500 URLs / profile" },
+  { value: "5000", label: "5,000 URLs / profile" },
+  { value: "10000", label: "10,000 URLs / profile" },
+];
+
+function formatUnixTimestamp(unix: number | null): string {
+  if (!unix || unix <= 0) return "Unknown";
+  const d = new Date(unix * 1000);
+  if (Number.isNaN(d.getTime())) return "Unknown";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function BrowserScannerPage() {
+  const [limitPerProfile, setLimitPerProfile] = useState("2500");
+  const [customDomainsInput, setCustomDomainsInput] = useState("");
+  const [includeHeuristics, setIncludeHeuristics] = useState(true);
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<BrowserScanReport | null>(null);
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+
+  const [datasets, setDatasets] = useState<ThreatDatasetStatus[]>([]);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [showDatasets, setShowDatasets] = useState(true);
+  const [showAddOnline, setShowAddOnline] = useState(false);
+  const [onlineUrl, setOnlineUrl] = useState("");
+  const [onlineName, setOnlineName] = useState("");
+  const [onlineKind, setOnlineKind] = useState<"auto" | "urls" | "domains">("auto");
+  const [addingOnline, setAddingOnline] = useState(false);
+
+  const refreshDatasets = async () => {
+    try {
+      const list = await api.listThreatDatasets();
+      setDatasets(list);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  useEffect(() => {
+    refreshDatasets();
+  }, []);
+
+  const handleUpdateDataset = async (id: string) => {
+    setUpdatingId(id);
+    setError(null);
+    try {
+      const updated = await api.updateThreatDataset(id);
+      setDatasets((prev) => prev.map((d) => (d.id === id ? updated : d)));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleToggleDataset = async (id: string, enabled: boolean) => {
+    try {
+      const updated = await api.toggleThreatDataset(id, enabled);
+      setDatasets(updated);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleDeleteDataset = async (id: string) => {
+    try {
+      const updated = await api.deleteThreatDataset(id);
+      setDatasets(updated);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleImportCustom = async () => {
+    setError(null);
+    try {
+      const picked = await open({
+        multiple: false,
+        filters: [{ name: "Threat Feeds / Blocklists", extensions: ["txt", "hosts", "list", "csv"] }],
+      });
+      if (!picked || typeof picked !== "string") return;
+      const imported = await api.importCustomThreatDataset(picked);
+      setDatasets((prev) => [...prev, imported]);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleAddOnlineDataset = async () => {
+    const clean = onlineUrl.trim();
+    if (!clean) return;
+    setAddingOnline(true);
+    setError(null);
+    try {
+      const added = await api.addCustomOnlineDataset(
+        clean,
+        onlineName.trim() || undefined,
+        onlineKind
+      );
+      setDatasets((prev) => [...prev, added]);
+      setOnlineUrl("");
+      setOnlineName("");
+      setOnlineKind("auto");
+      setShowAddOnline(false);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setAddingOnline(false);
+    }
+  };
+
+  const totalLoadedEntries = useMemo(
+    () => datasets.filter((d) => d.downloaded && d.enabled).reduce((acc, d) => acc + d.entryCount, 0),
+    [datasets]
+  );
+
+  const runScan = async () => {
+    setScanning(true);
+    setError(null);
+    setCopied(false);
+    setCategoryFilter("all");
+    try {
+      const customDomains = customDomainsInput
+        .split(/[,\s]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.includes("."));
+      const res = await api.scanBrowserHistoryThreats(
+        Number(limitPerProfile) || 2500,
+        customDomains.length > 0 ? customDomains : undefined,
+        includeHeuristics
+      );
+      setReport(res);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const availableCategories = useMemo(() => {
+    if (!report) return [];
+    const counts = new Map<string, number>();
+    for (const f of report.findings) {
+      counts.set(f.category, (counts.get(f.category) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [report]);
+
+  const filteredFindings = useMemo(() => {
+    if (!report) return [];
+    const q = query.trim().toLowerCase();
+    return report.findings.filter((f) => {
+      if (severityFilter !== "all" && f.severity !== severityFilter) return false;
+      if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        f.domain.toLowerCase().includes(q) ||
+        f.url.toLowerCase().includes(q) ||
+        f.title.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        f.browser.toLowerCase().includes(q) ||
+        (f.targetBrand && f.targetBrand.toLowerCase().includes(q))
+      );
+    });
+  }, [report, severityFilter, categoryFilter, query]);
+
+  const buildMarkdownReport = () => {
+    if (!report) return "";
+    const lines: string[] = [
+      `# YeCrypt Browser History Threat Scan`,
+      `- Scanned at: ${report.scannedAt}`,
+      `- Profiles scanned: ${report.profiles.length}`,
+      `- Total URLs inspected: ${report.totalUrlsScanned}`,
+      `- Threat datasets active: ${report.datasetsUsed.length > 0 ? `${report.datasetsUsed.join(", ")} (${report.datasetEntriesLoaded.toLocaleString()} entries)` : "None"}`,
+      `- Findings: ${report.counts.high} High, ${report.counts.medium} Medium, ${report.counts.low} Low`,
+      ``,
+      `## Profiles`,
+      ...report.profiles.map(
+        (p) => `- **${p.browser}** (${p.profile}): ${p.urlsScanned} URLs — \`${p.dbPath}\``
+      ),
+      ``,
+      `## Findings`,
+    ];
+    if (filteredFindings.length === 0) {
+      lines.push(`No matching threats found.`);
+    } else {
+      for (const f of filteredFindings) {
+        lines.push(
+          `### [${f.severity.toUpperCase()}] ${f.category} — \`${f.domain}\``,
+          `- Browser: ${f.browser} (${f.profile}) | Visits: ${f.visitCount} | Last visit: ${formatUnixTimestamp(f.lastVisitUnix)}`,
+          `- Reason: ${f.reason}`,
+          f.targetBrand ? `- Source / Target: ${f.targetBrand}` : "",
+          `- URL: \`${f.url}\``,
+          ``
+        );
+      }
+    }
+    return lines.filter((l) => l !== "").join("\n");
+  };
+
+  const buildCsvReport = () => {
+    const esc = (v: string | number | null | undefined) =>
+      `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = [
+      "severity",
+      "category",
+      "source_or_target",
+      "browser",
+      "profile",
+      "domain",
+      "url",
+      "title",
+      "visit_count",
+      "last_visit",
+      "reason",
+    ].join(",");
+    const rows = filteredFindings.map((f) =>
+      [
+        esc(f.severity),
+        esc(f.category),
+        esc(f.targetBrand),
+        esc(f.browser),
+        esc(f.profile),
+        esc(f.domain),
+        esc(f.url),
+        esc(f.title),
+        esc(f.visitCount),
+        esc(formatUnixTimestamp(f.lastVisitUnix)),
+        esc(f.reason),
+      ].join(",")
+    );
+    return [header, ...rows].join("\n");
+  };
+
+  const copyMarkdownReport = async () => {
+    if (!report) return;
+    await navigator.clipboard.writeText(buildMarkdownReport());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const saveReportToFile = async () => {
+    if (!report) return;
+    setError(null);
+    try {
+      const stamp = report.scannedAt.replace(/[: ]/g, "-");
+      const dest = await save({
+        defaultPath: `yecrypt-browser-scan-${stamp}.md`,
+        filters: [
+          { name: "Markdown Report", extensions: ["md"] },
+          { name: "CSV Report", extensions: ["csv"] },
+          { name: "JSON Report", extensions: ["json"] },
+        ],
+      });
+      if (!dest) return;
+      const lower = dest.toLowerCase();
+      let content: string;
+      if (lower.endsWith(".json")) {
+        content = JSON.stringify({ ...report, findings: filteredFindings }, null, 2);
+      } else if (lower.endsWith(".csv")) {
+        content = buildCsvReport();
+      } else {
+        content = buildMarkdownReport();
+      }
+      await api.saveBrowserScanReport(dest, content);
+      setSavedPath(dest);
+      setTimeout(() => setSavedPath(null), 3000);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const severityBadge = (sev: "high" | "medium" | "low") => {
+    if (sev === "high") return "bg-rose-500/15 text-rose-300 border-rose-500/30";
+    if (sev === "medium") return "bg-amber-500/15 text-amber-300 border-amber-500/30";
+    return "bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">
+            Browser Threat Scanner
+          </h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Offline inspection of Chrome, Edge, Brave, Vivaldi, Opera, and Firefox history against local phishing/malware datasets and heuristic checks.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {report && (
+            <>
+              <button
+                onClick={copyMarkdownReport}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                    Copied report
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    Copy report
+                  </>
+                )}
+              </button>
+              <button
+                onClick={saveReportToFile}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <Save className="h-4 w-4 text-cyan-400" />
+                {savedPath ? "Saved!" : "Save report"}
+              </button>
+            </>
+          )}
+          <button
+            onClick={runScan}
+            disabled={scanning}
+            className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${scanning ? "animate-spin" : ""}`} />
+            {scanning ? "Scanning browsers..." : "Scan Browser History"}
+          </button>
+        </div>
+      </div>
+
+      {/* Threat Intelligence Datasets */}
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            onClick={() => setShowDatasets((v) => !v)}
+            className="flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+              <Database className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-zinc-100">
+                Threat Intelligence Datasets
+              </div>
+              <div className="text-[11px] text-zinc-400">
+                {totalLoadedEntries > 0
+                  ? `${totalLoadedEntries.toLocaleString()} active phishing/malware entries cached locally`
+                  : "Download offline feeds (OpenPhish, URLhaus, Phishing.Database) or import a blocklist"}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setShowAddOnline((v) => !v);
+                setShowDatasets(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Online URL
+            </button>
+            <button
+              onClick={handleImportCustom}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-cyan-400" />
+              Import .txt / .csv / .hosts
+            </button>
+            <button
+              onClick={() => setShowDatasets((v) => !v)}
+              className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+            >
+              {showDatasets ? "Hide" : "Manage"}
+            </button>
+          </div>
+        </div>
+
+        {showAddOnline && (
+          <div className="rounded-xl border border-cyan-500/30 bg-zinc-950/80 p-3 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-cyan-300">
+              <Link2 className="h-3.5 w-3.5" />
+              Add Custom Online Threat Dataset (.txt, .csv, or hosts URL)
+            </div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-6">
+              <input
+                type="url"
+                value={onlineUrl}
+                onChange={(e) => setOnlineUrl(e.target.value)}
+                placeholder="https://example.com/phishing-feed.txt"
+                className="md:col-span-3 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={onlineName}
+                onChange={(e) => setOnlineName(e.target.value)}
+                placeholder="Display name (optional)"
+                className="md:col-span-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+              <Select
+                value={onlineKind}
+                onChange={(e) => setOnlineKind(e.target.value as "auto" | "urls" | "domains")}
+              >
+                <option value="auto">Auto-detect</option>
+                <option value="urls">URLs</option>
+                <option value="domains">Domains / IPs</option>
+              </Select>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setShowAddOnline(false)}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAddOnlineDataset}
+                disabled={addingOnline || !onlineUrl.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 cursor-pointer"
+              >
+                <Download className={`h-3.5 w-3.5 ${addingOnline ? "animate-bounce" : ""}`} />
+                {addingOnline ? "Downloading..." : "Download & Add"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showDatasets && (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 pt-1">
+            {datasets.map((ds) => (
+              <div
+                key={ds.id}
+                className="flex flex-col justify-between gap-2.5 rounded-xl border border-zinc-800/90 bg-zinc-950/60 p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-zinc-100 truncate">
+                        {ds.name}
+                      </span>
+                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase text-zinc-400">
+                        {ds.kind}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-zinc-500 line-clamp-2">
+                      {ds.description}
+                    </p>
+                  </div>
+
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ds.enabled}
+                      disabled={!ds.downloaded}
+                      onChange={(e) => handleToggleDataset(ds.id, e.target.checked)}
+                      className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                    />
+                    Active
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/60">
+                  <div className="text-[11px] text-zinc-400">
+                    {ds.downloaded ? (
+                      <span>
+                        <strong className="text-emerald-300">
+                          {ds.entryCount.toLocaleString()}
+                        </strong>{" "}
+                        entries ({formatBytes(ds.sizeBytes)})
+                        {ds.updatedAt ? ` · ${ds.updatedAt}` : ""}
+                      </span>
+                    ) : (
+                      <span className="text-zinc-500">Not downloaded yet</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {ds.sourceUrl && (
+                      <button
+                        onClick={() => handleUpdateDataset(ds.id)}
+                        disabled={updatingId === ds.id}
+                        className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Download
+                          className={`h-3 w-3 ${updatingId === ds.id ? "animate-bounce" : ""}`}
+                        />
+                        {updatingId === ds.id
+                          ? "Downloading..."
+                          : ds.downloaded
+                          ? "Update"
+                          : "Download"}
+                      </button>
+                    )}
+                    {ds.downloaded && (
+                      <button
+                        onClick={() => handleDeleteDataset(ds.id)}
+                        title="Remove local dataset cache"
+                        className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Scan configuration */}
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="md:col-span-2">
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Additional Protected Domains (optional, comma-separated)
+            </label>
+            <input
+              type="text"
+              value={customDomainsInput}
+              onChange={(e) => setCustomDomainsInput(e.target.value)}
+              placeholder="e.g. mycompany.com, portal.internal.org, bank.example"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              History Depth
+            </label>
+            <Select
+              value={limitPerProfile}
+              onChange={(e) => setLimitPerProfile(e.target.value)}
+            >
+              {LIMIT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeHeuristics}
+              onChange={(e) => setIncludeHeuristics(e.target.checked)}
+              className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+            />
+            <span>
+              Include heuristic checks (typosquatting, Punycode, leaked tokens, HTTP auth)
+            </span>
+          </label>
+          <span className="text-[11px] text-zinc-500">
+            100% offline scan — your browsing history never leaves your PC.
+          </span>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {!report && !scanning && (
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-10 text-center space-y-3">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-400">
+            <Globe className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-semibold text-zinc-200">
+            Ready to audit local browser history
+          </h2>
+          <p className="mx-auto max-w-lg text-xs text-zinc-400">
+            Download one or more Threat Intelligence Datasets above for verified phishing/malware matching, and optionally combine with local heuristic checks.
+          </p>
+        </div>
+      )}
+
+      {report && (
+        <>
+          {/* Summary KPIs */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+              <div className="text-xs text-zinc-400">URLs Inspected</div>
+              <div className="mt-1 text-2xl font-bold text-zinc-100">
+                {report.totalUrlsScanned.toLocaleString()}
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500">
+                {report.profiles.length} profile{report.profiles.length === 1 ? "" : "s"} ·{" "}
+                {report.datasetEntriesLoaded.toLocaleString()} dataset entries
+              </div>
+            </div>
+            <button
+              onClick={() => setSeverityFilter(severityFilter === "high" ? "all" : "high")}
+              className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                severityFilter === "high"
+                  ? "border-rose-500/60 bg-rose-500/10"
+                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-rose-500/30"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-rose-300">
+                <span>High Risk</span>
+                <ShieldAlert className="h-4 w-4" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-rose-200">{report.counts.high}</div>
+              <div className="mt-0.5 text-[11px] text-zinc-500">Dataset hits / spoofing</div>
+            </button>
+            <button
+              onClick={() => setSeverityFilter(severityFilter === "medium" ? "all" : "medium")}
+              className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                severityFilter === "medium"
+                  ? "border-amber-500/60 bg-amber-500/10"
+                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-amber-500/30"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-amber-300">
+                <span>Medium Risk</span>
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-amber-200">{report.counts.medium}</div>
+              <div className="mt-0.5 text-[11px] text-zinc-500">Suspicious TLDs / HTTP bins</div>
+            </button>
+            <button
+              onClick={() => setSeverityFilter(severityFilter === "low" ? "all" : "low")}
+              className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                severityFilter === "low"
+                  ? "border-cyan-500/60 bg-cyan-500/10"
+                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-cyan-500/30"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-cyan-300">
+                <span>Low / Hygiene</span>
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-cyan-200">{report.counts.low}</div>
+              <div className="mt-0.5 text-[11px] text-zinc-500">HTTP login / raw public IPs</div>
+            </button>
+          </div>
+
+          {/* Detected profiles */}
+          {report.profiles.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {report.profiles.map((p) => (
+                <div
+                  key={`${p.browser}-${p.profile}-${p.dbPath}`}
+                  title={p.dbPath}
+                  className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs text-zinc-300"
+                >
+                  <Globe className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="font-medium">{p.browser}</span>
+                  <span className="text-zinc-500">({p.profile})</span>
+                  <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                    {p.urlsScanned.toLocaleString()} URLs
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Filter bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1">
+                {(["all", "high", "medium", "low"] as const).map((sev) => (
+                  <button
+                    key={sev}
+                    onClick={() => setSeverityFilter(sev)}
+                    className={`rounded-lg px-3 py-1 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                      severityFilter === sev
+                        ? "bg-cyan-500/20 text-cyan-300"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {sev}
+                  </button>
+                ))}
+              </div>
+
+              {availableCategories.length > 0 && (
+                <div className="min-w-210px">
+                  <Select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                  >
+                    <option value="all">
+                      All threat types ({report.findings.length})
+                    </option>
+                    {availableCategories.map(([cat, count]) => (
+                      <option key={cat} value={cat}>
+                        {cat} ({count})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+            </div>
+
+            <div className="relative min-w-260px flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter by domain, URL, category, or source..."
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/70 pl-9 pr-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Findings list */}
+          {filteredFindings.length === 0 ? (
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-8 text-center space-y-2">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
+              <div className="text-sm font-semibold text-emerald-200">
+                {report.findings.length === 0
+                  ? "No threats detected in scanned browser profiles"
+                  : "No findings match the current filter"}
+              </div>
+              <div className="text-xs text-zinc-400">
+                Scanned at {report.scannedAt}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredFindings.map((f, idx) => (
+                <div
+                  key={`${f.browser}-${f.profile}-${f.url}-${idx}`}
+                  className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase ${severityBadge(
+                          f.severity
+                        )}`}
+                      >
+                        {f.severity}
+                      </span>
+                      <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-200">
+                        {f.category}
+                      </span>
+                      {f.targetBrand && (
+                        <span className="rounded-md bg-violet-500/15 border border-violet-500/30 px-2 py-0.5 text-[11px] text-violet-300">
+                          {f.targetBrand}
+                        </span>
+                      )}
+                      <span className="text-xs font-mono text-cyan-300">{f.domain}</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      {f.browser} ({f.profile}) · {f.visitCount} visit{f.visitCount === 1 ? "" : "s"} ·{" "}
+                      {formatUnixTimestamp(f.lastVisitUnix)}
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-zinc-300">{f.reason}</p>
+
+                  {f.title && (
+                    <div className="text-xs text-zinc-400 truncate">
+                      <span className="text-zinc-500">Title:</span> {f.title}
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5 font-mono text-[11px] text-zinc-400 break-all">
+                    {f.url}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

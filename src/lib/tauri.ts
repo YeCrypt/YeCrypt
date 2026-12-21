@@ -1307,6 +1307,145 @@ export const api = {
     listen<JobInfo>("jobs://update", (event) => cb(event.payload)),
   onProgress: (cb: (progress: CryptoProgress) => void): Promise<UnlistenFn> =>
     listen<CryptoProgress>("crypto://progress", (event) => cb(event.payload)),
+  scanBrowserHistoryThreats: (
+    limitPerProfile?: number,
+    customDomains?: string[],
+    includeHeuristics?: boolean
+  ) =>
+    invoke<{
+      scannedAt: string;
+      profiles: {
+        browser: string;
+        profile: string;
+        dbPath: string;
+        urlsScanned: number;
+      }[];
+      totalUrlsScanned: number;
+      datasetsUsed: string[];
+      datasetEntriesLoaded: number;
+      counts: {
+        high: number;
+        medium: number;
+        low: number;
+      };
+      findings: {
+        browser: string;
+        profile: string;
+        url: string;
+        domain: string;
+        title: string;
+        visitCount: number;
+        lastVisitUnix: number | null;
+        severity: "high" | "medium" | "low";
+        category: string;
+        reason: string;
+        targetBrand: string | null;
+      }[];
+    }>("scan_browser_history_threats", {
+      limitPerProfile: limitPerProfile ?? null,
+      customDomains: customDomains ?? null,
+      includeHeuristics: includeHeuristics ?? null,
+    }),
+  listThreatDatasets: () =>
+    invoke<
+      {
+        id: string;
+        name: string;
+        description: string;
+        kind: "urls" | "domains";
+        sourceUrl: string;
+        builtin: boolean;
+        downloaded: boolean;
+        enabled: boolean;
+        entryCount: number;
+        sizeBytes: number;
+        updatedAt: string | null;
+      }[]
+    >("list_threat_datasets"),
+  updateThreatDataset: (id: string) =>
+    invoke<{
+      id: string;
+      name: string;
+      description: string;
+      kind: "urls" | "domains";
+      sourceUrl: string;
+      builtin: boolean;
+      downloaded: boolean;
+      enabled: boolean;
+      entryCount: number;
+      sizeBytes: number;
+      updatedAt: string | null;
+    }>("update_threat_dataset", { id }),
+  toggleThreatDataset: (id: string, enabled: boolean) =>
+    invoke<
+      {
+        id: string;
+        name: string;
+        description: string;
+        kind: "urls" | "domains";
+        sourceUrl: string;
+        builtin: boolean;
+        downloaded: boolean;
+        enabled: boolean;
+        entryCount: number;
+        sizeBytes: number;
+        updatedAt: string | null;
+      }[]
+    >("toggle_threat_dataset", { id, enabled }),
+  deleteThreatDataset: (id: string) =>
+    invoke<
+      {
+        id: string;
+        name: string;
+        description: string;
+        kind: "urls" | "domains";
+        sourceUrl: string;
+        builtin: boolean;
+        downloaded: boolean;
+        enabled: boolean;
+        entryCount: number;
+        sizeBytes: number;
+        updatedAt: string | null;
+      }[]
+    >("delete_threat_dataset", { id }),
+  importCustomThreatDataset: (filePath: string, name?: string) =>
+    invoke<{
+      id: string;
+      name: string;
+      description: string;
+      kind: "urls" | "domains";
+      sourceUrl: string;
+      builtin: boolean;
+      downloaded: boolean;
+      enabled: boolean;
+      entryCount: number;
+      sizeBytes: number;
+      updatedAt: string | null;
+    }>("import_custom_threat_dataset", { filePath, name: name ?? null }),
+  addCustomOnlineDataset: (
+    url: string,
+    name?: string,
+    kind?: "auto" | "urls" | "domains"
+  ) =>
+    invoke<{
+      id: string;
+      name: string;
+      description: string;
+      kind: "urls" | "domains";
+      sourceUrl: string;
+      builtin: boolean;
+      downloaded: boolean;
+      enabled: boolean;
+      entryCount: number;
+      sizeBytes: number;
+      updatedAt: string | null;
+    }>("add_custom_online_dataset", {
+      url,
+      name: name ?? null,
+      kind: kind ?? null,
+    }),
+  saveBrowserScanReport: (path: string, content: string) =>
+    invoke<void>("save_browser_scan_report", { path, content }),
 };
 
 export function formatBytes(bytes: number): string {
