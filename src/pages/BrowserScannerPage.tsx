@@ -11,6 +11,7 @@ import {
   Globe,
   Link2,
   Plus,
+  Puzzle,
   RefreshCw,
   Save,
   Search,
@@ -22,8 +23,10 @@ import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
 
 type BrowserScanReport = Awaited<ReturnType<typeof api.scanBrowserHistoryThreats>>;
+type BrowserExtensionsReport = Awaited<ReturnType<typeof api.scanBrowserExtensions>>;
 type ThreatDatasetStatus = Awaited<ReturnType<typeof api.listThreatDatasets>>[number];
 type SeverityFilter = "all" | "high" | "medium" | "low";
+type ExtRiskFilter = "all" | "high" | "medium" | "low" | "clean";
 
 const LIMIT_OPTIONS = [
   { value: "1000", label: "1,000 URLs / profile" },
@@ -41,6 +44,7 @@ function formatUnixTimestamp(unix: number | null): string {
 }
 
 export function BrowserScannerPage() {
+  const [activeTab, setActiveTab] = useState<"history" | "extensions">("history");
   const [limitPerProfile, setLimitPerProfile] = useState("2500");
   const [customDomainsInput, setCustomDomainsInput] = useState("");
   const [includeHeuristics, setIncludeHeuristics] = useState(true);
@@ -61,6 +65,13 @@ export function BrowserScannerPage() {
   const [onlineName, setOnlineName] = useState("");
   const [onlineKind, setOnlineKind] = useState<"auto" | "urls" | "domains">("auto");
   const [addingOnline, setAddingOnline] = useState(false);
+
+  const [extReport, setExtReport] = useState<BrowserExtensionsReport | null>(null);
+  const [extScanning, setExtScanning] = useState(false);
+  const [checkStores, setCheckStores] = useState(false);
+  const [extRiskFilter, setExtRiskFilter] = useState<ExtRiskFilter>("all");
+  const [extBrowserFilter, setExtBrowserFilter] = useState("all");
+  const [extQuery, setExtQuery] = useState("");
 
   const refreshDatasets = async () => {
     try {
@@ -305,10 +316,46 @@ export function BrowserScannerPage() {
     }
   };
 
-  const severityBadge = (sev: "high" | "medium" | "low") => {
+  const runExtensionAudit = async () => {
+    setExtScanning(true);
+    setError(null);
+    try {
+      const res = await api.scanBrowserExtensions(checkStores);
+      setExtReport(res);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setExtScanning(false);
+    }
+  };
+
+  const extBrowsers = useMemo(() => {
+    if (!extReport) return [];
+    return Array.from(new Set(extReport.extensions.map((e) => e.browser))).sort();
+  }, [extReport]);
+
+  const filteredExtensions = useMemo(() => {
+    if (!extReport) return [];
+    const q = extQuery.trim().toLowerCase();
+    return extReport.extensions.filter((e) => {
+      if (extRiskFilter !== "all" && e.risk !== extRiskFilter) return false;
+      if (extBrowserFilter !== "all" && e.browser !== extBrowserFilter) return false;
+      if (!q) return true;
+      return (
+        e.name.toLowerCase().includes(q) ||
+        e.id.toLowerCase().includes(q) ||
+        e.browser.toLowerCase().includes(q) ||
+        e.flaggedPermissions.some((p) => p.toLowerCase().includes(q)) ||
+        e.reasons.some((r) => r.toLowerCase().includes(q))
+      );
+    });
+  }, [extReport, extRiskFilter, extBrowserFilter, extQuery]);
+
+  const severityBadge = (sev: "high" | "medium" | "low" | "clean") => {
     if (sev === "high") return "bg-rose-500/15 text-rose-300 border-rose-500/30";
     if (sev === "medium") return "bg-amber-500/15 text-amber-300 border-amber-500/30";
-    return "bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+    if (sev === "low") return "bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+    return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
   };
 
   return (
@@ -324,43 +371,90 @@ export function BrowserScannerPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {report && (
+          {activeTab === "history" ? (
             <>
+              {report && (
+                <>
+                  <button
+                    onClick={copyMarkdownReport}
+                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                        Copied report
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        Copy report
+                      </>
+                    )}
+                  </button>
+                  <button
+                    onClick={saveReportToFile}
+                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    <Save className="h-4 w-4 text-cyan-400" />
+                    {savedPath ? "Saved!" : "Save report"}
+                  </button>
+                </>
+              )}
               <button
-                onClick={copyMarkdownReport}
-                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                onClick={runScan}
+                disabled={scanning}
+                className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
               >
-                {copied ? (
-                  <>
-                    <ClipboardCheck className="h-4 w-4 text-emerald-400" />
-                    Copied report
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    Copy report
-                  </>
-                )}
-              </button>
-              <button
-                onClick={saveReportToFile}
-                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Save className="h-4 w-4 text-cyan-400" />
-                {savedPath ? "Saved!" : "Save report"}
+                <RefreshCw className={`h-4 w-4 ${scanning ? "animate-spin" : ""}`} />
+                {scanning ? "Scanning browsers..." : "Scan Browser History"}
               </button>
             </>
+          ) : (
+            <button
+              onClick={runExtensionAudit}
+              disabled={extScanning}
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`h-4 w-4 ${extScanning ? "animate-spin" : ""}`} />
+              {extScanning ? "Auditing extensions..." : "Audit Extensions"}
+            </button>
           )}
-          <button
-            onClick={runScan}
-            disabled={scanning}
-            className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`h-4 w-4 ${scanning ? "animate-spin" : ""}`} />
-            {scanning ? "Scanning browsers..." : "Scan Browser History"}
-          </button>
         </div>
       </div>
+
+      {/* Mode Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setActiveTab("history")}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            activeTab === "history"
+              ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+              : "border-zinc-800/80 bg-zinc-900/50 text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          <Globe className="h-3.5 w-3.5" />
+          History Threats
+        </button>
+        <button
+          onClick={() => setActiveTab("extensions")}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            activeTab === "extensions"
+              ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+              : "border-zinc-800/80 bg-zinc-900/50 text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          <Puzzle className="h-3.5 w-3.5" />
+          Installed Extensions
+          {extReport && (
+            <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+              {extReport.counts.total}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "history" && (
+        <>
 
       {/* Threat Intelligence Datasets */}
       <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
@@ -805,6 +899,213 @@ export function BrowserScannerPage() {
             </div>
           )}
         </>
+      )}
+        </>
+      )}
+
+      {activeTab === "extensions" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={checkStores}
+                onChange={(e) => setCheckStores(e.target.checked)}
+                className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+              />
+              <span>
+                Verify extension availability on official stores (Chrome Web Store / Edge Add-ons / Firefox AMO)
+              </span>
+            </label>
+            <span className="text-[11px] text-zinc-500">
+              Reads local extension manifests &amp; permissions across Chrome, Edge, Brave, Vivaldi, Opera, and Firefox.
+            </span>
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
+              {error}
+            </div>
+          )}
+
+          {!extReport && !extScanning && (
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-10 text-center space-y-3">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-400">
+                <Puzzle className="h-6 w-6" />
+              </div>
+              <h2 className="text-base font-semibold text-zinc-200">
+                Browser Extension Security Audit
+              </h2>
+              <p className="mx-auto max-w-lg text-xs text-zinc-400">
+                Inspects installed extensions for excessive permissions (&lt;all_urls&gt;, cookies, clipboardRead, webRequest, debugger, scripting), sideloaded add-ons, and optionally checks if any were removed from official stores.
+              </p>
+            </div>
+          )}
+
+          {extReport && (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="text-xs text-zinc-400">Total Extensions</div>
+                  <div className="mt-1 text-2xl font-bold text-zinc-100">{extReport.counts.total}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-500">Scanned {extReport.scannedAt}</div>
+                </div>
+                <button
+                  onClick={() => setExtRiskFilter(extRiskFilter === "high" ? "all" : "high")}
+                  className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                    extRiskFilter === "high"
+                      ? "border-rose-500/60 bg-rose-500/10"
+                      : "border-zinc-800/80 bg-zinc-900/50 hover:border-rose-500/30"
+                  }`}
+                >
+                  <div className="text-xs text-rose-300">High Risk</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-200">{extReport.counts.high}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-500">All-sites / cookies / removed</div>
+                </button>
+                <button
+                  onClick={() => setExtRiskFilter(extRiskFilter === "medium" ? "all" : "medium")}
+                  className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                    extRiskFilter === "medium"
+                      ? "border-amber-500/60 bg-amber-500/10"
+                      : "border-zinc-800/80 bg-zinc-900/50 hover:border-amber-500/30"
+                  }`}
+                >
+                  <div className="text-xs text-amber-300">Medium Risk</div>
+                  <div className="mt-1 text-2xl font-bold text-amber-200">{extReport.counts.medium}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-500">Sideloaded / native / webRequest</div>
+                </button>
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="text-xs text-zinc-400">Removed / Sideloaded</div>
+                  <div className="mt-1 text-2xl font-bold text-zinc-100">
+                    {extReport.counts.removedFromStore + extReport.counts.sideloaded}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-zinc-500">
+                    {extReport.counts.removedFromStore} removed · {extReport.counts.sideloaded} sideloaded
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1">
+                    {(["all", "high", "medium", "low", "clean"] as const).map((r) => (
+                      <button
+                        key={r}
+                        onClick={() => setExtRiskFilter(r)}
+                        className={`rounded-lg px-3 py-1 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                          extRiskFilter === r
+                            ? "bg-cyan-500/20 text-cyan-300"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+
+                  {extBrowsers.length > 0 && (
+                    <div className="min-w-180px">
+                      <Select
+                        value={extBrowserFilter}
+                        onChange={(e) => setExtBrowserFilter(e.target.value)}
+                      >
+                        <option value="all">All browsers</option>
+                        {extBrowsers.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="relative min-w-260px flex-1 max-w-md">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="text"
+                    value={extQuery}
+                    onChange={(e) => setExtQuery(e.target.value)}
+                    placeholder="Filter by extension name, ID, or permission..."
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950/70 pl-9 pr-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {filteredExtensions.map((ext, idx) => (
+                  <div
+                    key={`${ext.browser}-${ext.profile}-${ext.id}-${idx}`}
+                    className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase ${severityBadge(
+                            ext.risk
+                          )}`}
+                        >
+                          {ext.risk}
+                        </span>
+                        <span className="text-sm font-semibold text-zinc-100">{ext.name}</span>
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                          v{ext.version} · MV{ext.manifestVersion}
+                        </span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                            ext.storeStatus === "removed"
+                              ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                              : ext.storeStatus === "sideloaded"
+                              ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                              : ext.storeStatus === "verified"
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-zinc-700 bg-zinc-800/60 text-zinc-400"
+                          }`}
+                        >
+                          {ext.storeStatus === "removed"
+                            ? `Removed from ${ext.storeSource}`
+                            : ext.storeStatus === "sideloaded"
+                            ? ext.storeSource
+                            : ext.storeStatus === "verified"
+                            ? `Verified (${ext.storeSource})`
+                            : ext.storeSource}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {ext.browser} ({ext.profile}) · <span className="font-mono text-zinc-500">{ext.id}</span>
+                      </div>
+                    </div>
+
+                    {ext.description && (
+                      <p className="text-xs text-zinc-400 line-clamp-2">{ext.description}</p>
+                    )}
+
+                    {ext.flaggedPermissions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {ext.flaggedPermissions.map((perm) => (
+                          <span
+                            key={perm}
+                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[10px] text-rose-300"
+                          >
+                            {perm}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {ext.reasons.length > 0 && (
+                      <ul className="list-disc pl-4 space-y-0.5 text-xs text-zinc-300">
+                        {ext.reasons.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

@@ -673,6 +673,7 @@ pub fn run() {
             browser_scanner::import_custom_threat_dataset,
             browser_scanner::add_custom_online_dataset,
             browser_scanner::save_browser_scan_report,
+            browser_scanner::scan_browser_extensions,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

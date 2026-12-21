@@ -1459,6 +1459,38 @@ export const api = {
     }),
   saveBrowserScanReport: (path: string, content: string) =>
     invoke<void>("save_browser_scan_report", { path, content }),
+  scanBrowserExtensions: (checkStoreStatus?: boolean) =>
+    tracked<{
+      scannedAt: string;
+      checkedStores: boolean;
+      counts: {
+        total: number;
+        high: number;
+        medium: number;
+        low: number;
+        clean: number;
+        removedFromStore: number;
+        sideloaded: number;
+      };
+      extensions: {
+        browser: string;
+        profile: string;
+        id: string;
+        name: string;
+        version: string;
+        manifestVersion: number;
+        description: string;
+        risk: "high" | "medium" | "low" | "clean";
+        storeStatus: "verified" | "removed" | "sideloaded" | "unchecked";
+        storeSource: string;
+        flaggedPermissions: string[];
+        allPermissions: string[];
+        hostPermissions: string[];
+        reasons: string[];
+      }[];
+    }>("Auditing browser extensions", "/browser-scan", "scan_browser_extensions", {
+      checkStoreStatus: checkStoreStatus ?? false,
+    }),
 };
 
 export function formatBytes(bytes: number): string {

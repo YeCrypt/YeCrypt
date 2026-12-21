@@ -1470,6 +1470,679 @@ pub fn save_browser_scan_report(path: String, content: String) -> Result<()> {
     Ok(())
 }
 
+// ───────────────────── Browser Extension Security Audit ─────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserExtensionInfo {
+    pub browser: String,
+    pub profile: String,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub manifest_version: u32,
+    pub description: String,
+    pub risk: String, // "high" | "medium" | "low" | "clean"
+    pub store_status: String, // "verified" | "removed" | "sideloaded" | "unchecked"
+    pub store_source: String,
+    pub flagged_permissions: Vec<String>,
+    pub all_permissions: Vec<String>,
+    pub host_permissions: Vec<String>,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserExtensionCounts {
+    pub total: usize,
+    pub high: usize,
+    pub medium: usize,
+    pub low: usize,
+    pub clean: usize,
+    pub removed_from_store: usize,
+    pub sideloaded: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserExtensionsReport {
+    pub scanned_at: String,
+    pub checked_stores: bool,
+    pub counts: BrowserExtensionCounts,
+    pub extensions: Vec<BrowserExtensionInfo>,
+}
+
+fn discover_browser_profiles() -> Vec<(String, String, PathBuf, bool)> {
+    let mut out = Vec::new();
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
+
+    if let Some(ref l) = local {
+        for (browser, rel) in [
+            ("Google Chrome", "Google/Chrome/User Data"),
+            ("Microsoft Edge", "Microsoft/Edge/User Data"),
+            ("Brave", "BraveSoftware/Brave-Browser/User Data"),
+            ("Vivaldi", "Vivaldi/User Data"),
+        ] {
+            let base = l.join(rel);
+            if let Ok(rd) = fs::read_dir(&base) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() && (p.join("Extensions").is_dir() || p.join("History").is_file()) {
+                        let prof = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "Default".into());
+                        out.push((browser.to_string(), prof, p, false));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(ref r) = roaming {
+        let opera_dir = r.join("Opera Software/Opera Stable");
+        if opera_dir.is_dir() {
+            out.push(("Opera".into(), "Default".into(), opera_dir, false));
+        }
+        let ff_profiles = r.join("Mozilla/Firefox/Profiles");
+        if let Ok(rd) = fs::read_dir(&ff_profiles) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_dir() && (p.join("extensions.json").is_file() || p.join("places.sqlite").is_file()) {
+                    let prof = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "default".into());
+                    out.push(("Firefox".into(), prof, p, true));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn resolve_i18n_string(ext_dir: &Path, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !(trimmed.starts_with("__MSG_") && trimmed.ends_with("__")) {
+        return trimmed.to_string();
+    }
+    let key = &trimmed[6..trimmed.len() - 2];
+    for locale in ["en", "en_US", "en_GB", "pt_BR", "pt"] {
+        let msg_path = ext_dir.join("_locales").join(locale).join("messages.json");
+        if let Ok(txt) = fs::read_to_string(&msg_path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&txt) {
+                if let Some(msg) = val.get(key).and_then(|v| v.get("message")).and_then(|m| m.as_str()) {
+                    if !msg.trim().is_empty() {
+                        return msg.trim().to_string();
+                    }
+                }
+                // Case-insensitive fallback
+                let key_l = key.to_ascii_lowercase();
+                if let Some(obj) = val.as_object() {
+                    for (k, v) in obj {
+                        if k.to_ascii_lowercase() == key_l {
+                            if let Some(msg) = v.get("message").and_then(|m| m.as_str()) {
+                                if !msg.trim().is_empty() {
+                                    return msg.trim().to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+const KNOWN_TRUSTED_EXTENSION_IDS: &[&str] = &[
+    // Password Managers
+    "aeblfdkhhhdcdjpifhhbdiojplfjncoa", // 1Password
+    "nngceckbapebfimnlniiiahkandclblb", // Bitwarden
+    "hdokiejnpimakedhajhdlcegeplioahd", // LastPass
+    "fdjamakpfbbddfjaooikfcpapjohcfmg", // Dashlane
+    "ghmbeldphafepmbegfdlkpapadhbakde", // Proton Pass
+    "oboonakemofpalcgghocfoadofidjkkk", // KeePassXC-Browser
+    "bhghoamapcdpbohphigoooaddinpkbai", // Authenticator
+    // Ad Blockers / Privacy
+    "cjpalhdlnbpafiamejdnhcphjbkeiagm", // uBlock Origin
+    "ddkjiahejlhfcafbddmgiahcphecmpfh", // uBlock Origin Lite
+    "bgnkhhnnamicmpeenaelnjggikabbkpo", // AdGuard AdBlocker
+    "gighmmpiobklfepjocnamgkkbiglidom", // AdBlock
+    "cfhdojbkjhnklbpkdaibdccddilifddb", // Adblock Plus
+    "pkehgijcmpdhfbdbbnkijodmdjhbjlgp", // Privacy Badger
+    "fihnjjcciajhdojfnbdddfaoknhalnja", // I don't care about cookies
+    // Productivity / Dev / Utilities
+    "eimadpbcbfnmbkopoojfekhnkhdbieeh", // Dark Reader
+    "kbfnbcaeplbcioakkpcpgfkobkghlhen", // Grammarly
+    "aapbdbdomjkkjkaonfhkkikfgjllcleb", // Google Translate
+    "ghbmnnjooekpmoecnnnilnnbdlolhkhi", // Google Docs Offline
+    "fmkadmapgofadopljbjfkapdkoienihi", // React Developer Tools
+    "nhdogjmejiglipccpnnnanhbledajbpd", // Vue.js devtools
+    "lmhkpmbekcpmknklioeibfkpmmfibljd", // Redux DevTools
+    "mnjggcdmjocbbbhaepdhchncahnbgone", // SponsorBlock
+    "gebbhagfogifgggkldgodflihgfeippi", // Return YouTube Dislike
+    "dhdgffkkebhmkfjojejmpbldmpobfkfo", // Tampermonkey
+    // Wallets
+    "nkbihfbeogaeaoehlefnkodbefgpgknn", // MetaMask
+    "bfnaelmomeimhlpmgjnjophhpkkoljpa", // Phantom
+    // Built-in Chrome/Edge components
+    "nmmhkkegccagdldgiimedpiccmgmieda", // Chrome Web Store Payments
+    "pkedcjkdefgpdelpbcmbmeomcjbeemfm", // Chrome Media Router
+    "mhjfbmdgcfjbbpaeojofohoefgiehjai", // Chrome PDF Viewer
+    // Firefox trusted add-ons
+    "uBlock0@rayhill.net",
+    "{446900e4-71c2-419f-a6a7-df9c091e268b}", // Bitwarden
+    "{d634138d-c276-4fc8-924b-40a0ea21d284}", // 1Password
+    "addon@darkreader.org",
+    "jid1-MnnxcxisBPnSXQ@jetpack", // Privacy Badger
+    "78272b6fa58f4a1abaac99321d503a20@proton.me", // Proton Pass
+];
+
+fn is_broad_host(pattern: &str) -> bool {
+    let p = pattern.trim().to_ascii_lowercase();
+    matches!(
+        p.as_str(),
+        "<all_urls>" | "*://*/*" | "http://*/*" | "https://*/*" | "*://*" | "http://*" | "https://*"
+    )
+}
+
+fn evaluate_extension_risk(
+    ext_id: &str,
+    permissions: &[String],
+    host_permissions: &[String],
+    content_script_matches: &[String],
+    manifest_version: u32,
+    store_source: &str,
+    sideloaded: bool,
+) -> (String, Vec<String>, Vec<String>) {
+    let mut flagged = Vec::new();
+    let mut reasons = Vec::new();
+    let mut score: u8 = 0; // 3 = high, 2 = medium, 1 = low, 0 = clean
+    let is_known_trusted = !sideloaded
+        && KNOWN_TRUSTED_EXTENSION_IDS
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case(ext_id));
+
+    let all_hosts: Vec<&String> = host_permissions.iter().chain(content_script_matches.iter()).collect();
+    let has_broad_host = all_hosts.iter().any(|h| is_broad_host(h))
+        || permissions.iter().any(|p| is_broad_host(p));
+
+    if has_broad_host {
+        flagged.push("<all_urls> / All Sites".into());
+        reasons.push("Can read and modify data on all websites you visit.".into());
+        score = score.max(2);
+    }
+
+    let has_perm = |name: &str| permissions.iter().any(|p| p.eq_ignore_ascii_case(name));
+
+    if has_perm("debugger") {
+        flagged.push("debugger".into());
+        reasons.push("Has debugger API access (full low-level control over browser tabs and network).".into());
+        score = score.max(3);
+    }
+    if has_perm("cookies") {
+        flagged.push("cookies".into());
+        if has_broad_host && (has_perm("webRequest") || has_perm("clipboardRead") || sideloaded) {
+            reasons.push("Can read session cookies across all sites combined with network/clipboard/sideload access.".into());
+            score = score.max(3);
+        } else {
+            reasons.push("Can read and modify browser cookies.".into());
+            score = score.max(if has_broad_host { 2 } else { 1 });
+        }
+    }
+    if has_perm("clipboardRead") || has_perm("clipboardWrite") {
+        if has_perm("clipboardRead") {
+            flagged.push("clipboardRead".into());
+            reasons.push("Can silently read contents copied to your clipboard (passwords, seeds, tokens).".into());
+            score = score.max(if has_broad_host || sideloaded { 3 } else { 2 });
+        } else {
+            flagged.push("clipboardWrite".into());
+            reasons.push("Can overwrite clipboard contents.".into());
+            score = score.max(1);
+        }
+    }
+    if has_perm("webRequest") || has_perm("webRequestBlocking") {
+        flagged.push("webRequest".into());
+        reasons.push("Can intercept, inspect, or alter HTTP/HTTPS network requests.".into());
+        score = score.max(if sideloaded && has_broad_host { 3 } else { 2 });
+    }
+    if has_perm("scripting") && has_broad_host {
+        flagged.push("scripting".into());
+        reasons.push("Can inject JavaScript into pages where it has host access.".into());
+        score = score.max(if sideloaded { 3 } else { 2 });
+    } else if !content_script_matches.is_empty() && content_script_matches.iter().any(|m| is_broad_host(m)) {
+        flagged.push("content_scripts (all sites)".into());
+        reasons.push("Injects content scripts into every web page.".into());
+        score = score.max(1);
+    }
+    if has_perm("nativeMessaging") {
+        flagged.push("nativeMessaging".into());
+        reasons.push("Can communicate with external native executables on the OS.".into());
+        score = score.max(if sideloaded { 3 } else { 1 });
+    }
+    if has_perm("management") {
+        flagged.push("management".into());
+        reasons.push("Can inspect, enable, or disable other installed extensions.".into());
+        score = score.max(1);
+    }
+    if has_perm("history") || has_perm("downloads") {
+        if has_perm("history") {
+            flagged.push("history".into());
+        }
+        if has_perm("downloads") {
+            flagged.push("downloads".into());
+        }
+        reasons.push("Can read browsing history or manage downloads.".into());
+        score = score.max(1);
+    }
+    if sideloaded {
+        reasons.push(format!("Installed outside official store ({store_source})."));
+        score = score.max(if has_broad_host { 3 } else { 2 });
+    }
+    if manifest_version == 2 {
+        reasons.push("Uses legacy Manifest V2.".into());
+        score = score.max(1);
+    }
+
+    if is_known_trusted {
+        reasons.insert(0, "Well-known verified extension — broad permissions are expected for its functionality.".into());
+        score = 0;
+    }
+
+    let risk = match score {
+        3 => "high",
+        2 => "medium",
+        1 => "low",
+        _ => "clean",
+    };
+    (risk.into(), flagged, reasons)
+}
+
+fn scan_chromium_extensions(browser: &str, profile: &str, profile_dir: &Path) -> Vec<BrowserExtensionInfo> {
+    let mut out = Vec::new();
+    let ext_root = profile_dir.join("Extensions");
+    let Ok(rd) = fs::read_dir(&ext_root) else {
+        return out;
+    };
+
+    // Read Chromium Preferences to accurately distinguish Web Store / built-in components from sideloaded extensions
+    let prefs_settings: Option<serde_json::Map<String, serde_json::Value>> =
+        fs::read_to_string(profile_dir.join("Preferences"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| {
+                v.get("extensions")
+                    .and_then(|e| e.get("settings"))
+                    .and_then(|s| s.as_object())
+                    .cloned()
+            });
+
+    for entry in rd.flatten() {
+        let ext_id_path = entry.path();
+        if !ext_id_path.is_dir() {
+            continue;
+        }
+        let ext_id = entry.file_name().to_string_lossy().to_string();
+        if ext_id == "Temp" {
+            continue;
+        }
+
+        // Pick latest version directory
+        let mut versions: Vec<PathBuf> = fs::read_dir(&ext_id_path)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir() && p.join("manifest.json").is_file())
+            .collect();
+        versions.sort();
+        let Some(ver_dir) = versions.pop() else {
+            continue;
+        };
+
+        let Ok(raw) = fs::read_to_string(ver_dir.join("manifest.json")) else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+
+        let raw_name = val.get("name").and_then(|v| v.as_str()).unwrap_or(&ext_id);
+        let name = resolve_i18n_string(&ver_dir, raw_name);
+        let version = val
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.0.0")
+            .to_string();
+        let manifest_version = val
+            .get("manifest_version")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(2) as u32;
+        let raw_desc = val.get("description").and_then(|v| v.as_str()).unwrap_or("");
+        let description = resolve_i18n_string(&ver_dir, raw_desc);
+
+        let update_url = val
+            .get("update_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        let pref_entry = prefs_settings.as_ref().and_then(|m| m.get(&ext_id));
+        let from_webstore = pref_entry
+            .and_then(|p| p.get("from_webstore"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let was_default = pref_entry
+            .and_then(|p| p.get("was_installed_by_default"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let pref_loc = pref_entry
+            .and_then(|p| p.get("location"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let is_component = was_default || matches!(pref_loc, 5 | 10);
+
+        let (store_source, sideloaded) = if update_url.contains("clients2.google.com") {
+            ("Chrome Web Store".to_string(), false)
+        } else if update_url.contains("edge.microsoft.com") {
+            ("Edge Add-ons".to_string(), false)
+        } else if update_url.contains("addons.opera.com") {
+            ("Opera Add-ons".to_string(), false)
+        } else if is_component {
+            (format!("{browser} Built-in"), false)
+        } else if from_webstore {
+            let store = if browser == "Microsoft Edge" {
+                "Edge Add-ons"
+            } else if browser == "Opera" {
+                "Opera Add-ons"
+            } else {
+                "Chrome Web Store"
+            };
+            (store.to_string(), false)
+        } else if update_url.is_empty() {
+            ("Sideloaded / Unpacked".to_string(), true)
+        } else {
+            ("Custom Update URL".to_string(), true)
+        };
+
+        let mut permissions = Vec::new();
+        let mut host_permissions = Vec::new();
+        for key in ["permissions", "optional_permissions"] {
+            if let Some(arr) = val.get(key).and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        if s.contains("://") || s == "<all_urls>" {
+                            host_permissions.push(s.to_string());
+                        } else {
+                            permissions.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(arr) = val.get("host_permissions").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    host_permissions.push(s.to_string());
+                }
+            }
+        }
+        let mut content_matches = Vec::new();
+        if let Some(cs) = val.get("content_scripts").and_then(|v| v.as_array()) {
+            for item in cs {
+                if let Some(matches) = item.get("matches").and_then(|v| v.as_array()) {
+                    for m in matches {
+                        if let Some(s) = m.as_str() {
+                            content_matches.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let (risk, flagged_permissions, reasons) = evaluate_extension_risk(
+            &ext_id,
+            &permissions,
+            &host_permissions,
+            &content_matches,
+            manifest_version,
+            &store_source,
+            sideloaded,
+        );
+
+        out.push(BrowserExtensionInfo {
+            browser: browser.to_string(),
+            profile: profile.to_string(),
+            id: ext_id,
+            name,
+            version,
+            manifest_version,
+            description,
+            risk,
+            store_status: if sideloaded { "sideloaded" } else { "unchecked" }.into(),
+            store_source,
+            flagged_permissions,
+            all_permissions: permissions,
+            host_permissions,
+            reasons,
+        });
+    }
+    out
+}
+
+fn scan_firefox_extensions(profile: &str, profile_dir: &Path) -> Vec<BrowserExtensionInfo> {
+    let mut out = Vec::new();
+    let ext_json = profile_dir.join("extensions.json");
+    let Ok(raw) = fs::read_to_string(&ext_json) else {
+        return out;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return out;
+    };
+    let Some(addons) = val.get("addons").and_then(|v| v.as_array()) else {
+        return out;
+    };
+
+    for addon in addons {
+        let typ = addon.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if typ != "extension" {
+            continue;
+        }
+        let location = addon.get("location").and_then(|v| v.as_str()).unwrap_or("");
+        if location == "app-builtin" || location == "app-system-defaults" {
+            continue;
+        }
+
+        let id = addon.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let name = addon
+            .get("defaultLocale")
+            .and_then(|d| d.get("name"))
+            .and_then(|n| n.as_str())
+            .unwrap_or(&id)
+            .to_string();
+        let description = addon
+            .get("defaultLocale")
+            .and_then(|d| d.get("description"))
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .to_string();
+        let version = addon.get("version").and_then(|v| v.as_str()).unwrap_or("0.0.0").to_string();
+        let source_uri = addon
+            .get("sourceURI")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        let (store_source, sideloaded) = if source_uri.contains("addons.mozilla.org") {
+            ("Firefox AMO".to_string(), false)
+        } else if source_uri.is_empty() {
+            ("Sideloaded / Local".to_string(), true)
+        } else {
+            ("External Source".to_string(), true)
+        };
+
+        let mut permissions = Vec::new();
+        let mut host_permissions = Vec::new();
+        if let Some(up) = addon.get("userPermissions") {
+            if let Some(arr) = up.get("permissions").and_then(|v| v.as_array()) {
+                for p in arr {
+                    if let Some(s) = p.as_str() {
+                        permissions.push(s.to_string());
+                    }
+                }
+            }
+            if let Some(arr) = up.get("origins").and_then(|v| v.as_array()) {
+                for p in arr {
+                    if let Some(s) = p.as_str() {
+                        host_permissions.push(s.to_string());
+                    }
+                }
+            }
+        }
+
+        let (risk, flagged_permissions, reasons) = evaluate_extension_risk(
+            &id,
+            &permissions,
+            &host_permissions,
+            &[],
+            3,
+            &store_source,
+            sideloaded,
+        );
+
+        out.push(BrowserExtensionInfo {
+            browser: "Firefox".into(),
+            profile: profile.to_string(),
+            id,
+            name,
+            version,
+            manifest_version: 3,
+            description,
+            risk,
+            store_status: if sideloaded { "sideloaded" } else { "unchecked" }.into(),
+            store_source,
+            flagged_permissions,
+            all_permissions: permissions,
+            host_permissions,
+            reasons,
+        });
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn scan_browser_extensions(
+    check_store_status: Option<bool>,
+) -> Result<BrowserExtensionsReport> {
+    let check_stores = check_store_status.unwrap_or(false);
+    let mut extensions = tauri::async_runtime::spawn_blocking(|| {
+        let mut all = Vec::new();
+        for (browser, profile, profile_dir, is_firefox) in discover_browser_profiles() {
+            if is_firefox {
+                all.extend(scan_firefox_extensions(&profile, &profile_dir));
+            } else {
+                all.extend(scan_chromium_extensions(&browser, &profile, &profile_dir));
+            }
+        }
+        all
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?;
+
+    if check_stores && !extensions.is_empty() {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(8))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .build()
+            .map_err(|e| YeCryptError::InvalidPath(format!("HTTP client error: {e}")))?;
+
+        let mut cache: HashMap<(String, String), String> = HashMap::new();
+        let mut queries: Vec<(String, String, String)> = Vec::new();
+        for ext in &extensions {
+            if ext.store_status == "sideloaded" {
+                continue;
+            }
+            let key = (ext.store_source.clone(), ext.id.clone());
+            if cache.contains_key(&key) {
+                continue;
+            }
+            let url = match ext.store_source.as_str() {
+                "Chrome Web Store" => format!("https://chromewebstore.google.com/detail/{}", ext.id),
+                "Edge Add-ons" => format!("https://microsoftedge.microsoft.com/addons/detail/{}", ext.id),
+                "Firefox AMO" => format!("https://addons.mozilla.org/api/v5/addons/addon/{}/", ext.id),
+                _ => continue,
+            };
+            cache.insert(key, "unchecked".into());
+            queries.push((ext.store_source.clone(), ext.id.clone(), url));
+        }
+
+        for (source, id, url) in queries {
+            let status = match client.get(&url).send().await {
+                Ok(resp) if resp.status().as_u16() == 404 || resp.status().as_u16() == 410 => {
+                    "removed".to_string()
+                }
+                Ok(resp) if resp.status().is_success() => "verified".to_string(),
+                _ => "unchecked".to_string(),
+            };
+            cache.insert((source, id), status);
+        }
+
+        for ext in &mut extensions {
+            if let Some(st) = cache.get(&(ext.store_source.clone(), ext.id.clone())) {
+                ext.store_status = st.clone();
+                if st == "removed" {
+                    ext.risk = "high".into();
+                    ext.reasons.insert(
+                        0,
+                        format!("Extension not found (404/410) on {} — may have been removed for policy/malware violations.", ext.store_source),
+                    );
+                }
+            }
+        }
+    }
+
+    extensions.sort_by(|a, b| {
+        let rank = |r: &str| match r {
+            "high" => 3,
+            "medium" => 2,
+            "low" => 1,
+            _ => 0,
+        };
+        rank(&b.risk)
+            .cmp(&rank(&a.risk))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+
+    let mut counts = BrowserExtensionCounts {
+        total: extensions.len(),
+        ..Default::default()
+    };
+    for ext in &extensions {
+        match ext.risk.as_str() {
+            "high" => counts.high += 1,
+            "medium" => counts.medium += 1,
+            "low" => counts.low += 1,
+            _ => counts.clean += 1,
+        }
+        if ext.store_status == "removed" {
+            counts.removed_from_store += 1;
+        }
+        if ext.store_status == "sideloaded" {
+            counts.sideloaded += 1;
+        }
+    }
+
+    Ok(BrowserExtensionsReport {
+        scanned_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        checked_stores: check_stores,
+        counts,
+        extensions,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
