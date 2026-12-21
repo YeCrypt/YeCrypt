@@ -66,6 +66,7 @@ export function EncryptPage() {
   const [keyMode, setKeyMode] = useState<KeyMode>("DualFactor");
   const [kdfPreset, setKdfPreset] = useState<KdfPreset>("Standard");
   const [compressionAlgo, setCompressionAlgo] = useState<CompressionAlgo>("Zstd");
+  const [smartCompression, setSmartCompression] = useState(true);
   const [zstdLevel, setZstdLevel] = useState<ZstdLevel>("Balanced");
   const [shredOriginal, setShredOriginal] = useState(false);
   const [shredPasses, setShredPasses] = useState<number>(3);
@@ -425,8 +426,21 @@ export function EncryptPage() {
     for (const t of targets) initial[t.path] = { status: "pending" };
     setOutcomes(initial);
 
+    // Resolve per-item smart compression before queuing.
+    const resolvedAlgos = smartCompression
+      ? await Promise.all(
+          targets.map((item) =>
+            api
+              .suggestSmartCompression(item.path, compressionAlgo)
+              .then(([algo]) => algo)
+              .catch(() => compressionAlgo)
+          )
+        )
+      : targets.map(() => compressionAlgo);
+
     // Queue every item up-front so the task queue shows (and can cancel) the whole batch.
-    const runs = targets.map((item) => {
+    const runs = targets.map((item, idx) => {
+      const itemAlgo = resolvedAlgos[idx] ?? compressionAlgo;
       const outPath =
         targets.length === 1 && customSingleOutput.trim()
           ? customSingleOutput.trim()
@@ -441,8 +455,8 @@ export function EncryptPage() {
           cipher,
           keyMode,
           kdfPreset,
-          compress: compressionAlgo !== "None",
-          compressionAlgo,
+          compress: itemAlgo !== "None",
+          compressionAlgo: itemAlgo,
           zstdLevel,
           passphrase: keyMode === "PqcHybrid" ? null : passphrase,
           recipientPublicKeysB64: pubKeys,
@@ -1066,6 +1080,20 @@ export function EncryptPage() {
                 </Select>
               )}
             </div>
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] text-zinc-400">
+              <input
+                type="checkbox"
+                checked={smartCompression}
+                onChange={(e) => setSmartCompression(e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <span>
+                Smart Encrypt (auto-skip <code className="text-zinc-300">.mp4</code>,{" "}
+                <code className="text-zinc-300">.jpg</code>,{" "}
+                <code className="text-zinc-300">.zip</code>,{" "}
+                <code className="text-zinc-300">.pdf</code>; compress text/code/SQL)
+              </span>
+            </label>
           </div>
         </div>
 

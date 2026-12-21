@@ -517,6 +517,69 @@ where
     }
 }
 
+const INCOMPRESSIBLE_EXTS: &[&str] = &[
+    "mp4", "mkv", "avi", "mov", "webm", "m4v", "mp3", "aac", "flac", "ogg", "opus", "m4a",
+    "jpg", "jpeg", "png", "webp", "gif", "heic", "avif",
+    "zip", "7z", "rar", "gz", "tgz", "zst", "xz", "bz2", "lz4", "br",
+    "pdf", "docx", "xlsx", "pptx", "yec", "bin",
+];
+
+fn is_incompressible_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            let low = e.to_ascii_lowercase();
+            INCOMPRESSIBLE_EXTS.contains(&low.as_str())
+        })
+        .unwrap_or(false)
+}
+
+/// Chooses `CompressionAlgo::None` for already-compressed files/folders (>75% incompressible bytes),
+/// and `preferred` (defaulting to `Zstd`) for compressible data such as `.sql`, `.json`, `.log`, `.txt`, and source code.
+pub fn resolve_smart_compression(input_path: &Path, preferred: CompressionAlgo) -> (CompressionAlgo, String) {
+    let target_algo = if preferred == CompressionAlgo::None {
+        CompressionAlgo::Zstd
+    } else {
+        preferred
+    };
+    if input_path.is_file() {
+        if is_incompressible_ext(input_path) {
+            return (
+                CompressionAlgo::None,
+                "Already compressed format — skipping compression for max speed".into(),
+            );
+        }
+        return (
+            target_algo,
+            format!("Compressible format — applying {}", compress::label(target_algo)),
+        );
+    }
+    if input_path.is_dir() {
+        let mut total: u64 = 0;
+        let mut incomp: u64 = 0;
+        for entry in WalkDir::new(input_path).into_iter().filter_map(|e| e.ok()) {
+            if entry.file_type().is_file() {
+                let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                total += sz;
+                if is_incompressible_ext(entry.path()) {
+                    incomp += sz;
+                }
+            }
+        }
+        if total > 0 && incomp * 4 >= total * 3 {
+            return (
+                CompressionAlgo::None,
+                "Folder is >75% already-compressed media/archives — skipping compression".into(),
+            );
+        }
+        return (
+            target_algo,
+            format!("Compressible folder contents — applying {}", compress::label(target_algo)),
+        );
+    }
+    (target_algo, format!("Defaulting to {}", compress::label(target_algo)))
+}
+
 pub fn encrypt_to_binary<F>(req: &EncryptRequest, mut progress_cb: F) -> Result<EncryptResult>
 where
     F: FnMut(CryptoProgress),

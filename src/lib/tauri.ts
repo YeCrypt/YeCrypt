@@ -1047,6 +1047,11 @@ export const api = {
   deleteKubeEntry: (id: string) => invoke<void>("delete_kube_entry", { id }),
   readDefaultKubeOrDocker: (kind: string) =>
     invoke<[string, string]>("read_default_kube_or_docker", { kind }),
+  suggestSmartCompression: (path: string, preferred?: import("../types/crypto").CompressionAlgo) =>
+    invoke<[import("../types/crypto").CompressionAlgo, string]>("suggest_smart_compression", {
+      path,
+      preferred: preferred ?? null,
+    }),
   runCryptoBenchmark: () =>
     invoke<{
       cpuThreads: number;

@@ -1609,6 +1609,17 @@ pub fn start_watch_folder(
 }
 
 #[tauri::command]
+pub fn suggest_smart_compression(
+    path: String,
+    preferred: Option<crate::crypto::types::CompressionAlgo>,
+) -> (crate::crypto::types::CompressionAlgo, String) {
+    crate::crypto::container::resolve_smart_compression(
+        Path::new(&path),
+        preferred.unwrap_or(crate::crypto::types::CompressionAlgo::Zstd),
+    )
+}
+
+#[tauri::command]
 pub fn stop_watch_folder(watcher: State<'_, WatchFolderState>) -> WatchStatus {
     watcher.stop()
 }

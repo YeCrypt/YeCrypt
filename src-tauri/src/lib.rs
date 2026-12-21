@@ -503,6 +503,7 @@ pub fn run() {
             commands::relaunch_app,
             commands::get_watch_status,
             commands::start_watch_folder,
+            commands::suggest_smart_compression,
             commands::stop_watch_folder,
             commands::list_watch_rules,
             commands::start_watch_rule,
