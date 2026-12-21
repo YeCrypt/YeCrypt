@@ -82,6 +82,8 @@ COMMANDS:
     --fail-on <level>         critical|high|moderate|low|any|never (default: high); exit code 2 when hit
     --runtime-only            Ignore dev-only dependencies
     --online                  Ask osv.dev instead of the local databases (SENDS package names and versions)
+    --containers              Also scan Docker / Compose images found in the project
+    --engine <builtin|trivy|grype>  Container image scanner engine (default: builtin)
     --json                    Machine-readable output
     --report <file.md|.json>  Also write a report file
     --db-dir <dir>            Database folder (default: app data folder)
@@ -195,16 +197,20 @@ fn cmd_vuln(args: &[String]) -> Result<()> {
     let mut db_dir: Option<PathBuf> = None;
     let mut rest: Vec<&String> = Vec::new();
     let mut fail_on = "high".to_string();
-    let (mut json, mut online, mut runtime_only, mut md) = (false, false, false, None::<String>);
+    let mut engine = "builtin".to_string();
+    let (mut json, mut online, mut runtime_only, mut containers, mut md) =
+        (false, false, false, false, None::<String>);
     let mut j = 0;
     while j < args.len() {
         match args[j].as_str() {
             "--db-dir" => db_dir = Some(PathBuf::from(take_opt_val(args, &mut j, "--db-dir")?)),
             "--fail-on" => fail_on = take_opt_val(args, &mut j, "--fail-on")?.to_ascii_lowercase(),
+            "--engine" => engine = take_opt_val(args, &mut j, "--engine")?.to_ascii_lowercase(),
             "--report" => md = Some(take_opt_val(args, &mut j, "--report")?),
             "--json" => json = true,
             "--online" => online = true,
             "--runtime-only" => runtime_only = true,
+            "--containers" | "--docker" => containers = true,
             _ => rest.push(&args[j]),
         }
         j += 1;
@@ -265,6 +271,16 @@ fn cmd_vuln(args: &[String]) -> Result<()> {
     if runtime_only {
         report.findings.retain(|f| f.dev != Some(true));
     }
+    let image_scan = if containers {
+        let (found_imgs, _notes) = vs::containers::find_images(Path::new(root))?;
+        if found_imgs.is_empty() {
+            None
+        } else {
+            Some(vs::containers::scan_images(&engine, &found_imgs, &dir)?)
+        }
+    } else {
+        None
+    };
     let threshold: u8 = match fail_on.as_str() {
         "critical" => 4,
         "high" => 3,
@@ -274,12 +290,35 @@ fn cmd_vuln(args: &[String]) -> Result<()> {
         "never" | "none" => u8::MAX,
         other => return Err(YeCryptError::InvalidPath(format!("--fail-on takes critical, high, moderate, low, any or never, not `{other}`"))),
     };
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct CombinedCliVuln<'a> {
+        #[serde(flatten)]
+        report: &'a vs::VulnReport,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        image_scan: &'a Option<vs::containers::ImageScan>,
+    }
     if let Some(path) = md {
-        let body = if path.ends_with(".md") { vs::markdown(&report) } else { serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))? };
+        let body = if path.ends_with(".md") {
+            vs::markdown_with_images(&report, image_scan.as_ref())
+        } else {
+            serde_json::to_string_pretty(&CombinedCliVuln {
+                report: &report,
+                image_scan: &image_scan,
+            })
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?
+        };
         std::fs::write(&path, body)?;
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| YeCryptError::Serialization(e.to_string()))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&CombinedCliVuln {
+                report: &report,
+                image_scan: &image_scan,
+            })
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?
+        );
     } else {
         println!("Scanned {} files, {} packages", report.files.len(), report.packages_total);
         for e in report.ecosystems.iter().filter(|e| !e.db_ready) {
@@ -295,8 +334,22 @@ fn cmd_vuln(args: &[String]) -> Result<()> {
             println!("  - {n}");
         }
         println!("{} vulnerable package(s), {} finding(s)", report.vulnerable_packages, report.findings.len());
+        if let Some(ref img) = image_scan {
+            println!("Container scan ({}): {} finding(s) across {} image(s)", img.engine, img.findings.len(), img.results.len());
+            for r in &img.results {
+                if r.ok {
+                    println!("  [{}] {} finding(s) ({})", r.reference, r.findings, r.detail.as_deref().unwrap_or("scanned"));
+                } else {
+                    println!("  [{}] error: {}", r.reference, r.error.as_deref().unwrap_or("failed"));
+                }
+            }
+        }
     }
-    let hit = report.findings.iter().any(|f| f.malware || vs::severity_rank(&f.severity) >= threshold);
+    let hit = report
+        .findings
+        .iter()
+        .chain(image_scan.iter().flat_map(|i| i.findings.iter()))
+        .any(|f| f.malware || vs::severity_rank(&f.severity) >= threshold);
     if hit && threshold != u8::MAX {
         process::exit(2);
     }
