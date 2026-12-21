@@ -1073,6 +1073,19 @@ export const api = {
         reason: string;
       }[];
     }>("run_crypto_benchmark"),
+  getDefaultDuplicateFolders: () => invoke<string[]>("get_default_duplicate_folders"),
+  scanSensitiveDuplicates: (folders: string[], sensitiveOnly: boolean) =>
+    invoke<{
+      scannedFiles: number;
+      totalGroups: number;
+      wastedBytes: number;
+      groups: {
+        hashHex: string;
+        size: number;
+        sensitiveLabel: string | null;
+        files: { path: string; name: string; modifiedUnix: number }[];
+      }[];
+    }>("scan_sensitive_duplicates", { folders, sensitiveOnly }),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),

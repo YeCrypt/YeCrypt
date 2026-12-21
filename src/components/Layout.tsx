@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Cloud,
   Container,
+  CopyCheck,
   CreditCard,
   Eraser,
   Eye,
@@ -137,6 +138,7 @@ const navSections: NavSection[] = [
       { to: "/inspect", label: "File Inspector", icon: Binary },
       { to: "/ports", label: "Port Monitor", icon: Network },
       { to: "/benchmark", label: "Crypto Benchmark", icon: Gauge },
+      { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
     ],
   },
   {

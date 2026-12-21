@@ -46,6 +46,7 @@ pub mod archive_guard;
 pub mod benchmark;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
+pub mod duplicate_scanner;
 pub mod passphrase_policy;
 pub mod port_monitor;
 pub mod panic_hotkey;
@@ -659,6 +660,8 @@ pub fn run() {
             dead_mans_switch::checkin_dead_mans_switch,
             dead_mans_switch::trigger_lost_device_lockdown,
             benchmark::run_crypto_benchmark,
+            duplicate_scanner::get_default_duplicate_folders,
+            duplicate_scanner::scan_sensitive_duplicates,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,
