@@ -45,12 +45,12 @@ Key material lives in zeroizing buffers.
 
 ## Core Crypto
 
-- **Encrypt / Decrypt**: files and folders, password or PQC-key based, with a selectable cipher suite and compression level. Drop a file anywhere in the window to open Encrypt or Decrypt, depending on its extension.
+- **Encrypt / Decrypt**: files and folders, password or PQC-key based, with a selectable cipher suite, compression level, and **Smart Encrypt** (automatically skips compression on already-compressed media/archives like `.mp4`, `.jpg`, `.zip`, `.pdf` and applies Zstd to compressible files). Drop a file anywhere in the window to open Encrypt or Decrypt, depending on its extension.
 - **Selective TAR browser**: look inside an encrypted archive and extract only what you need.
 - **Time-lock**: expiry deadline and self-destroy on encrypted files.
 - **Blind `.yec`**: container without readable metadata.
 - **Text Messages**: encrypt and decrypt text as PGP-style armored messages.
-- **Watch Folder**: encrypts new files automatically as they appear in a folder.
+- **Watch Folder**: monitor multiple folders simultaneously, each with its own Contact PQC recipient profile, custom ignore-extension filters, and optional auto-shredding of original files after encryption.
 - **Signatures**: sign and verify files with ML-DSA-87 + Ed25519 (`.yecsig`).
 - **Folder Snapshots**: signed `.yec-manifest` of a folder, to prove it has not changed.
 
@@ -69,7 +69,7 @@ Key material lives in zeroizing buffers.
 
 ## Sync & Sharing
 
-- **Secret Sharing**: split a secret into Shamir shares, with air-gap QR codes.
+- **Secret Sharing**: split a secret into Shamir shares, with air-gap QR codes and printable offline **Paper Backup & QR Kits** (per-holder A4 sheets with PQC key fingerprints and restoration instructions).
 - **Contacts & Sharing**: contact book with public keys, signed shares (`.yec-share`) sealed to one or more recipients.
 - **Heir / emergency access**: a sealed recovery package that the heir's YeCrypt opens only after N days without an owner unlock.
 - **Cloud Sync**: zero-knowledge sync (only sealed ciphertext is uploaded) to Google Drive, Dropbox, OneDrive, S3, Cloudflare R2 and SFTP. Includes version history with diff and conflict resolution that shows what changed on each side.
@@ -78,16 +78,18 @@ Key material lives in zeroizing buffers.
 ## Developer Tools
 
 - **Env Variables**: encrypted `.env` vault, with `yec env run` supporting `.yec-env.toml` project profiles (`--profile`), automatic secret masking on `stdout`/`stderr` (`--mask`), and in-memory `.env` delivery via Windows Named Pipe (`--env-pipe` / `YEC_ENV_FILE`).
+- **Kube & Docker**: post-quantum encrypted vault for `kubeconfig` and Docker registry `config.json` contexts, injected on demand via `KUBECONFIG` Named Pipe or ephemeral `DOCKER_CONFIG` inside `yec shell` and `yec env run`.
 - **Code Scanner**: finds hardcoded secrets in source code, 200+ languages.
-- **Port Monitor**: lists the TCP/UDP ports open on this PC with the program that owns each one, separates what only this PC can reach from what the network can, explains risky exposed ports (RDP, SMB, VNC, databases…), marks YeCrypt's own ports, flags ports that opened after you marked the current ones as expected, lists active connections (internet, local network or this PC), checks each program's Authenticode signature, optionally runs in the background with real-time Windows notifications when an unsigned process opens a listening port or makes an unusual connection, can end a non-Windows process after confirmation, and exports everything as an HTML, CSV or JSON report. No administrator rights needed.
+- **Port Monitor**: lists the TCP/UDP ports open on this PC with the program that owns each one, separates what only this PC can reach from what the network can, explains risky exposed ports (RDP, SMB, VNC, databases…), marks YeCrypt's own ports, flags ports that opened after you marked the current ones as expected, lists active connections (internet, local network or this PC), checks each program's Authenticode signature, optionally runs in the background with real-time Windows notifications when an unsigned process opens a listening port or makes an unusual connection, can block/unblock a process in **Windows Firewall** with 1 click or end a non-Windows process after confirmation, and exports everything as an HTML, CSV or JSON report. No administrator rights needed.
 - **File Inspector**: opens `.yec` containers (headers, PQC parameters, hex dump) and also checks ZIP, TAR, gzip, zstd, XZ, bzip2, LZ4 and Brotli files for decompression bombs without extracting them (7z is read from its header only; RAR is recognised but not opened): measured expansion against declared sizes, overlapping entries, nested archives, `../` paths and links. `yec inspect-archive <file>` does the same from the command line. Decrypting a `.yec` applies the same ratio check on its own; `--allow-extreme-ratio` (or the checkbox on the Decrypt page) turns it off for files you trust.
-- **SSH Keys**: manage SSH key pairs in the vault.
+- **SSH Keys & Git Integration**: manage SSH key pairs in the vault, serve unlocked Ed25519 keys through the **built-in Windows OpenSSH Agent** (`\\.\pipe\openssh-ssh-agent`) with optional per-signature confirmation, configure Git SSH commit/tag signing (`gpg.format = ssh`), and use `yec git-credential` as a Git credential helper.
+- **JWT Studio**: 100% offline JWT decoder, claim inspector, verifier, and generator supporting `HS256`, `EdDSA` (Ed25519), and `ES256` (P-256).
 
 ## Privacy & Stealth
 
 - **Steganography**: hide data in PNG (RGB-LSB) and WAV (16-bit PCM LSB), verified with SHA3-256.
 - **Hidden Disks & Virtual Drive Mount**: virtual disks with an outer volume and an invisible inner one, plus in-memory mounting of `.yec` containers and Hidden Disks as a Windows drive (`Z:\`) with Explorer integration and automatic partition cleanup on dismount.
-- **Metadata Stripper**: removes metadata from PDF, Office files and images (EXIF).
+- **Metadata Stripper**: batch-strips metadata from folders of PDF, Office files, audio, and images (EXIF/GPS/XMP), with a **Before / After** verification report and 1-click **Encrypt Clean Batch (.yec)**.
 - **OS Trace Cleaner**: clears traces the system leaves behind.
 - **Shredder**: secure file deletion.
 - **Privacy Blur**: hides sensitive fields on screen.
@@ -98,6 +100,8 @@ Key material lives in zeroizing buffers.
 - **File Hashes**: 20 algorithms.
 - **Split / Merge**: split a file into parts and put it back together.
 - **File Inspector**: look at a `.yec` file's structure without decrypting it.
+- **Crypto Benchmark**: measures local CPU throughput for `XChaCha20-Poly1305` vs `AES-256-GCM`, compression algorithms (`LZ4`, `Zstd`, `Brotli`, `XZ`), and `Argon2id` latency, recommending optimal profiles for large files and backups.
+- **Duplicate Shredder**: scans folders with BLAKE3 to locate duplicate copies of sensitive documents, keys, and `.env` files and sends selected extra copies straight to the Shredder.
 
 ## Audit
 
@@ -118,6 +122,8 @@ Key material lives in zeroizing buffers.
 - **Recovery key**: printable code and QR to reset the Master Lock, optionally split with Shamir. Single use, and only an Argon2id hash is stored.
 - **Auto-lock**: on inactivity, on sleep, on Windows session lock and on network loss, plus memory auto-lock.
 - **Proximity lock**: locks when a paired Bluetooth device (your phone) that was connected disconnects for a time you choose. Windows only; it knows connected or not, not distance.
+- **Clipboard Guard**: monitors the Windows clipboard in the background for accidentally copied API tokens, private keys, JWTs, or seed phrases, alerts with 1-click **Save to Vault**, and auto-clears the clipboard.
+- **Dead Man's Switch & Lost-Device Lockdown**: periodic check-in timer; on prolonged absence or manual lockdown, dismounts virtual drives, invalidates browser extension sessions, locks the vault, and uploads the sealed Heir emergency package to Cloud Sync.
 - **Panic lock** (`Ctrl+Shift+L`): clears the clipboard, wipes sessions and temp files, and cancels running tasks.
 - **Global panic shortcut** (default `Ctrl+Alt+Shift+L`, configurable): the same, from any program, and it also ends the browser extension's session.
 - **Updates**: manual check against GitHub releases; packages are installed only if their signature matches the key in the app. See [`RELEASING.md`](RELEASING.md).
@@ -136,7 +142,7 @@ Key material lives in zeroizing buffers.
 
 ## Automation
 
-- **`yec` CLI**: hash, notes, passwords, `env run` (with `.yec-env.toml` profiles, output masking and named-pipe `.env` injection) and TOTP from scripts and CI.
+- **`yec` CLI**: hash, notes, passwords, `env run` (with `.yec-env.toml` profiles, output masking and named-pipe `.env` injection), `shell` (isolated terminal with `.yec-env.toml`, `SSH_AUTH_SOCK`, `KUBECONFIG`/`DOCKER_CONFIG` and disabled command history), `kube`, `git-credential` and TOTP from scripts and CI.
 - **Task queue**: long-running work (encrypt, shred, upload) runs in the background with progress and cancellation. It keeps going when you change page.
 - **Status Center** in the header shows every running task and vault operation.
 
