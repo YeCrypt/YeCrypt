@@ -56,6 +56,7 @@ pub mod passkey;
 pub mod ssh_agent;
 pub mod updater;
 pub mod hello;
+pub mod jwt_studio;
 pub mod kube_vault;
 pub mod vault_diff;
 pub mod vulnscan;
@@ -662,6 +663,8 @@ pub fn run() {
             benchmark::run_crypto_benchmark,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
+            jwt_studio::inspect_jwt,
+            jwt_studio::sign_jwt,
             trash::restore_trash_item,
             trash::delete_trash_item,
             trash::clear_trash,

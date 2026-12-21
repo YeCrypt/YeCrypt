@@ -1086,6 +1086,44 @@ export const api = {
         files: { path: string; name: string; modifiedUnix: number }[];
       }[];
     }>("scan_sensitive_duplicates", { folders, sensitiveOnly }),
+  inspectJwt: (token: string, verifyKey?: string) =>
+    invoke<{
+      algorithm: string;
+      typ: string | null;
+      kid: string | null;
+      headerJson: string;
+      payloadJson: string;
+      signatureB64: string;
+      issuer: string | null;
+      subject: string | null;
+      audience: string | null;
+      issuedAt: number | null;
+      notBefore: number | null;
+      expiresAt: number | null;
+      expired: boolean;
+      notYetValid: boolean;
+      expiresInSeconds: number | null;
+      signatureValid: boolean | null;
+      verificationDetail: string | null;
+    }>("inspect_jwt", { token, verifyKey: verifyKey ?? null }),
+  signJwt: (params: {
+    algorithm: string;
+    payloadJson: string;
+    signingKey: string;
+    expiresInSeconds?: number | null;
+  }) =>
+    invoke<{
+      token: string;
+      algorithm: string;
+      headerJson: string;
+      payloadJson: string;
+      publicKeyHint: string | null;
+    }>("sign_jwt", {
+      algorithm: params.algorithm,
+      payloadJson: params.payloadJson,
+      signingKey: params.signingKey,
+      expiresInSeconds: params.expiresInSeconds ?? null,
+    }),
   inspectArchive: (path: string) => invoke<ArchiveReport>("inspect_archive", { path }),
   inspectFile: (path: string) => invoke<AnyInspection>("inspect_file", { path }),
   getProximityLock: () => invoke<ProximityStatus>("get_proximity_lock"),

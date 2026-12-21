@@ -259,6 +259,13 @@ const quickActionGroups = [
         icon: Terminal,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
+      {
+        to: "/jwt",
+        title: "JWT Studio",
+        desc: "Offline HS256 / EdDSA / ES256",
+        icon: KeyRound,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
     ],
   },
   {
