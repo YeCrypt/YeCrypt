@@ -180,7 +180,7 @@ export const api = {
   verifyChecksums: (manifestPath: string) =>
     invoke<ChecksumVerifyReport>("verify_checksums", { manifestPath }),
   shredTarget: (path: string, passes: number) =>
-    invoke<number>("shred_target", { path, passes }),
+    tracked<number>("Shredding files", "/shredder", "shred_target", { path, passes }),
   generateSecret: (req: GenerateSecretRequest) =>
     invoke<GeneratedSecret>("generate_secret", { req }),
   takeLaunchAction: () => invoke<LaunchAction | null>("take_launch_action"),
@@ -515,7 +515,7 @@ export const api = {
       signingKeyId,
       keyPassphrase,
     }),
-  scanOsTraces: () => invoke<TraceScanReport>("scan_os_traces_cmd"),
+  scanOsTraces: () => tracked<TraceScanReport>("Scanning OS traces", "/traces", "scan_os_traces_cmd"),
   cleanOsTraces: (req: TraceCleanRequest) =>
     tracked<TraceCleanResult>("Cleaning OS traces", "/traces", "clean_os_traces_cmd", { req }),
   scanEnvFiles: (rootDir: string) =>
@@ -1061,7 +1061,7 @@ export const api = {
       preferred: preferred ?? null,
     }),
   runCryptoBenchmark: () =>
-    invoke<{
+    tracked<{
       cpuThreads: number;
       payloadMib: number;
       ciphers: { id: string; name: string; encryptMibS: number; decryptMibS: number }[];
@@ -1080,10 +1080,10 @@ export const api = {
         kdf: string;
         reason: string;
       }[];
-    }>("run_crypto_benchmark"),
+    }>("Running crypto benchmark", "/benchmark", "run_crypto_benchmark"),
   getDefaultDuplicateFolders: () => invoke<string[]>("get_default_duplicate_folders"),
   scanSensitiveDuplicates: (folders: string[], sensitiveOnly: boolean) =>
-    invoke<{
+    tracked<{
       scannedFiles: number;
       totalGroups: number;
       wastedBytes: number;
@@ -1093,7 +1093,7 @@ export const api = {
         sensitiveLabel: string | null;
         files: { path: string; name: string; modifiedUnix: number }[];
       }[];
-    }>("scan_sensitive_duplicates", { folders, sensitiveOnly }),
+    }>("Scanning for duplicate files", "/duplicates", "scan_sensitive_duplicates", { folders, sensitiveOnly }),
   inspectJwt: (token: string, verifyKey?: string) =>
     invoke<{
       algorithm: string;
@@ -1312,7 +1312,7 @@ export const api = {
     customDomains?: string[],
     includeHeuristics?: boolean
   ) =>
-    invoke<{
+    tracked<{
       scannedAt: string;
       profiles: {
         browser: string;
@@ -1341,7 +1341,7 @@ export const api = {
         reason: string;
         targetBrand: string | null;
       }[];
-    }>("scan_browser_history_threats", {
+    }>("Scanning browser history", "/browser-scan", "scan_browser_history_threats", {
       limitPerProfile: limitPerProfile ?? null,
       customDomains: customDomains ?? null,
       includeHeuristics: includeHeuristics ?? null,
@@ -1363,7 +1363,7 @@ export const api = {
       }[]
     >("list_threat_datasets"),
   updateThreatDataset: (id: string) =>
-    invoke<{
+    tracked<{
       id: string;
       name: string;
       description: string;
@@ -1375,7 +1375,7 @@ export const api = {
       entryCount: number;
       sizeBytes: number;
       updatedAt: string | null;
-    }>("update_threat_dataset", { id }),
+    }>(`Updating dataset: ${id}`, "/browser-scan", "update_threat_dataset", { id }),
   toggleThreatDataset: (id: string, enabled: boolean) =>
     invoke<
       {
@@ -1409,7 +1409,7 @@ export const api = {
       }[]
     >("delete_threat_dataset", { id }),
   importCustomThreatDataset: (filePath: string, name?: string) =>
-    invoke<{
+    tracked<{
       id: string;
       name: string;
       description: string;
@@ -1421,13 +1421,13 @@ export const api = {
       entryCount: number;
       sizeBytes: number;
       updatedAt: string | null;
-    }>("import_custom_threat_dataset", { filePath, name: name ?? null }),
+    }>("Importing threat dataset", "/browser-scan", "import_custom_threat_dataset", { filePath, name: name ?? null }),
   addCustomOnlineDataset: (
     url: string,
     name?: string,
     kind?: "auto" | "urls" | "domains"
   ) =>
-    invoke<{
+    tracked<{
       id: string;
       name: string;
       description: string;
@@ -1439,7 +1439,7 @@ export const api = {
       entryCount: number;
       sizeBytes: number;
       updatedAt: string | null;
-    }>("add_custom_online_dataset", {
+    }>("Downloading custom threat dataset", "/browser-scan", "add_custom_online_dataset", {
       url,
       name: name ?? null,
       kind: kind ?? null,
