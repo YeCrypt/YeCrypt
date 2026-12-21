@@ -72,8 +72,9 @@ function AppShell() {
     hasBiometric: false,
   });
   const [isLocked, setIsLocked] = useState(false);
+  const [booting, setBooting] = useState(true);
   // False while the vault is encrypted at rest and still waiting for the passphrase.
-  const [vaultReady, setVaultReady] = useState(true);
+  const [vaultReady, setVaultReady] = useState(false);
   // The backend wipes the vault key after the screen has been locked for a configured time.
   useEffect(() => {
     api.setScreenLocked(isLocked).catch(() => {});
@@ -106,14 +107,15 @@ function AppShell() {
     if (didInitRef.current) return;
     didInitRef.current = true;
 
-    api
-      .getLockStatus()
-      .then((cfg) => {
+    Promise.allSettled([
+      api.getLockStatus().then((cfg) => {
         setLockCfg(cfg);
         if (cfg.enabled) setIsLocked(true);
-      })
-      .catch(() => {});
-    refreshVaultReady();
+      }),
+      api.getAtRestStatus().then((st) => setVaultReady(st.ready)),
+    ]).finally(() => {
+      setBooting(false);
+    });
 
     api
       .takeLaunchAction()
@@ -209,9 +211,13 @@ function AppShell() {
     };
   }, [triggerPanicLock]);
 
+  if (booting) {
+    return <div className="min-h-screen bg-black" />;
+  }
+
   return (
     <>
-      {vaultReady && (
+      {vaultReady && !isLocked && (
       <Routes>
         <Route
           element={
