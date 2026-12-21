@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { AlertTriangle, LifeBuoy, Loader2, Printer, ShieldOff } from "lucide-react";
+import { AlertTriangle, Download, LifeBuoy, Loader2, Printer, ShieldOff } from "lucide-react";
 import Select from "./Select";
 import { api } from "../lib/tauri";
+import {
+  generatePaperBackupHtml,
+  printPaperBackupHtml,
+  savePaperBackupHtml,
+} from "../lib/paperBackupKit";
 import type { LockConfigPublic, RecoveryBundle } from "../types/crypto";
 
 interface Props {
@@ -14,40 +19,6 @@ interface Sheet {
   title: string;
   text: string;
   qr: string;
-}
-
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-/** Prints through a throw-away iframe so only the recovery sheet(s) reach the printer. */
-function printSheets(sheets: Sheet[], createdAt: string) {
-  const pages = sheets
-    .map(
-      (s) => `<section>
-<h1>YeCrypt Recovery ${esc(s.title)}</h1>
-<p>Resets the Master Lock passphrase if you forget it. Created ${esc(new Date(createdAt).toLocaleString())}.</p>
-<img src="${s.qr}" alt="QR code" />
-<pre>${esc(s.text)}</pre>
-<p class="warn">Store this sheet somewhere safe and private (a safe, a sealed envelope). Anyone who has it
-${sheets.length > 1 ? "together with enough other shares " : ""}can reset your lock. Do not photograph it or keep it on this computer.</p>
-</section>`
-    )
-    .join("");
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
-  frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>
-body{font-family:system-ui,sans-serif;color:#000;margin:0}
-section{page-break-after:always;padding:36px;max-width:560px;margin:0 auto}
-img{width:260px;height:260px;display:block;margin:18px 0}
-pre{font:600 15px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
-.warn{border:1px solid #000;padding:10px;font-size:12px}
-</style></head><body>${pages}</body></html>`;
-  frame.onload = () => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-    window.setTimeout(() => frame.remove(), 60_000);
-  };
-  document.body.appendChild(frame);
 }
 
 export function RecoveryKeyCard({ lockCfg, onChange }: Props) {
@@ -236,10 +207,59 @@ export function RecoveryKeyCard({ lockCfg, onChange }: Props) {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => printSheets(sheets, bundle.createdAt)}
+                  onClick={() => {
+                    void generatePaperBackupHtml({
+                      title: "YeCrypt Master Lock Recovery Kit",
+                      subtitle: "Single-use offline recovery sheet with PQC key fingerprints",
+                      createdAt: bundle.createdAt,
+                      threshold: bundle.shares ? bundle.threshold : undefined,
+                      total: bundle.shares ? bundle.shares.length : undefined,
+                      sheets: sheets.map((s, i) => ({
+                        holderLabel: sheets.length > 1 ? `Holder ${i + 1} (${s.title})` : "Vault Owner",
+                        shareBadge: s.title,
+                        secretText: s.text,
+                      })),
+                      instructions: [
+                        "Open YeCrypt on the Master Lock screen and choose \"Forgot passphrase / Use Recovery Key\".",
+                        sheets.length > 1
+                          ? `Collect at least ${bundle.threshold} of the ${sheets.length} Shamir shares (scan QR codes or type the text) and combine them in Shamir Recovery.`
+                          : "Scan the QR code or type the full Recovery Key exactly as printed.",
+                        "Set a new Master Lock passphrase (minimum 12 characters). This recovery key is single-use.",
+                        "Verify your PQC Key Vault fingerprints against the table above after unlocking.",
+                      ],
+                    }).then(printPaperBackupHtml);
+                  }}
                   className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-500 to-indigo-500 px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition hover:brightness-110"
                 >
-                  <Printer className="h-4 w-4" /> Print {sheets.length > 1 ? "all shares" : "sheet"}
+                  <Printer className="h-4 w-4" /> Print / Save PDF Kit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void generatePaperBackupHtml({
+                      title: "YeCrypt Master Lock Recovery Kit",
+                      subtitle: "Single-use offline recovery sheet with PQC key fingerprints",
+                      createdAt: bundle.createdAt,
+                      threshold: bundle.shares ? bundle.threshold : undefined,
+                      total: bundle.shares ? bundle.shares.length : undefined,
+                      sheets: sheets.map((s, i) => ({
+                        holderLabel: sheets.length > 1 ? `Holder ${i + 1} (${s.title})` : "Vault Owner",
+                        shareBadge: s.title,
+                        secretText: s.text,
+                      })),
+                      instructions: [
+                        "Open YeCrypt on the Master Lock screen and choose \"Forgot passphrase / Use Recovery Key\".",
+                        sheets.length > 1
+                          ? `Collect at least ${bundle.threshold} of the ${sheets.length} Shamir shares (scan QR codes or type the text) and combine them in Shamir Recovery.`
+                          : "Scan the QR code or type the full Recovery Key exactly as printed.",
+                        "Set a new Master Lock passphrase (minimum 12 characters). This recovery key is single-use.",
+                        "Verify your PQC Key Vault fingerprints against the table above after unlocking.",
+                      ],
+                    }).then((html) => savePaperBackupHtml(html, "yecrypt-recovery-kit.html"));
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-cyan-500/40"
+                >
+                  <Download className="h-4 w-4 text-cyan-400" /> Save HTML Kit
                 </button>
                 <button
                   type="button"

@@ -7,11 +7,17 @@ import {
   Dices,
   Download,
   KeyRound,
+  Printer,
   QrCode,
   ShieldAlert,
   Split,
 } from "lucide-react";
 import { api } from "../lib/tauri";
+import {
+  generatePaperBackupHtml,
+  printPaperBackupHtml,
+  savePaperBackupHtml,
+} from "../lib/paperBackupKit";
 import { useClipboardAutoClear } from "../lib/clipboard";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import { useVaultSession } from "../lib/session";
@@ -23,6 +29,7 @@ export function ShamirPage() {
   const [threshold, setThreshold] = useState(3);
   const [total, setTotal] = useState(5);
   const [shares, setShares] = useState<string[]>([]);
+  const [holderNames, setHolderNames] = useState<string[]>([]);
   const [genOpen, setGenOpen] = useState(false);
 
   const [sharesInput, setSharesInput] = useState("");
@@ -44,6 +51,7 @@ export function ShamirPage() {
     try {
       const out = await api.shamirSplit(secret, threshold, total);
       setShares(out);
+      setHolderNames(out.map((_, i) => `Person ${i + 1}`));
     } catch (err) {
       setError(String(err));
     }
@@ -86,6 +94,26 @@ export function ShamirPage() {
       setError(String(err));
     }
   };
+
+  const buildShamirKitHtml = () =>
+    generatePaperBackupHtml({
+      title: "YeCrypt Shamir Paper Backup Kit",
+      subtitle: `${threshold}-of-${total} GF(2^8) Split Secret — One dedicated sheet per holder`,
+      createdAt: new Date().toISOString(),
+      threshold,
+      total,
+      sheets: shares.map((s, i) => ({
+        holderLabel: holderNames[i]?.trim() || `Person ${i + 1}`,
+        shareBadge: `Share ${i + 1} of ${total}`,
+        secretText: s,
+      })),
+      instructions: [
+        "Distribute one printed sheet to each designated holder. Keep each sheet in a separate physical safe.",
+        `To reconstruct the secret, gather at least ${threshold} of the ${total} holders and open YeCrypt -> Sync & Sharing -> Secret Sharing.`,
+        "Paste each holder's share (or scan the offline QR code) into Section 2: Reconstruct Secret from K Shares.",
+        "Verify your PQC Key Vault fingerprints against the table above before decrypting any containers.",
+      ],
+    });
 
   return (
     <div className="space-y-6">
@@ -172,10 +200,25 @@ export function ShamirPage() {
                 key={s}
                 className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-black/80 px-3.5 py-2.5"
               >
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-semibold uppercase text-indigo-300">
-                    Share {idx + 1} of {total}
-                  </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-semibold uppercase text-indigo-300">
+                      Share {idx + 1} of {total}
+                    </span>
+                    <input
+                      type="text"
+                      value={holderNames[idx] ?? `Person ${idx + 1}`}
+                      onChange={(e) =>
+                        setHolderNames((prev) => {
+                          const next = [...prev];
+                          next[idx] = e.target.value;
+                          return next;
+                        })
+                      }
+                      placeholder={`Holder ${idx + 1} name`}
+                      className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200 focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
                   <p
                     className={`break-all font-mono text-xs text-cyan-300 transition-[filter] duration-150 ${
                       privacyBlur ? "blur-md select-none" : ""
@@ -225,14 +268,37 @@ export function ShamirPage() {
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800/60 pt-3">
           {shares.length > 0 && (
-            <button
-              type="button"
-              onClick={handleExportShares}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
-            >
-              <Download className="h-3.5 w-3.5 text-cyan-400" />
-              Export Shares (.txt)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void buildShamirKitHtml().then(printPaperBackupHtml)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print / PDF Kit
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void buildShamirKitHtml().then(async (html) => {
+                    const p = await savePaperBackupHtml(html, `yecrypt-shamir-${threshold}-of-${total}-kit.html`);
+                    if (p) setExportedPath(p);
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+              >
+                <Download className="h-3.5 w-3.5 text-cyan-400" />
+                Save HTML Kit
+              </button>
+              <button
+                type="button"
+                onClick={handleExportShares}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+              >
+                <Download className="h-3.5 w-3.5 text-cyan-400" />
+                Export Shares (.txt)
+              </button>
+            </>
           )}
           <button
             type="submit"
