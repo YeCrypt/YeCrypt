@@ -8,6 +8,7 @@ import {
   CalendarClock,
   BrushCleaning,
   Cloud,
+  Container,
   CreditCard,
   Archive,
   Eraser,
@@ -20,6 +21,7 @@ import {
   Flame,
   FolderCheck,
   FolderCog,
+  Gauge,
   HardDrive,
   Hash,
   HeartPulse,
@@ -64,7 +66,7 @@ const quickActionGroups = [
       {
         to: "/settings",
         title: "Settings",
-        desc: "Lock, backups & Windows",
+        desc: "Hotkeys, Guard & Switch",
         icon: Settings,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -111,7 +113,7 @@ const quickActionGroups = [
       {
         to: "/watch",
         title: "Watch Folder",
-        desc: "Auto-encrypt new files",
+        desc: "Multi-folder & contact rules",
         icon: FolderCog,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
@@ -191,7 +193,7 @@ const quickActionGroups = [
       {
         to: "/shamir",
         title: "Secret Sharing",
-        desc: "K-of-N secret split",
+        desc: "K-of-N & Paper QR Kit",
         icon: Split,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -224,8 +226,15 @@ const quickActionGroups = [
       {
         to: "/env",
         title: "Env Variables",
-        desc: ".env scanner & vault",
+        desc: ".env, yec shell & pipes",
         icon: FileCode2,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/kube",
+        title: "Kube & Docker",
+        desc: "kubeconfig & registries",
+        icon: Container,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
@@ -245,7 +254,7 @@ const quickActionGroups = [
       {
         to: "/ssh",
         title: "SSH Keys",
-        desc: "Keys & ssh-agent",
+        desc: "Built-in agent & Git signing",
         icon: Terminal,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
@@ -271,7 +280,7 @@ const quickActionGroups = [
       {
         to: "/metadata",
         title: "Metadata Stripper",
-        desc: "PDF, Office & EXIF",
+        desc: "Batch diff & .yec export",
         icon: Eraser,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -318,8 +327,15 @@ const quickActionGroups = [
       {
         to: "/ports",
         title: "Port Monitor",
-        desc: "Open ports & owners",
+        desc: "Firewall & live alerts",
         icon: Network,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/benchmark",
+        title: "Crypto Benchmark",
+        desc: "Speed & profile advisor",
+        icon: Gauge,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],
