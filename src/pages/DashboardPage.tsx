@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import {
   Activity,
   ArrowLeftRight,
+  BadgeCheck,
   Binary,
   Network,
   CalendarClock,
@@ -263,7 +264,7 @@ const quickActionGroups = [
         to: "/jwt",
         title: "JWT Studio",
         desc: "Offline HS256 / EdDSA / ES256",
-        icon: KeyRound,
+        icon: BadgeCheck,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],

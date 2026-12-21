@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
+  BadgeCheck,
   Check,
   CheckCircle2,
   Copy,
-  KeyRound,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -76,7 +76,7 @@ export function JwtStudioPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <KeyRound className="h-6 w-6 text-cyan-400" />
+            <BadgeCheck className="h-6 w-6 text-cyan-400" />
             JWT Studio (100% Offline)
           </h1>
           <p className="mt-1 text-sm text-zinc-400">

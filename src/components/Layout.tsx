@@ -5,6 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   ArrowLeftRight,
+  BadgeCheck,
   CalendarClock,
   FileSearch,
   ScanEye,
@@ -118,7 +119,7 @@ const navSections: NavSection[] = [
       { to: "/code-scan", label: "Code Scanner", icon: Code2 },
       { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
       { to: "/ssh", label: "SSH Keys", icon: Terminal },
-      { to: "/jwt", label: "JWT Studio", icon: KeyRound },
+      { to: "/jwt", label: "JWT Studio", icon: BadgeCheck },
     ],
   },
   {
