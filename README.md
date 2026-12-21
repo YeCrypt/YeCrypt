@@ -162,7 +162,7 @@ Chrome / Chromium and Firefox extension (`browser-extension/`) that fills logins
 - Optional auto-fill on page load.
 - Every fill is recorded in the Access Report.
 
-See [`browser-extensions`](https://github.com/YeCrypt/browser-extensions) repository.
+See [`docs/browser-extension.md`](docs/browser-extension.md) and the [`browser-extensions`](https://github.com/YeCrypt/browser-extensions) repository.
 
 ## Interface
 
