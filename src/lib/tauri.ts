@@ -982,6 +982,19 @@ export const api = {
   clearPortAlerts: () => invoke<PortMonitorStatus>("clear_port_alerts"),
   vulnScanProject: (rootDir: string, online = false) =>
     tracked<VulnReport>("Scanning dependencies", "/vuln-scan", "vuln_scan_project", { rootDir, online }),
+  vulnScanRemoteRepo: (repoUrl: string, branch?: string, online = false, token?: string) =>
+    tracked<{
+      report: VulnReport;
+      images: ContainerImage[];
+      imageNotes: string[];
+      provider: string;
+      repoUrl: string;
+    }>("Scanning remote repository", "/vuln-scan", "vuln_scan_remote_repo", {
+      repoUrl,
+      branch: branch ?? null,
+      online,
+      token: token ?? null,
+    }),
   vulnAdvisoryDetail: (id: string) => invoke<VulnAdvisoryDetail>("vuln_advisory_detail", { id }),
   vulnImageTools: () => invoke<ContainerTool[]>("vuln_image_tools"),
   vulnFindImages: (rootDir: string) => invoke<[ContainerImage[], string[]]>("vuln_find_images", { rootDir }),

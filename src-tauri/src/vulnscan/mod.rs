@@ -677,6 +677,237 @@ pub async fn vuln_find_images(root_dir: String) -> Result<(Vec<containers::Image
         .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRepoScanResult {
+    pub report: VulnReport,
+    pub images: Vec<containers::ImageInfo>,
+    pub image_notes: Vec<String>,
+    pub provider: String,
+    pub repo_url: String,
+}
+
+fn parse_remote_repo_url(input: &str, branch_override: Option<&str>) -> Result<(String, String, Option<String>)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return Err(YeCryptError::InvalidPath("Enter a valid repository URL.".into()));
+    }
+
+    // Support SSH git URLs (`git@github.com:owner/repo.git`, `ssh://git@gitlab.com/...`)
+    if trimmed.starts_with("ssh://") || (trimmed.starts_with("git@") && trimmed.contains(':')) {
+        let lower = trimmed.to_ascii_lowercase();
+        let provider = if lower.contains("github.com") {
+            "GitHub"
+        } else if lower.contains("gitlab") {
+            "GitLab"
+        } else if lower.contains("bitbucket.org") {
+            "Bitbucket"
+        } else if lower.contains("codeberg.org") {
+            "Codeberg"
+        } else {
+            "Git"
+        };
+        let branch = branch_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        return Ok((provider.to_string(), trimmed.to_string(), branch));
+    }
+
+    let normalized = if let Some(rest) = trimmed.strip_prefix("github:") {
+        format!("https://github.com/{}", rest.trim_start_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("gitlab:") {
+        format!("https://gitlab.com/{}", rest.trim_start_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("bitbucket:") {
+        format!("https://bitbucket.org/{}", rest.trim_start_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("codeberg:") {
+        format!("https://codeberg.org/{}", rest.trim_start_matches('/'))
+    } else if !trimmed.contains("://") && trimmed.split('/').count() == 2 && !trimmed.contains('.') {
+        format!("https://github.com/{trimmed}")
+    } else if !trimmed.contains("://")
+        && (trimmed.starts_with("github.com/")
+            || trimmed.starts_with("gitlab.com/")
+            || trimmed.starts_with("bitbucket.org/")
+            || trimmed.starts_with("codeberg.org/"))
+    {
+        format!("https://{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+
+    let lower = normalized.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(YeCryptError::InvalidPath(
+            "Only http:// or https:// repository URLs are supported.".into(),
+        ));
+    }
+
+    let (_, after_scheme) = normalized.split_once("://").unwrap();
+    let (host_raw, path_raw) = after_scheme.split_once('/').unwrap_or((after_scheme, ""));
+    let host = host_raw.split(':').next().unwrap_or(host_raw).to_ascii_lowercase();
+
+    let provider = if host == "github.com" || host.ends_with(".github.com") {
+        "GitHub"
+    } else if host == "gitlab.com" || host.contains("gitlab") {
+        "GitLab"
+    } else if host == "bitbucket.org" || host.ends_with(".bitbucket.org") {
+        "Bitbucket"
+    } else if host == "codeberg.org" {
+        "Codeberg"
+    } else {
+        "Git"
+    };
+
+    let path_clean = path_raw.split(['?', '#']).next().unwrap_or(path_raw).trim_matches('/');
+    let segments: Vec<&str> = path_clean.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.len() < 2 {
+        return Err(YeCryptError::InvalidPath(
+            "Repository URL must include owner and repository name (e.g. https://github.com/owner/repo).".into(),
+        ));
+    }
+
+    let mut extracted_branch: Option<String> = None;
+    let repo_segments: Vec<&str> = match provider {
+        "GitHub" => {
+            if segments.len() >= 4 && segments[2] == "tree" {
+                extracted_branch = Some(segments[3].to_string());
+            }
+            segments[..2].to_vec()
+        }
+        "Bitbucket" => {
+            if segments.len() >= 4 && segments[2] == "src" {
+                extracted_branch = Some(segments[3].to_string());
+            }
+            segments[..2].to_vec()
+        }
+        "Codeberg" => {
+            if segments.len() >= 5 && segments[2] == "src" && segments[3] == "branch" {
+                extracted_branch = Some(segments[4].to_string());
+            }
+            segments[..2].to_vec()
+        }
+        "GitLab" => {
+            if let Some(pos) = segments.iter().position(|&s| s == "-") {
+                if segments.len() > pos + 2 && segments[pos + 1] == "tree" {
+                    extracted_branch = Some(segments[pos + 2].to_string());
+                }
+                segments[..pos].to_vec()
+            } else {
+                segments
+            }
+        }
+        _ => segments,
+    };
+
+    let mut repo_path = repo_segments.join("/");
+    if let Some(stripped) = repo_path.strip_suffix(".git") {
+        repo_path = stripped.to_string();
+    }
+    let clean_url = format!("{}://{host_raw}/{repo_path}", if lower.starts_with("https://") { "https" } else { "http" });
+    let branch = branch_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or(extracted_branch);
+
+    Ok((provider.to_string(), clean_url, branch))
+}
+
+fn build_git_auth_header(provider: &str, token: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let clean = token.trim();
+    let creds = if clean.contains(':') {
+        clean.to_string()
+    } else {
+        let user = match provider {
+            "GitHub" => "x-access-token",
+            "GitLab" => "oauth2",
+            "Bitbucket" => "x-token-auth",
+            _ => "token",
+        };
+        format!("{user}:{clean}")
+    };
+    format!("Authorization: Basic {}", B64.encode(creds.as_bytes()))
+}
+
+#[tauri::command]
+pub async fn vuln_scan_remote_repo(
+    paths: State<'_, ActiveVaultPaths>,
+    repo_url: String,
+    branch: Option<String>,
+    online: Option<bool>,
+    token: Option<String>,
+) -> Result<RemoteRepoScanResult> {
+    let (provider, clean_url, resolved_branch) = parse_remote_repo_url(&repo_url, branch.as_deref())?;
+    let online = online.unwrap_or(false);
+    let dir = db_dir(&paths);
+    let auth_token = token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let tmp = std::env::temp_dir().join(format!(
+            "yec-git-scan-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_millis()
+        ));
+
+        let mut cmd = std::process::Command::new("git");
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        if let Some(ref tok) = auth_token {
+            if clean_url.starts_with("http://") || clean_url.starts_with("https://") {
+                cmd.env("GIT_CONFIG_COUNT", "1")
+                    .env("GIT_CONFIG_KEY_0", "http.extraheader")
+                    .env("GIT_CONFIG_VALUE_0", build_git_auth_header(&provider, tok));
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.arg("clone")
+            .arg("--depth")
+            .arg("1")
+            .arg("--single-branch");
+        if let Some(ref b) = resolved_branch {
+            cmd.arg("--branch").arg(b);
+        }
+        cmd.arg("--").arg(&clean_url).arg(&tmp);
+
+        let output = cmd.output().map_err(|e| {
+            YeCryptError::InvalidPath(format!(
+                "Failed to launch git ({e}). Ensure Git is installed and available in PATH."
+            ))
+        })?;
+
+        if !output.status.success() {
+            let _ = fs::remove_dir_all(&tmp);
+            let mut stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if let Some(ref tok) = auth_token {
+                stderr = stderr.replace(tok, "***");
+            }
+            return Err(YeCryptError::InvalidPath(format!(
+                "git clone failed for {clean_url}: {stderr}"
+            )));
+        }
+
+        let scan_res = scan_project_with(&tmp, &dir, online);
+        let img_res = containers::find_images(&tmp).unwrap_or_else(|_| (vec![], vec![]));
+        let _ = fs::remove_dir_all(&tmp);
+
+        let mut report = scan_res?;
+        report.root = clean_url.clone();
+        Ok(RemoteRepoScanResult {
+            report,
+            images: img_res.0,
+            image_notes: img_res.1,
+            provider,
+            repo_url: clean_url,
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
 /// Scans images with Trivy or Grype. The scanner pulls the image and fetches its own data; the
 /// folder is searched again so only references found there can be scanned.
 #[tauri::command]

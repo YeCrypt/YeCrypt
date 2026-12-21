@@ -721,6 +721,7 @@ pub fn run() {
             port_monitor::dismiss_port_alert,
             port_monitor::clear_port_alerts,
             vulnscan::vuln_scan_project,
+            vulnscan::vuln_scan_remote_repo,
             vulnscan::vuln_db_status,
             vulnscan::vuln_coverage,
             vulnscan::download_vuln_db,

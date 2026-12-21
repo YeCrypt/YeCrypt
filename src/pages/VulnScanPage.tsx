@@ -8,6 +8,8 @@ import {
   EyeOff,
   FileDown,
   FolderSearch,
+  GitBranch,
+  Globe,
   Loader2,
   PackageSearch,
   Search,
@@ -134,6 +136,11 @@ export function VulnScanPage() {
   const [onlyNew, setOnlyNew] = useState(false);
   const [ecoFilter, setEcoFilter] = useState("all");
   const [watched, setWatched] = useState<VulnWatchEntry[]>([]);
+  const [showRemote, setShowRemote] = useState(false);
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [remoteBranch, setRemoteBranch] = useState("");
+  const [remoteToken, setRemoteToken] = useState("");
+  const [remoteProvider, setRemoteProvider] = useState<string | null>(null);
   useAutoDismiss(error, () => setError(null), 9000);
   useAutoDismiss(notice, () => setNotice(null), 6000);
 
@@ -169,6 +176,7 @@ export function VulnScanPage() {
   const runScan = useCallback(async (dir: string, viaOsv: boolean) => {
     setBusy("scan");
     setError(null);
+    setRemoteProvider(null);
     try {
       const r = await api.vulnScanProject(dir, viaOsv);
       setReport(r);
@@ -181,6 +189,30 @@ export function VulnScanPage() {
           setImageScan(null);
         })
         .catch(() => {});
+      setDbs(await api.vulnDbStatus());
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const runRemoteScan = useCallback(async (url: string, branch: string, viaOsv: boolean, token: string) => {
+    const clean = url.trim();
+    if (!clean) return;
+    setBusy("scan");
+    setError(null);
+    setReport(null);
+    setEcoFilter("all");
+    try {
+      const res = await api.vulnScanRemoteRepo(clean, branch.trim() || undefined, viaOsv, token.trim() || undefined);
+      setRoot(res.repoUrl);
+      setRemoteProvider(res.provider);
+      setReport(res.report);
+      setImages(res.images);
+      setImageNotes(res.imageNotes);
+      setPicked(new Set(res.images.map((i) => i.reference)));
+      setImageScan(null);
       setDbs(await api.vulnDbStatus());
     } catch (err) {
       setError(String(err));
@@ -350,12 +382,32 @@ export function VulnScanPage() {
             )}
             Scan a project folder
           </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => setShowRemote((v) => !v)}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition disabled:opacity-40 ${
+              showRemote
+                ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5 text-cyan-400" />
+            Scan Git repo
+          </button>
           {report && (
             <>
               <button
                 type="button"
                 disabled={busy !== null}
-                onClick={() => root && void runScan(root, online)}
+                onClick={() => {
+                  if (!root) return;
+                  if (remoteProvider) {
+                    void runRemoteScan(root, remoteBranch, online, remoteToken);
+                  } else {
+                    void runScan(root, online);
+                  }
+                }}
                 className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-300 hover:text-white disabled:opacity-40"
               >
                 Scan again
@@ -368,11 +420,12 @@ export function VulnScanPage() {
               >
                 <FileDown className="h-3.5 w-3.5" /> Export report
               </button>
-              <button
-                type="button"
-                onClick={() => void toggleWatch()}
-                title="Re-scan this project in the background and notify about new serious findings"
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs disabled:opacity-40 ${
+              {!remoteProvider && (
+                <button
+                  type="button"
+                  onClick={() => void toggleWatch()}
+                  title="Re-scan this project in the background and notify about new serious findings"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs disabled:opacity-40 ${
                   isWatched
                     ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
                     : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
@@ -381,9 +434,71 @@ export function VulnScanPage() {
                 {isWatched ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 {isWatched ? "Stop watching" : "Watch project"}
               </button>
+              )}
             </>
           )}
         </div>
+
+        {showRemote && (
+          <div className="rounded-2xl border border-cyan-500/30 bg-[#09090d] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
+                <GitBranch className="h-3.5 w-3.5" />
+                Scan Remote Repository (shallow clone, deleted immediately after scan)
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                {["GitHub", "GitLab", "Bitbucket", "Codeberg"].map((p) => (
+                  <span key={p} className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5">
+                    {p}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-6">
+              <input
+                type="text"
+                value={remoteUrl}
+                onChange={(e) => setRemoteUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && remoteUrl.trim() && busy === null) {
+                    void runRemoteScan(remoteUrl, remoteBranch, online, remoteToken);
+                  }
+                }}
+                placeholder="https://github.com/owner/repo, git@gitlab.com:group/repo.git, codeberg.org/..."
+                className="sm:col-span-3 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={remoteBranch}
+                onChange={(e) => setRemoteBranch(e.target.value)}
+                placeholder="Branch (optional)"
+                className="sm:col-span-1 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+              <input
+                type="password"
+                value={remoteToken}
+                onChange={(e) => setRemoteToken(e.target.value)}
+                placeholder="PAT / user:app_pw (private)"
+                title="Optional Personal Access Token (or user:app_password for Bitbucket) kept in memory only for private repositories"
+                className="sm:col-span-1 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busy !== null || !remoteUrl.trim()}
+                onClick={() => void runRemoteScan(remoteUrl, remoteBranch, online, remoteToken)}
+                className="sm:col-span-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-40 cursor-pointer"
+              >
+                {busy === "scan" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                Scan Repo
+              </button>
+            </div>
+          </div>
+        )}
+
         <label className="flex max-w-3xl cursor-pointer items-start gap-2 text-xs text-zinc-400">
           <input
             type="checkbox"
@@ -401,7 +516,16 @@ export function VulnScanPage() {
             )}
           </span>
         </label>
-        {root && <p className="truncate font-mono text-[11px] text-zinc-500">{root}</p>}
+        {root && (
+          <div className="flex items-center gap-2">
+            {remoteProvider && (
+              <span className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
+                {remoteProvider}
+              </span>
+            )}
+            <p className="truncate font-mono text-[11px] text-zinc-500">{root}</p>
+          </div>
+        )}
       </header>
 
       {error && (
