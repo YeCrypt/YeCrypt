@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import Select from "./Select";
+import { usePermissionPrompt } from "./CustomPermissionModal";
+import { useCustomDownload } from "./CustomDownloadModal";
 import {
   Check,
   Download,
@@ -197,6 +199,7 @@ export function ItemAttachmentsEditor({
   const chunksRef = useRef<Blob[]>([]);
   const discardOnStopRef = useRef(false);
 
+  const requestPermission = usePermissionPrompt();
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [recSecs, setRecSecs] = useState(0);
@@ -289,6 +292,14 @@ export function ItemAttachmentsEditor({
       setDraftMemo(null);
     }
     discardOnStopRef.current = false;
+    const allowed = await requestPermission(
+      "microphone",
+      "YeCrypt Voice Memo needs microphone access to record encrypted audio in RAM."
+    );
+    if (!allowed) {
+      setErr("Microphone permission denied.");
+      return;
+    }
     try {
       const audioConstraint: boolean | MediaTrackConstraints = selectedMicId
         ? { deviceId: { exact: selectedMicId } }
@@ -600,6 +611,7 @@ export function ItemAttachmentsList({
   attachments?: ItemAttachment[];
   blurred?: boolean;
 }) {
+  const customDownload = useCustomDownload();
   const [preview, setPreview] = useState<ItemAttachment | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -608,6 +620,10 @@ export function ItemAttachmentsList({
   const handleDownload = async (att: ItemAttachment) => {
     setErr(null);
     try {
+      if (customDownload) {
+        await customDownload({ fileName: att.name, dataB64: att.dataB64, size: att.size });
+        return;
+      }
       const dest = await save({ defaultPath: att.name });
       if (!dest) return;
       await api.saveItemAttachment(dest, att.dataB64);

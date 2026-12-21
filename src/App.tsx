@@ -6,6 +6,8 @@ import { LockScreen } from "./components/LockScreen";
 import { clearClipboardNow } from "./lib/clipboard";
 import { matchesShortcut, useAppHotkeys } from "./lib/hotkeys";
 import { MasterConfirmProvider } from "./components/MasterConfirm";
+import { PermissionProvider } from "./components/CustomPermissionModal";
+import { DownloadProvider } from "./components/CustomDownloadModal";
 import { JobsProvider } from "./lib/jobs";
 import { SessionProvider, useVaultSession } from "./lib/session";
 import { api } from "./lib/tauri";
@@ -336,7 +338,11 @@ export function App() {
       <JobsProvider>
         <HashRouter>
           <MasterConfirmProvider>
-            <AppShell />
+            <PermissionProvider>
+              <DownloadProvider>
+                <AppShell />
+              </DownloadProvider>
+            </PermissionProvider>
           </MasterConfirmProvider>
         </HashRouter>
       </JobsProvider>
