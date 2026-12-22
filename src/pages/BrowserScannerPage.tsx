@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  X,
 } from "lucide-react";
 import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
@@ -88,7 +89,7 @@ export function BrowserScannerPage() {
 
   const [datasets, setDatasets] = useState<ThreatDatasetStatus[]>([]);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [showDatasets, setShowDatasets] = useState(true);
+  const [showDatasets, setShowDatasets] = useState(false);
   const [showAddOnline, setShowAddOnline] = useState(false);
   const [onlineUrl, setOnlineUrl] = useState("");
   const [onlineName, setOnlineName] = useState("");
@@ -701,74 +702,116 @@ export function BrowserScannerPage() {
       {activeTab === "history" && (
         <>
 
-      {/* Threat Intelligence Datasets */}
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button
-            onClick={() => setShowDatasets((v) => !v)}
-            className="flex items-center gap-2.5 text-left cursor-pointer"
-          >
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
-              <Database className="h-4 w-4" />
+      {/* Threat Intelligence Datasets (compact summary bar) */}
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+            <Database className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-zinc-100">
+              Threat Intelligence Datasets
             </div>
-            <div>
-              <div className="text-sm font-semibold text-zinc-100">
-                Threat Intelligence Datasets
-              </div>
-              <div className="text-[11px] text-zinc-400">
-                {totalLoadedEntries > 0
-                  ? `${totalLoadedEntries.toLocaleString()} active phishing/malware entries cached locally`
-                  : "Download offline feeds (OpenPhish, URLhaus, Phishing.Database) or import a blocklist"}
-              </div>
+            <div className="text-[11px] text-zinc-400">
+              {totalLoadedEntries > 0
+                ? `${datasets.filter((d) => d.downloaded && d.enabled).length} active feed(s) · ${totalLoadedEntries.toLocaleString()} entries cached locally`
+                : "Download offline feeds or import your own .txt / .csv / .hosts blocklist"}
             </div>
-          </button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={handleUpdateAllDatasets}
-              disabled={updatingAll || updatingId !== null}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <Download className={`h-3.5 w-3.5 ${updatingAll ? "animate-bounce" : ""}`} />
-              {updatingAll ? "Updating all..." : "Update All"}
-            </button>
-            <button
-              onClick={() => {
-                setShowAddOnline((v) => !v);
-                setShowDatasets(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Online URL
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void api
-                  .openExternalUrl("https://yecbot.yedawa.com")
-                  .catch((e) => setError(String(e)))
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-300 hover:bg-violet-500/20 transition-colors cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              YecBot Catalog
-            </button>
-            <button
-              onClick={handleImportCustom}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-cyan-400" />
-              Import .txt / .csv / .hosts
-            </button>
-            <button
-              onClick={() => setShowDatasets((v) => !v)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
-            >
-              {showDatasets ? "Hide" : "Manage"}
-            </button>
           </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleUpdateAllDatasets}
+            disabled={updatingAll || updatingId !== null}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <Download className={`h-3.5 w-3.5 ${updatingAll ? "animate-bounce" : ""}`} />
+            {updatingAll ? "Updating all..." : "Update All"}
+          </button>
+          <button
+            onClick={() => setShowDatasets(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition-colors cursor-pointer"
+          >
+            <Database className="h-3.5 w-3.5" />
+            Manage Datasets ({datasets.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Datasets Modal */}
+      {showDatasets && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowDatasets(false)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl border border-zinc-800 bg-[#0b0b10] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-zinc-800/80 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
+                  <Database className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-zinc-100 leading-tight">
+                    Threat Intelligence Datasets
+                  </h2>
+                  <p className="text-[11px] text-zinc-400">
+                    {totalLoadedEntries > 0
+                      ? `${totalLoadedEntries.toLocaleString()} active threat entries cached locally`
+                      : "Download offline feeds or import your own blocklists"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDatasets(false)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors cursor-pointer"
+                aria-label="Close datasets modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleUpdateAllDatasets}
+                  disabled={updatingAll || updatingId !== null}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <Download className={`h-3.5 w-3.5 ${updatingAll ? "animate-bounce" : ""}`} />
+                  {updatingAll ? "Updating all..." : "Update All"}
+                </button>
+                <button
+                  onClick={() => setShowAddOnline((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Online URL
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void api
+                      .openExternalUrl("https://yecbot.yedawa.com")
+                      .catch((e) => setError(String(e)))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-300 hover:bg-violet-500/20 transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  YecBot Catalog
+                </button>
+                <button
+                  onClick={handleImportCustom}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-cyan-400" />
+                  Import .txt / .csv / .hosts
+                </button>
+              </div>
 
         {showAddOnline && (
           <div className="rounded-xl border border-cyan-500/30 bg-zinc-950/80 p-3 space-y-2.5">
@@ -830,8 +873,7 @@ export function BrowserScannerPage() {
           </div>
         )}
 
-        {showDatasets && (
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 pt-1">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {datasets.map((ds) => (
               <div
                 key={ds.id}
@@ -916,9 +958,11 @@ export function BrowserScannerPage() {
                 </div>
               </div>
             ))}
+              </div>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Scan configuration */}
       <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
