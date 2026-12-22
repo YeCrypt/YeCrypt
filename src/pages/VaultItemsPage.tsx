@@ -91,15 +91,20 @@ function defaultFields(kind: VaultItemKind): VaultItemFields {
   }
 }
 
-export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } = {}) {
+export function VaultItemsPage({ mode = "vault" }: { mode?: "vault" | "api_keys" } = {}) {
+  const isApiKeysOnly = mode === "api_keys";
+  const allowedKinds = useMemo<VaultItemKind[]>(
+    () => (isApiKeysOnly ? ["api_key"] : ["card", "document", "identity"]),
+    [isApiKeysOnly]
+  );
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [metaList, setMetaList] = useState<VaultItemMetadata[]>([]);
   const [unlocked, setUnlocked] = useState<Record<string, DecryptedVaultItem>>({});
-  const [filterKind, setFilterKind] = useState<VaultItemKind | "all">(defaultKind ?? "all");
+  const [filterKind, setFilterKind] = useState<VaultItemKind | "all">(isApiKeysOnly ? "api_key" : "all");
 
   useEffect(() => {
-    if (defaultKind) setFilterKind(defaultKind);
-  }, [defaultKind]);
+    setFilterKind(isApiKeysOnly ? "api_key" : "all");
+  }, [isApiKeysOnly]);
   const [search, setSearch] = useState("");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [keyPassInput, setKeyPassInput] = useState("");
@@ -189,7 +194,7 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
     try {
       const keyMap = new Map(keys.map((k) => [k.id, k]));
       const next: Record<string, DecryptedVaultItem> = {};
-      for (const m of metaList) {
+      for (const m of scopedMetaList) {
         const k = keyMap.get(m.keyId);
         if (!k) continue;
         const kp = k.hasPassphrase ? getKeyPassphrase(k.id) ?? (keyPassInput || null) : null;
@@ -207,7 +212,7 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
       }
       setUnlocked((prev) => ({ ...prev, ...next }));
       if (count > 0) setNotice(`Unlocked ${count} item(s).`);
-      else if (metaList.length > 0) setError("Could not unlock items. Check key/item passphrase.");
+      else if (scopedMetaList.length > 0) setError("Could not unlock items. Check key/item passphrase.");
     } finally {
       setBusy(false);
     }
@@ -299,9 +304,14 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
     }
   };
 
+  const scopedMetaList = useMemo(
+    () => metaList.filter((m) => allowedKinds.includes(m.kind)),
+    [metaList, allowedKinds]
+  );
+
   const filteredMeta = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return metaList.filter((m) => {
+    return scopedMetaList.filter((m) => {
       if (filterKind !== "all" && m.kind !== filterKind) return false;
       if (!q) return true;
       const dec = unlocked[m.id];
@@ -312,7 +322,7 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
         JSON.stringify(dec.fields).toLowerCase().includes(q)
       );
     });
-  }, [metaList, filterKind, search, unlocked]);
+  }, [scopedMetaList, filterKind, search, unlocked]);
 
   const toggleReveal = (fieldKey: string) =>
     setRevealed((prev) => ({ ...prev, [fieldKey]: !prev[fieldKey] }));
@@ -356,13 +366,17 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
     <div className="mx-auto max-w-6xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Structured Vault</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {isApiKeysOnly ? "API Keys Vault" : "Cards & IDs Vault"}
+          </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Store Credit Cards, Documents (Passport / ID), API Keys / Licenses, and Identities with post-quantum encryption.
+            {isApiKeysOnly
+              ? "Store API keys, tokens, secrets, and software licenses with post-quantum encryption."
+              : "Store Credit Cards, Documents (Passport / ID), and Identities with post-quantum encryption."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(["card", "document", "api_key", "identity"] as VaultItemKind[]).map((k) => {
+          {allowedKinds.map((k) => {
             const meta = KIND_META[k];
             const Icon = meta.icon;
             return (
@@ -403,17 +417,19 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
       {/* Filter & Unlock bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-3">
         <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setFilterKind("all")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-              filterKind === "all" ? "bg-cyan-500/15 text-cyan-300" : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            All ({metaList.length})
-          </button>
-          {(["card", "document", "api_key", "identity"] as VaultItemKind[]).map((k) => {
-            const count = metaList.filter((m) => m.kind === k).length;
+          {!isApiKeysOnly && (
+            <button
+              type="button"
+              onClick={() => setFilterKind("all")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                filterKind === "all" ? "bg-cyan-500/15 text-cyan-300" : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              All ({scopedMetaList.length})
+            </button>
+          )}
+          {allowedKinds.map((k) => {
+            const count = scopedMetaList.filter((m) => m.kind === k).length;
             return (
               <button
                 key={k}
@@ -448,7 +464,7 @@ export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } 
           />
           <button
             type="button"
-            disabled={busy || metaList.length === 0}
+            disabled={busy || scopedMetaList.length === 0}
             onClick={() => void handleUnlockAll()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-black hover:bg-cyan-400 disabled:opacity-40"
           >

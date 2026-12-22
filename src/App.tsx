@@ -240,8 +240,8 @@ function AppShell() {
           <Route path="watch" element={<WatchFolderPage />} />
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="passwords" element={<PasswordVaultPage />} />
-          <Route path="vault-items" element={<VaultItemsPage />} />
-          <Route path="api-keys" element={<VaultItemsPage defaultKind="api_key" />} />
+          <Route path="vault-items" element={<VaultItemsPage mode="vault" />} />
+          <Route path="api-keys" element={<VaultItemsPage mode="api_keys" />} />
           <Route path="transfer" element={<TransferPage />} />
           <Route path="rotation" element={<RotationPage />} />
           <Route path="access" element={<AccessReportPage />} />
