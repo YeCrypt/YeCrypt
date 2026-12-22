@@ -1350,6 +1350,14 @@ export const api = {
         visitCount: number;
         lastVisitUnix: number | null;
         severity: "high" | "medium" | "low";
+        threatType:
+          | "phishing"
+          | "malware"
+          | "ransomware"
+          | "spam"
+          | "spyware"
+          | "adware"
+          | "mixed";
         category: string;
         reason: string;
         targetBrand: string | null;
@@ -1366,11 +1374,21 @@ export const api = {
         name: string;
         description: string;
         kind: "urls" | "domains";
+        threatType:
+          | "phishing"
+          | "malware"
+          | "ransomware"
+          | "spam"
+          | "spyware"
+          | "adware"
+          | "mixed";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
         enabled: boolean;
         entryCount: number;
+        lineCount?: number | null;
+        sourceRepo?: string | null;
         sizeBytes: number;
         updatedAt: string | null;
       }[]
@@ -1381,11 +1399,21 @@ export const api = {
       name: string;
       description: string;
       kind: "urls" | "domains";
+      threatType:
+        | "phishing"
+        | "malware"
+        | "ransomware"
+        | "spam"
+        | "spyware"
+        | "adware"
+        | "mixed";
       sourceUrl: string;
       builtin: boolean;
       downloaded: boolean;
       enabled: boolean;
       entryCount: number;
+      lineCount?: number | null;
+      sourceRepo?: string | null;
       sizeBytes: number;
       updatedAt: string | null;
     }>(`Updating dataset: ${id}`, "/browser-scan", "update_threat_dataset", { id }),
@@ -1396,11 +1424,21 @@ export const api = {
         name: string;
         description: string;
         kind: "urls" | "domains";
+        threatType:
+          | "phishing"
+          | "malware"
+          | "ransomware"
+          | "spam"
+          | "spyware"
+          | "adware"
+          | "mixed";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
         enabled: boolean;
         entryCount: number;
+        lineCount?: number | null;
+        sourceRepo?: string | null;
         sizeBytes: number;
         updatedAt: string | null;
       }[]
@@ -1412,50 +1450,90 @@ export const api = {
         name: string;
         description: string;
         kind: "urls" | "domains";
+        threatType:
+          | "phishing"
+          | "malware"
+          | "ransomware"
+          | "spam"
+          | "spyware"
+          | "adware"
+          | "mixed";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
         enabled: boolean;
         entryCount: number;
+        lineCount?: number | null;
+        sourceRepo?: string | null;
         sizeBytes: number;
         updatedAt: string | null;
       }[]
     >("delete_threat_dataset", { id }),
-  importCustomThreatDataset: (filePath: string, name?: string) =>
-    tracked<{
-      id: string;
-      name: string;
-      description: string;
-      kind: "urls" | "domains";
-      sourceUrl: string;
-      builtin: boolean;
-      downloaded: boolean;
-      enabled: boolean;
-      entryCount: number;
-      sizeBytes: number;
-      updatedAt: string | null;
-    }>("Importing threat dataset", "/browser-scan", "import_custom_threat_dataset", { filePath, name: name ?? null }),
-  addCustomOnlineDataset: (
-    url: string,
+  importCustomThreatDataset: (
+    filePath: string,
     name?: string,
-    kind?: "auto" | "urls" | "domains"
+    threatType?: string
   ) =>
     tracked<{
       id: string;
       name: string;
       description: string;
       kind: "urls" | "domains";
+      threatType:
+        | "phishing"
+        | "malware"
+        | "ransomware"
+        | "spam"
+        | "spyware"
+        | "adware"
+        | "mixed";
       sourceUrl: string;
       builtin: boolean;
       downloaded: boolean;
       enabled: boolean;
       entryCount: number;
+      lineCount?: number | null;
+      sourceRepo?: string | null;
+      sizeBytes: number;
+      updatedAt: string | null;
+    }>("Importing threat dataset", "/browser-scan", "import_custom_threat_dataset", {
+      filePath,
+      name: name ?? null,
+      threatType: threatType ?? null,
+    }),
+  addCustomOnlineDataset: (
+    url: string,
+    name?: string,
+    kind?: "auto" | "urls" | "domains",
+    threatType?: string
+  ) =>
+    tracked<{
+      id: string;
+      name: string;
+      description: string;
+      kind: "urls" | "domains";
+      threatType:
+        | "phishing"
+        | "malware"
+        | "ransomware"
+        | "spam"
+        | "spyware"
+        | "adware"
+        | "mixed";
+      sourceUrl: string;
+      builtin: boolean;
+      downloaded: boolean;
+      enabled: boolean;
+      entryCount: number;
+      lineCount?: number | null;
+      sourceRepo?: string | null;
       sizeBytes: number;
       updatedAt: string | null;
     }>("Downloading custom threat dataset", "/browser-scan", "add_custom_online_dataset", {
       url,
       name: name ?? null,
       kind: kind ?? null,
+      threatType: threatType ?? null,
     }),
   saveBrowserScanReport: (path: string, content: string) =>
     invoke<void>("save_browser_scan_report", { path, content }),

@@ -29,6 +29,35 @@ type BrowserExtensionsReport = Awaited<ReturnType<typeof api.scanBrowserExtensio
 type ThreatDatasetStatus = Awaited<ReturnType<typeof api.listThreatDatasets>>[number];
 type SeverityFilter = "all" | "high" | "medium" | "low";
 type ExtRiskFilter = "all" | "high" | "medium" | "low" | "clean";
+type ThreatTypeFilter =
+  | "all"
+  | "phishing"
+  | "malware"
+  | "ransomware"
+  | "spam"
+  | "spyware"
+  | "adware"
+  | "mixed";
+
+const THREAT_TYPE_OPTIONS: { value: Exclude<ThreatTypeFilter, "all">; label: string }[] = [
+  { value: "phishing", label: "Phishing" },
+  { value: "malware", label: "Malware" },
+  { value: "ransomware", label: "Ransomware" },
+  { value: "spam", label: "Spam" },
+  { value: "spyware", label: "Spyware" },
+  { value: "adware", label: "Adware" },
+  { value: "mixed", label: "Mixed" },
+];
+
+const THREAT_TYPE_STYLE: Record<string, string> = {
+  phishing: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+  malware: "border-red-500/30 bg-red-500/10 text-red-300",
+  ransomware: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-300",
+  spam: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+  spyware: "border-purple-500/30 bg-purple-500/10 text-purple-300",
+  adware: "border-yellow-500/30 bg-yellow-500/10 text-yellow-300",
+  mixed: "border-cyan-500/30 bg-cyan-500/10 text-cyan-300",
+};
 
 const LIMIT_OPTIONS = [
   { value: "1000", label: "1,000 URLs / profile" },
@@ -54,6 +83,7 @@ export function BrowserScannerPage() {
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<BrowserScanReport | null>(null);
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+  const [threatTypeFilter, setThreatTypeFilter] = useState<ThreatTypeFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
@@ -66,6 +96,7 @@ export function BrowserScannerPage() {
   const [onlineUrl, setOnlineUrl] = useState("");
   const [onlineName, setOnlineName] = useState("");
   const [onlineKind, setOnlineKind] = useState<"auto" | "urls" | "domains">("auto");
+  const [onlineThreatType, setOnlineThreatType] = useState<string>("auto");
   const [addingOnline, setAddingOnline] = useState(false);
 
   const [extReport, setExtReport] = useState<BrowserExtensionsReport | null>(null);
@@ -202,12 +233,14 @@ export function BrowserScannerPage() {
       const added = await api.addCustomOnlineDataset(
         clean,
         onlineName.trim() || undefined,
-        onlineKind
+        onlineKind,
+        onlineThreatType
       );
       setDatasets((prev) => [...prev, added]);
       setOnlineUrl("");
       setOnlineName("");
       setOnlineKind("auto");
+      setOnlineThreatType("auto");
       setShowAddOnline(false);
     } catch (e) {
       setError(String(e));
@@ -225,6 +258,7 @@ export function BrowserScannerPage() {
     setScanning(true);
     setError(null);
     setCopied(false);
+    setThreatTypeFilter("all");
     setCategoryFilter("all");
     try {
       const customDomains = customDomainsInput
@@ -263,18 +297,20 @@ export function BrowserScannerPage() {
     const q = query.trim().toLowerCase();
     return activeFindings.filter((f) => {
       if (severityFilter !== "all" && f.severity !== severityFilter) return false;
+      if (threatTypeFilter !== "all" && f.threatType !== threatTypeFilter) return false;
       if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
       if (!q) return true;
       return (
         f.domain.toLowerCase().includes(q) ||
         f.url.toLowerCase().includes(q) ||
         f.title.toLowerCase().includes(q) ||
+        f.threatType.toLowerCase().includes(q) ||
         f.category.toLowerCase().includes(q) ||
         f.browser.toLowerCase().includes(q) ||
         (f.targetBrand && f.targetBrand.toLowerCase().includes(q))
       );
     });
-  }, [activeFindings, severityFilter, categoryFilter, query]);
+  }, [activeFindings, severityFilter, threatTypeFilter, categoryFilter, query]);
 
   const buildMarkdownReport = () => {
     if (!report) return "";
@@ -748,8 +784,8 @@ export function BrowserScannerPage() {
                 type="url"
                 value={onlineUrl}
                 onChange={(e) => setOnlineUrl(e.target.value)}
-                placeholder="https://example.com/phishing-feed.txt"
-                className="md:col-span-3 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+                placeholder="https://yecbot.yedawa.com/api/v1/datasets/... or feed URL"
+                className="md:col-span-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
               />
               <input
                 type="text"
@@ -762,9 +798,20 @@ export function BrowserScannerPage() {
                 value={onlineKind}
                 onChange={(e) => setOnlineKind(e.target.value as "auto" | "urls" | "domains")}
               >
-                <option value="auto">Auto-detect</option>
-                <option value="urls">URLs</option>
-                <option value="domains">Domains / IPs</option>
+                <option value="auto">Format: Auto</option>
+                <option value="urls">Format: URLs</option>
+                <option value="domains">Format: Domains / IPs</option>
+              </Select>
+              <Select
+                value={onlineThreatType}
+                onChange={(e) => setOnlineThreatType(e.target.value)}
+              >
+                <option value="auto">Type: Auto-detect</option>
+                {THREAT_TYPE_OPTIONS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
               </Select>
             </div>
             <div className="flex items-center justify-end gap-2">
@@ -801,6 +848,13 @@ export function BrowserScannerPage() {
                       </span>
                       <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase text-zinc-400">
                         {ds.kind}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${
+                          THREAT_TYPE_STYLE[ds.threatType] ?? THREAT_TYPE_STYLE.mixed
+                        }`}
+                      >
+                        {ds.threatType}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-zinc-500 line-clamp-2">
@@ -1039,14 +1093,33 @@ export function BrowserScannerPage() {
                 ))}
               </div>
 
+              <div className="min-w-175px">
+                <Select
+                  value={threatTypeFilter}
+                  onChange={(e) => setThreatTypeFilter(e.target.value as ThreatTypeFilter)}
+                >
+                  <option value="all">
+                    All threat types ({activeFindings.length})
+                  </option>
+                  {THREAT_TYPE_OPTIONS.map((t) => {
+                    const cnt = activeFindings.filter((f) => f.threatType === t.value).length;
+                    return (
+                      <option key={t.value} value={t.value}>
+                        {t.label} ({cnt})
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+
               {availableCategories.length > 0 && (
-                <div className="min-w-210px">
+                <div className="min-w-195px">
                   <Select
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
                   >
                     <option value="all">
-                      All threat types ({activeFindings.length})
+                      All categories ({activeFindings.length})
                     </option>
                     {availableCategories.map(([cat, count]) => (
                       <option key={cat} value={cat}>
@@ -1109,6 +1182,13 @@ export function BrowserScannerPage() {
                         )}`}
                       >
                         {f.severity}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                          THREAT_TYPE_STYLE[f.threatType] ?? THREAT_TYPE_STYLE.mixed
+                        }`}
+                      >
+                        {f.threatType}
                       </span>
                       <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-200">
                         {f.category}

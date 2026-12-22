@@ -35,6 +35,7 @@ pub struct BrowserThreatFinding {
     pub visit_count: i64,
     pub last_visit_unix: i64,
     pub severity: String, // "high" | "medium" | "low"
+    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware" | "mixed"
     pub category: String,
     pub reason: String,
     pub target_brand: Option<String>,
@@ -60,6 +61,10 @@ pub struct BrowserScanReport {
     pub findings: Vec<BrowserThreatFinding>,
 }
 
+fn default_threat_type() -> String {
+    "mixed".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreatDatasetStatus {
@@ -67,13 +72,35 @@ pub struct ThreatDatasetStatus {
     pub name: String,
     pub description: String,
     pub kind: String, // "urls" | "domains"
+    #[serde(default = "default_threat_type")]
+    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware" | "mixed"
     pub source_url: String,
     pub builtin: bool,
     pub downloaded: bool,
     pub enabled: bool,
     pub entry_count: usize,
+    #[serde(default)]
+    pub line_count: Option<usize>,
+    #[serde(default)]
+    pub source_repo: Option<String>,
     pub size_bytes: u64,
     pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct YecBotDatasetMeta {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    source_repo: Option<String>,
+    #[serde(default)]
+    download_url: Option<String>,
+    #[serde(default)]
+    line_count: Option<usize>,
+    #[serde(default)]
+    description: Option<String>,
 }
 
 struct RawHistoryRow {
@@ -529,6 +556,7 @@ struct BuiltinFeed {
     name: &'static str,
     description: &'static str,
     kind: &'static str,
+    threat_type: &'static str,
     source_url: &'static str,
     mirrors: &'static [&'static str],
 }
@@ -539,6 +567,7 @@ const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         name: "OpenPhish Community",
         description: "Active phishing URLs updated continuously by OpenPhish.",
         kind: "urls",
+        threat_type: "phishing",
         source_url: "https://openphish.com/feed.txt",
         mirrors: &[
             "https://openphish.com/feed.txt",
@@ -550,6 +579,7 @@ const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         name: "URLhaus Online (Malware Filter)",
         description: "Active malware distribution hosts & IPs sourced from abuse.ch URLhaus.",
         kind: "domains",
+        threat_type: "malware",
         source_url: "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
         mirrors: &[
             "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
@@ -561,6 +591,7 @@ const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         name: "Phishing.Database Active",
         description: "Verified active phishing domains from Phishing.Database / Malware Filter.",
         kind: "domains",
+        threat_type: "phishing",
         source_url: "https://malware-filter.gitlab.io/malware-filter/phishing-filter-domains.txt",
         mirrors: &[
             "https://malware-filter.gitlab.io/malware-filter/phishing-filter-domains.txt",
@@ -572,6 +603,7 @@ const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         name: "Phishing Army Extended",
         description: "Curated domain blocklist of active phishing infrastructure.",
         kind: "domains",
+        threat_type: "phishing",
         source_url: "https://phishing.army/download/phishing_army_blocklist_extended.txt",
         mirrors: &[
             "https://phishing.army/download/phishing_army_blocklist_extended.txt",
@@ -621,6 +653,7 @@ fn load_dataset_statuses_sync() -> Vec<ThreatDatasetStatus> {
             st.name = bf.name.into();
             st.description = bf.description.into();
             st.kind = bf.kind.into();
+            st.threat_type = bf.threat_type.into();
             st.source_url = bf.source_url.into();
             st.builtin = true;
             st.downloaded = data_exists;
@@ -636,11 +669,14 @@ fn load_dataset_statuses_sync() -> Vec<ThreatDatasetStatus> {
                 name: bf.name.into(),
                 description: bf.description.into(),
                 kind: bf.kind.into(),
+                threat_type: bf.threat_type.into(),
                 source_url: bf.source_url.into(),
                 builtin: true,
                 downloaded: data_exists,
                 enabled: true,
                 entry_count: 0,
+                line_count: None,
+                source_repo: None,
                 size_bytes: 0,
                 updated_at: None,
             });
@@ -765,8 +801,8 @@ fn parse_feed_entries(raw: &str, kind: &str) -> Vec<String> {
 
 #[derive(Default)]
 struct LoadedDatasets {
-    urls: HashMap<String, String>,
-    domains: HashMap<String, String>,
+    urls: HashMap<String, (String, String)>, // url -> (feed_name, threat_type)
+    domains: HashMap<String, (String, String)>, // domain -> (feed_name, threat_type)
     active_names: Vec<String>,
     total_entries: usize,
 }
@@ -782,6 +818,7 @@ impl LoadedDatasets {
             let Ok(content) = fs::read_to_string(&path) else {
                 continue;
             };
+            let ttype = normalize_threat_type(&st.threat_type);
             let mut count = 0usize;
             for line in content.lines() {
                 let s = line.trim();
@@ -789,9 +826,15 @@ impl LoadedDatasets {
                     continue;
                 }
                 if st.kind == "urls" {
-                    loaded.urls.entry(s.to_string()).or_insert_with(|| st.name.clone());
+                    loaded
+                        .urls
+                        .entry(s.to_string())
+                        .or_insert_with(|| (st.name.clone(), ttype.clone()));
                 } else {
-                    loaded.domains.entry(s.to_string()).or_insert_with(|| st.name.clone());
+                    loaded
+                        .domains
+                        .entry(s.to_string())
+                        .or_insert_with(|| (st.name.clone(), ttype.clone()));
                 }
                 count += 1;
             }
@@ -803,27 +846,72 @@ impl LoadedDatasets {
         loaded
     }
 
-    fn match_entry(&self, url_l: &str, host: &str) -> Option<(&'static str, String)> {
+    fn match_entry(&self, url_l: &str, host: &str) -> Option<(&'static str, String, String)> {
         if !self.urls.is_empty() {
             let norm = normalize_url_for_match(url_l);
-            if let Some(feed_name) = self.urls.get(&norm) {
-                return Some(("URL", feed_name.clone()));
+            if let Some((feed_name, ttype)) = self.urls.get(&norm) {
+                return Some(("URL", feed_name.clone(), ttype.clone()));
             }
         }
         if !self.domains.is_empty() && !is_trusted_domain(host) {
-            if let Some(feed_name) = self.domains.get(host) {
-                return Some(("Domain", feed_name.clone()));
+            if let Some((feed_name, ttype)) = self.domains.get(host) {
+                return Some(("Domain", feed_name.clone(), ttype.clone()));
             }
             // Also check parent domain labels (e.g. login.evil.com -> evil.com)
             let parts: Vec<&str> = host.split('.').collect();
             for i in 1..parts.len().saturating_sub(1) {
                 let parent = parts[i..].join(".");
-                if let Some(feed_name) = self.domains.get(&parent) {
-                    return Some(("Domain", feed_name.clone()));
+                if let Some((feed_name, ttype)) = self.domains.get(&parent) {
+                    return Some(("Domain", feed_name.clone(), ttype.clone()));
                 }
             }
         }
         None
+    }
+}
+
+fn normalize_threat_type(s: &str) -> String {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "phishing" => "phishing",
+        "malware" => "malware",
+        "ransomware" => "ransomware",
+        "spam" => "spam",
+        "spyware" => "spyware",
+        "adware" => "adware",
+        _ => "mixed",
+    }
+    .to_string()
+}
+
+fn infer_threat_type_from_hint(hint: &str) -> String {
+    let h = hint.to_ascii_lowercase();
+    if h.contains("ransom") {
+        "ransomware"
+    } else if h.contains("spyware") {
+        "spyware"
+    } else if h.contains("adware") {
+        "adware"
+    } else if h.contains("spam") {
+        "spam"
+    } else if h.contains("malware") || h.contains("urlhaus") || h.contains("trojan") || h.contains("botnet") {
+        "malware"
+    } else if h.contains("phish") {
+        "phishing"
+    } else {
+        "mixed"
+    }
+    .to_string()
+}
+
+fn threat_type_label(ttype: &str) -> &'static str {
+    match ttype {
+        "phishing" => "Phishing",
+        "malware" => "Malware",
+        "ransomware" => "Ransomware",
+        "spam" => "Spam",
+        "spyware" => "Spyware",
+        "adware" => "Adware",
+        _ => "Mixed",
     }
 }
 
@@ -845,7 +933,8 @@ fn analyze_url(
     }
 
     // 0. Exact Threat Intelligence Dataset match (highest confidence)
-    if let Some((kind, feed_name)) = datasets.match_entry(&url_l, &host) {
+    if let Some((kind, feed_name, ttype)) = datasets.match_entry(&url_l, &host) {
+        let label = threat_type_label(&ttype);
         return Some(BrowserThreatFinding {
             browser: browser.into(),
             profile: profile.into(),
@@ -855,8 +944,9 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "high".into(),
-            category: "Threat Intel Dataset".into(),
-            reason: format!("Matched known malicious/phishing {kind} in local dataset '{feed_name}'."),
+            threat_type: ttype,
+            category: format!("Dataset: {label}"),
+            reason: format!("Matched known {label} {kind} in local dataset '{feed_name}'."),
             target_brand: Some(feed_name),
         });
     }
@@ -876,6 +966,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "high".into(),
+            threat_type: "phishing".into(),
             category: "Homograph / Punycode".into(),
             reason: "Uses Punycode (xn--) which can visually spoof trusted domains.".into(),
             target_brand: None,
@@ -895,6 +986,7 @@ fn analyze_url(
                     visit_count: row.visit_count,
                     last_visit_unix: row.last_visit_unix,
                     severity: "high".into(),
+                    threat_type: "phishing".into(),
                     category: "URL Authority Spoof".into(),
                     reason: "Contains '@' in URL authority, a classic phishing trick to hide the real destination host.".into(),
                     target_brand: None,
@@ -938,6 +1030,7 @@ fn analyze_url(
                     visit_count: row.visit_count,
                     last_visit_unix: row.last_visit_unix,
                     severity: "high".into(),
+                    threat_type: "phishing".into(),
                     category: "Phishing / Look-Alike".into(),
                     reason: format!("Deceptive subdomain impersonating '{b}'."),
                     target_brand: Some(b),
@@ -956,6 +1049,7 @@ fn analyze_url(
                         visit_count: row.visit_count,
                         last_visit_unix: row.last_visit_unix,
                         severity: "high".into(),
+                        threat_type: "phishing".into(),
                         category: "Phishing / Look-Alike".into(),
                         reason: format!("Brand name '{brand_sld}' hosted on high-risk TLD."),
                         target_brand: Some(b),
@@ -978,6 +1072,7 @@ fn analyze_url(
                     visit_count: row.visit_count,
                     last_visit_unix: row.last_visit_unix,
                     severity: "high".into(),
+                    threat_type: "phishing".into(),
                     category: "Typosquatting".into(),
                     reason: format!("Domain closely resembles '{b}' (edit distance {dist_raw})."),
                     target_brand: Some(b),
@@ -1000,6 +1095,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "high".into(),
+            threat_type: "mixed".into(),
             category: "Secret Exposed in URL".into(),
             reason: "URL contains a sensitive token, secret, password, or webhook key stored in browser history.".into(),
             target_brand: None,
@@ -1019,6 +1115,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "medium".into(),
+            threat_type: "phishing".into(),
             category: "Suspicious Phishing Lure".into(),
             reason: "High-risk TLD combined with authentication/wallet lure keywords.".into(),
             target_brand: None,
@@ -1036,6 +1133,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "medium".into(),
+            threat_type: "mixed".into(),
             category: "Raw IP Endpoint".into(),
             reason: "Direct connection to a public IPv4 address instead of a verified domain.".into(),
             target_brand: None,
@@ -1057,6 +1155,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "medium".into(),
+            threat_type: "malware".into(),
             category: "Insecure Executable URL".into(),
             reason: "Executable file URL over unencrypted HTTP.".into(),
             target_brand: None,
@@ -1078,6 +1177,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "low".into(),
+            threat_type: "mixed".into(),
             category: "Unencrypted Auth Page".into(),
             reason: "Authentication or admin page visited over plain HTTP without TLS.".into(),
             target_brand: None,
@@ -1252,6 +1352,24 @@ async fn fetch_feed_text(url: &str) -> std::result::Result<String, String> {
     }
 }
 
+async fn resolve_feed_payload(
+    raw_body: String,
+) -> std::result::Result<(String, Option<YecBotDatasetMeta>), String> {
+    let trimmed = raw_body.trim_start();
+    if trimmed.starts_with('{') {
+        if let Ok(meta) = serde_json::from_str::<YecBotDatasetMeta>(trimmed) {
+            if let Some(ref dl_url) = meta.download_url {
+                let dl = dl_url.trim();
+                if dl.starts_with("http://") || dl.starts_with("https://") {
+                    let feed_body = fetch_feed_text(dl).await?;
+                    return Ok((feed_body, Some(meta)));
+                }
+            }
+        }
+    }
+    Ok((raw_body, None))
+}
+
 #[tauri::command]
 pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
     let statuses = load_dataset_statuses_sync();
@@ -1283,13 +1401,18 @@ pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
         }
     }
 
-    let body = body_opt.ok_or_else(|| {
+    let raw_body = body_opt.ok_or_else(|| {
         YeCryptError::InvalidPath(format!("All feed mirrors failed ({})", errors.join(" | ")))
     })?;
+
+    let (body, meta_opt) = resolve_feed_payload(raw_body)
+        .await
+        .map_err(YeCryptError::InvalidPath)?;
 
     let kind = existing.kind.clone();
     let id_clone = existing.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let raw_line_count = body.lines().filter(|l| !l.trim().is_empty()).count();
         let entries = parse_feed_entries(&body, &kind);
         if entries.is_empty() {
             return Err(YeCryptError::InvalidPath(
@@ -1307,6 +1430,24 @@ pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
             .iter_mut()
             .find(|s| s.id == id_clone)
             .ok_or_else(|| YeCryptError::InvalidPath(format!("Unknown dataset: {id_clone}")))?;
+
+        if let Some(meta) = meta_opt {
+            if let Some(desc) = meta.description.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                target.description = match meta.source_repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(repo) => format!("{desc} ({repo})"),
+                    None => desc.to_string(),
+                };
+            }
+            if let Some(cat) = meta.category.as_deref().filter(|s| !s.trim().is_empty()) {
+                target.threat_type = normalize_threat_type(cat);
+            }
+            target.line_count = meta.line_count.or(Some(raw_line_count));
+            if meta.source_repo.is_some() {
+                target.source_repo = meta.source_repo;
+            }
+        } else {
+            target.line_count = Some(raw_line_count);
+        }
 
         target.downloaded = true;
         target.enabled = true;
@@ -1354,6 +1495,7 @@ pub fn delete_threat_dataset(id: String) -> Result<Vec<ThreatDatasetStatus>> {
 pub fn import_custom_threat_dataset(
     file_path: String,
     name: Option<String>,
+    threat_type: Option<String>,
 ) -> Result<ThreatDatasetStatus> {
     let path = Path::new(&file_path);
     let raw = fs::read_to_string(path)?;
@@ -1381,6 +1523,11 @@ pub fn import_custom_threat_dataset(
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "Custom Blocklist".into())
         });
+    let resolved_threat_type = threat_type
+        .as_deref()
+        .filter(|t| !t.trim().is_empty() && !t.eq_ignore_ascii_case("auto"))
+        .map(normalize_threat_type)
+        .unwrap_or_else(|| infer_threat_type_from_hint(&format!("{file_path} {display_name}")));
 
     let serialized = entries.join("\n");
     fs::create_dir_all(feeds_dir())?;
@@ -1391,11 +1538,14 @@ pub fn import_custom_threat_dataset(
         name: display_name,
         description: format!("Imported from {}", path.display()),
         kind: kind.into(),
+        threat_type: resolved_threat_type,
         source_url: String::new(),
         builtin: false,
         downloaded: true,
         enabled: true,
         entry_count: entries.len(),
+        line_count: Some(raw.lines().filter(|l| !l.trim().is_empty()).count()),
+        source_repo: None,
         size_bytes: serialized.len() as u64,
         updated_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
     };
@@ -1411,6 +1561,7 @@ pub async fn add_custom_online_dataset(
     url: String,
     name: Option<String>,
     kind: Option<String>,
+    threat_type: Option<String>,
 ) -> Result<ThreatDatasetStatus> {
     let clean_url = url.trim().to_string();
     let lower = clean_url.to_ascii_lowercase();
@@ -1420,33 +1571,16 @@ pub async fn add_custom_online_dataset(
         ));
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .user_agent("Mozilla/5.0 (compatible; YeCrypt/1.0)")
-        .build()
-        .map_err(|e| YeCryptError::InvalidPath(format!("HTTP client error: {e}")))?;
-
-    let resp = client
-        .get(&clean_url)
-        .send()
+    let raw_body = fetch_feed_text(&clean_url)
         .await
-        .map_err(|e| YeCryptError::InvalidPath(format!("Failed to download feed: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(YeCryptError::InvalidPath(format!(
-            "Feed server returned HTTP {}",
-            resp.status()
-        )));
-    }
-    let body = resp
-        .text()
+        .map_err(YeCryptError::InvalidPath)?;
+    let (body, meta_opt) = resolve_feed_payload(raw_body)
         .await
-        .map_err(|e| YeCryptError::InvalidPath(format!("Failed to read feed body: {e}")))?;
-    if body.trim().is_empty() {
-        return Err(YeCryptError::InvalidPath("Feed returned an empty response.".into()));
-    }
+        .map_err(YeCryptError::InvalidPath)?;
 
     let host_hint = extract_host(&lower).unwrap_or_else(|| "Custom Online Feed".into());
     tauri::async_runtime::spawn_blocking(move || {
+        let raw_line_count = body.lines().filter(|l| !l.trim().is_empty()).count();
         let detected_kind = match kind.as_deref().map(str::trim) {
             Some("urls") => "urls",
             Some("domains") => "domains",
@@ -1475,9 +1609,52 @@ pub async fn add_custom_online_dataset(
         }
 
         let id = format!("custom_url_{}", chrono::Utc::now().timestamp_millis());
+        let meta_name = meta_opt
+            .as_ref()
+            .and_then(|m| m.name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
         let display_name = name
             .filter(|n| !n.trim().is_empty())
+            .or(meta_name)
             .unwrap_or(host_hint);
+
+        let meta_repo = meta_opt
+            .as_ref()
+            .and_then(|m| m.source_repo.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let meta_desc = meta_opt
+            .as_ref()
+            .and_then(|m| m.description.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let description = match (meta_desc, meta_repo.as_deref()) {
+            (Some(d), Some(r)) => format!("{d} ({r})"),
+            (Some(d), None) => d,
+            (None, Some(r)) => format!("Repository: {r}"),
+            (None, None) => format!("Online feed: {clean_url}"),
+        };
+
+        let meta_cat = meta_opt
+            .as_ref()
+            .and_then(|m| m.category.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let resolved_threat_type = threat_type
+            .as_deref()
+            .filter(|t| !t.trim().is_empty() && !t.eq_ignore_ascii_case("auto"))
+            .map(normalize_threat_type)
+            .or_else(|| meta_cat.map(normalize_threat_type))
+            .unwrap_or_else(|| infer_threat_type_from_hint(&format!("{clean_url} {display_name}")));
+
+        let line_count = meta_opt
+            .as_ref()
+            .and_then(|m| m.line_count)
+            .or(Some(raw_line_count));
 
         let serialized = entries.join("\n");
         fs::create_dir_all(feeds_dir())?;
@@ -1486,13 +1663,16 @@ pub async fn add_custom_online_dataset(
         let status = ThreatDatasetStatus {
             id,
             name: display_name,
-            description: format!("Online feed: {clean_url}"),
+            description,
             kind: detected_kind.into(),
+            threat_type: resolved_threat_type,
             source_url: clean_url,
             builtin: false,
             downloaded: true,
             enabled: true,
             entry_count: entries.len(),
+            line_count,
+            source_repo: meta_repo,
             size_bytes: serialized.len() as u64,
             updated_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
         };
