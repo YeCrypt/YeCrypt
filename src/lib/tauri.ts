@@ -1356,8 +1356,7 @@ export const api = {
           | "ransomware"
           | "spam"
           | "spyware"
-          | "adware"
-          | "mixed";
+          | "adware";
         category: string;
         reason: string;
         targetBrand: string | null;
@@ -1380,8 +1379,7 @@ export const api = {
           | "ransomware"
           | "spam"
           | "spyware"
-          | "adware"
-          | "mixed";
+          | "adware";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
@@ -1405,8 +1403,7 @@ export const api = {
         | "ransomware"
         | "spam"
         | "spyware"
-        | "adware"
-        | "mixed";
+        | "adware";
       sourceUrl: string;
       builtin: boolean;
       downloaded: boolean;
@@ -1430,8 +1427,7 @@ export const api = {
           | "ransomware"
           | "spam"
           | "spyware"
-          | "adware"
-          | "mixed";
+          | "adware";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
@@ -1456,8 +1452,7 @@ export const api = {
           | "ransomware"
           | "spam"
           | "spyware"
-          | "adware"
-          | "mixed";
+          | "adware";
         sourceUrl: string;
         builtin: boolean;
         downloaded: boolean;
@@ -1485,8 +1480,7 @@ export const api = {
         | "ransomware"
         | "spam"
         | "spyware"
-        | "adware"
-        | "mixed";
+        | "adware";
       sourceUrl: string;
       builtin: boolean;
       downloaded: boolean;
@@ -1518,8 +1512,7 @@ export const api = {
         | "ransomware"
         | "spam"
         | "spyware"
-        | "adware"
-        | "mixed";
+        | "adware";
       sourceUrl: string;
       builtin: boolean;
       downloaded: boolean;

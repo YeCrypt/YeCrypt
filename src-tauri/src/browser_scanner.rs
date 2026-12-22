@@ -35,7 +35,7 @@ pub struct BrowserThreatFinding {
     pub visit_count: i64,
     pub last_visit_unix: i64,
     pub severity: String, // "high" | "medium" | "low"
-    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware" | "mixed"
+    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware"
     pub category: String,
     pub reason: String,
     pub target_brand: Option<String>,
@@ -62,7 +62,7 @@ pub struct BrowserScanReport {
 }
 
 fn default_threat_type() -> String {
-    "mixed".into()
+    "phishing".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,7 +73,7 @@ pub struct ThreatDatasetStatus {
     pub description: String,
     pub kind: String, // "urls" | "domains"
     #[serde(default = "default_threat_type")]
-    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware" | "mixed"
+    pub threat_type: String, // "phishing" | "malware" | "ransomware" | "spam" | "spyware" | "adware"
     pub source_url: String,
     pub builtin: bool,
     pub downloaded: bool,
@@ -878,7 +878,7 @@ fn normalize_threat_type(s: &str) -> String {
         "spam" => "spam",
         "spyware" => "spyware",
         "adware" => "adware",
-        _ => "mixed",
+        _ => "phishing",
     }
     .to_string()
 }
@@ -895,10 +895,8 @@ fn infer_threat_type_from_hint(hint: &str) -> String {
         "spam"
     } else if h.contains("malware") || h.contains("urlhaus") || h.contains("trojan") || h.contains("botnet") {
         "malware"
-    } else if h.contains("phish") {
-        "phishing"
     } else {
-        "mixed"
+        "phishing"
     }
     .to_string()
 }
@@ -911,7 +909,7 @@ fn threat_type_label(ttype: &str) -> &'static str {
         "spam" => "Spam",
         "spyware" => "Spyware",
         "adware" => "Adware",
-        _ => "Mixed",
+        _ => "Phishing",
     }
 }
 
@@ -1095,7 +1093,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "high".into(),
-            threat_type: "mixed".into(),
+            threat_type: "phishing".into(),
             category: "Secret Exposed in URL".into(),
             reason: "URL contains a sensitive token, secret, password, or webhook key stored in browser history.".into(),
             target_brand: None,
@@ -1133,7 +1131,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "medium".into(),
-            threat_type: "mixed".into(),
+            threat_type: "malware".into(),
             category: "Raw IP Endpoint".into(),
             reason: "Direct connection to a public IPv4 address instead of a verified domain.".into(),
             target_brand: None,
@@ -1177,7 +1175,7 @@ fn analyze_url(
             visit_count: row.visit_count,
             last_visit_unix: row.last_visit_unix,
             severity: "low".into(),
-            threat_type: "mixed".into(),
+            threat_type: "phishing".into(),
             category: "Unencrypted Auth Page".into(),
             reason: "Authentication or admin page visited over plain HTTP without TLS.".into(),
             target_brand: None,

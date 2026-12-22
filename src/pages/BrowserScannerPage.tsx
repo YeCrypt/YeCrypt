@@ -36,8 +36,7 @@ type ThreatTypeFilter =
   | "ransomware"
   | "spam"
   | "spyware"
-  | "adware"
-  | "mixed";
+  | "adware";
 
 const THREAT_TYPE_OPTIONS: { value: Exclude<ThreatTypeFilter, "all">; label: string }[] = [
   { value: "phishing", label: "Phishing" },
@@ -46,7 +45,6 @@ const THREAT_TYPE_OPTIONS: { value: Exclude<ThreatTypeFilter, "all">; label: str
   { value: "spam", label: "Spam" },
   { value: "spyware", label: "Spyware" },
   { value: "adware", label: "Adware" },
-  { value: "mixed", label: "Mixed" },
 ];
 
 const THREAT_TYPE_STYLE: Record<string, string> = {
@@ -56,7 +54,6 @@ const THREAT_TYPE_STYLE: Record<string, string> = {
   spam: "border-amber-500/30 bg-amber-500/10 text-amber-300",
   spyware: "border-purple-500/30 bg-purple-500/10 text-purple-300",
   adware: "border-yellow-500/30 bg-yellow-500/10 text-yellow-300",
-  mixed: "border-cyan-500/30 bg-cyan-500/10 text-cyan-300",
 };
 
 const LIMIT_OPTIONS = [
@@ -851,7 +848,7 @@ export function BrowserScannerPage() {
                       </span>
                       <span
                         className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${
-                          THREAT_TYPE_STYLE[ds.threatType] ?? THREAT_TYPE_STYLE.mixed
+                          THREAT_TYPE_STYLE[ds.threatType] ?? THREAT_TYPE_STYLE.phishing
                         }`}
                       >
                         {ds.threatType}
@@ -1185,7 +1182,7 @@ export function BrowserScannerPage() {
                       </span>
                       <span
                         className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                          THREAT_TYPE_STYLE[f.threatType] ?? THREAT_TYPE_STYLE.mixed
+                          THREAT_TYPE_STYLE[f.threatType] ?? THREAT_TYPE_STYLE.phishing
                         }`}
                       >
                         {f.threatType}
