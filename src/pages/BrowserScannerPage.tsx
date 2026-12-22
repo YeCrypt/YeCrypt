@@ -7,6 +7,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   EyeOff,
   FolderOpen,
   Globe,
@@ -707,6 +708,18 @@ export function BrowserScannerPage() {
             >
               <Plus className="h-3.5 w-3.5" />
               Add Online URL
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void api
+                  .openExternalUrl("https://yecbot.yedawa.com")
+                  .catch((e) => setError(String(e)))
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-300 hover:bg-violet-500/20 transition-colors cursor-pointer"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              YecBot Catalog
             </button>
             <button
               onClick={handleImportCustom}
