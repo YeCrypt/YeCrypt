@@ -559,12 +559,12 @@ const BUILTIN_FEEDS: &[BuiltinFeed] = &[
     BuiltinFeed {
         id: "phishing_db",
         name: "Phishing.Database Active",
-        description: "Verified active phishing domains from Mitchell Krogza's Phishing.Database.",
+        description: "Verified active phishing domains from Phishing.Database / Malware Filter.",
         kind: "domains",
-        source_url: "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+        source_url: "https://malware-filter.gitlab.io/malware-filter/phishing-filter-domains.txt",
         mirrors: &[
-            "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
             "https://malware-filter.gitlab.io/malware-filter/phishing-filter-domains.txt",
+            "https://malware-filter.gitlab.io/malware-filter/phishing-filter-hosts.txt",
         ],
     },
     BuiltinFeed {
@@ -1195,6 +1195,63 @@ pub fn list_threat_datasets() -> Result<Vec<ThreatDatasetStatus>> {
     Ok(load_dataset_statuses_sync())
 }
 
+async fn fetch_feed_text(url: &str) -> std::result::Result<String, String> {
+    let client = reqwest::Client::builder()
+        .http1_only()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(45))
+        .pool_max_idle_per_host(0)
+        .user_agent("Mozilla/5.0 (compatible; YeCrypt/1.0)")
+        .build()
+        .map_err(|e| format!("HTTP client error: {e}"))?;
+
+    match client.get(url).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let text = resp.text().await.map_err(|e| format!("{url}: {e}"))?;
+            if text.trim().is_empty() {
+                return Err(format!("{url}: empty response"));
+            }
+            return Ok(text);
+        }
+        Ok(resp) => {
+            return Err(format!("{url}: HTTP {}", resp.status()));
+        }
+        Err(reqwest_err) => {
+            // Fallback to Windows built-in curl.exe (uses Schannel + system proxy)
+            #[cfg(windows)]
+            {
+                let u = url.to_string();
+                let curl_res = tauri::async_runtime::spawn_blocking(move || {
+                    use std::os::windows::process::CommandExt;
+                    let mut cmd = std::process::Command::new("curl.exe");
+                    cmd.creation_flags(0x08000000);
+                    cmd.args([
+                        "-fsSL",
+                        "--max-time",
+                        "35",
+                        "-A",
+                        "Mozilla/5.0 (compatible; YeCrypt/1.0)",
+                        "--",
+                        &u,
+                    ]);
+                    cmd.output()
+                })
+                .await;
+
+                if let Ok(Ok(out)) = curl_res {
+                    if out.status.success() {
+                        let txt = String::from_utf8_lossy(&out.stdout).to_string();
+                        if !txt.trim().is_empty() {
+                            return Ok(txt);
+                        }
+                    }
+                }
+            }
+            Err(format!("{url}: {reqwest_err}"))
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
     let statuses = load_dataset_statuses_sync();
@@ -1214,35 +1271,20 @@ pub async fn update_threat_dataset(id: String) -> Result<ThreatDatasetStatus> {
         ));
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .user_agent("Mozilla/5.0 (compatible; YeCrypt/1.0)")
-        .build()
-        .map_err(|e| YeCryptError::InvalidPath(format!("HTTP client error: {e}")))?;
-
     let mut body_opt: Option<String> = None;
-    let mut last_err = String::new();
+    let mut errors = Vec::new();
     for url in &urls {
-        match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => match resp.text().await {
-                Ok(text) if !text.trim().is_empty() => {
-                    body_opt = Some(text);
-                    break;
-                }
-                Ok(_) => last_err = format!("{url}: empty response"),
-                Err(e) => last_err = format!("{url}: {e}"),
-            },
-            Ok(resp) => {
-                last_err = format!("{url}: HTTP {}", resp.status());
+        match fetch_feed_text(url).await {
+            Ok(text) => {
+                body_opt = Some(text);
+                break;
             }
-            Err(e) => {
-                last_err = format!("{url}: {e}");
-            }
+            Err(e) => errors.push(e),
         }
     }
 
     let body = body_opt.ok_or_else(|| {
-        YeCryptError::InvalidPath(format!("All feed mirrors failed ({last_err})"))
+        YeCryptError::InvalidPath(format!("All feed mirrors failed ({})", errors.join(" | ")))
     })?;
 
     let kind = existing.kind.clone();

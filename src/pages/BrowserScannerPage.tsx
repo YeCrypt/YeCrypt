@@ -7,6 +7,7 @@ import {
   Copy,
   Database,
   Download,
+  EyeOff,
   FolderOpen,
   Globe,
   Link2,
@@ -72,6 +73,43 @@ export function BrowserScannerPage() {
   const [extRiskFilter, setExtRiskFilter] = useState<ExtRiskFilter>("all");
   const [extBrowserFilter, setExtBrowserFilter] = useState("all");
   const [extQuery, setExtQuery] = useState("");
+  const [updatingAll, setUpdatingAll] = useState(false);
+  const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
+  const [expandedExtKey, setExpandedExtKey] = useState<string | null>(null);
+
+  const [ignoredDomains, setIgnoredDomains] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("yecrypt:bscan:ignored-domains");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [trustedExtIds, setTrustedExtIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("yecrypt:bscan:trusted-extensions");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("yecrypt:bscan:ignored-domains", JSON.stringify(ignoredDomains));
+    } catch {
+      // ignore storage errors
+    }
+  }, [ignoredDomains]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("yecrypt:bscan:trusted-extensions", JSON.stringify(trustedExtIds));
+    } catch {
+      // ignore storage errors
+    }
+  }, [trustedExtIds]);
 
   const refreshDatasets = async () => {
     try {
@@ -96,6 +134,28 @@ export function BrowserScannerPage() {
       setError(String(e));
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleUpdateAllDatasets = async () => {
+    const targets = datasets.filter((d) => d.sourceUrl);
+    if (targets.length === 0) return;
+    setUpdatingAll(true);
+    setError(null);
+    const failures: string[] = [];
+    for (const ds of targets) {
+      setUpdatingId(ds.id);
+      try {
+        const updated = await api.updateThreatDataset(ds.id);
+        setDatasets((prev) => prev.map((d) => (d.id === ds.id ? updated : d)));
+      } catch (e) {
+        failures.push(`${ds.name}: ${String(e)}`);
+      }
+    }
+    setUpdatingId(null);
+    setUpdatingAll(false);
+    if (failures.length > 0) {
+      setError(failures.join(" | "));
     }
   };
 
@@ -183,19 +243,24 @@ export function BrowserScannerPage() {
     }
   };
 
-  const availableCategories = useMemo(() => {
+  const ignoredSet = useMemo(() => new Set(ignoredDomains.map((d) => d.toLowerCase())), [ignoredDomains]);
+
+  const activeFindings = useMemo(() => {
     if (!report) return [];
+    return report.findings.filter((f) => !ignoredSet.has(f.domain.toLowerCase()));
+  }, [report, ignoredSet]);
+
+  const availableCategories = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const f of report.findings) {
+    for (const f of activeFindings) {
       counts.set(f.category, (counts.get(f.category) ?? 0) + 1);
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  }, [report]);
+  }, [activeFindings]);
 
   const filteredFindings = useMemo(() => {
-    if (!report) return [];
     const q = query.trim().toLowerCase();
-    return report.findings.filter((f) => {
+    return activeFindings.filter((f) => {
       if (severityFilter !== "all" && f.severity !== severityFilter) return false;
       if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
       if (!q) return true;
@@ -208,7 +273,7 @@ export function BrowserScannerPage() {
         (f.targetBrand && f.targetBrand.toLowerCase().includes(q))
       );
     });
-  }, [report, severityFilter, categoryFilter, query]);
+  }, [activeFindings, severityFilter, categoryFilter, query]);
 
   const buildMarkdownReport = () => {
     if (!report) return "";
@@ -329,15 +394,37 @@ export function BrowserScannerPage() {
     }
   };
 
-  const extBrowsers = useMemo(() => {
+  const trustedSet = useMemo(() => new Set(trustedExtIds.map((id) => id.toLowerCase())), [trustedExtIds]);
+
+  const normalizedExtensions = useMemo(() => {
     if (!extReport) return [];
-    return Array.from(new Set(extReport.extensions.map((e) => e.browser))).sort();
-  }, [extReport]);
+    return extReport.extensions.map((e) => {
+      const userTrusted = trustedSet.has(e.id.toLowerCase());
+      if (!userTrusted) return { ...e, userTrusted: false };
+      return {
+        ...e,
+        userTrusted: true,
+        risk: "clean" as const,
+        reasons: ["Marked as trusted by user.", ...e.reasons],
+      };
+    });
+  }, [extReport, trustedSet]);
+
+  const extCounts = useMemo(() => {
+    const c = { total: normalizedExtensions.length, high: 0, medium: 0, low: 0, clean: 0 };
+    for (const e of normalizedExtensions) {
+      c[e.risk] += 1;
+    }
+    return c;
+  }, [normalizedExtensions]);
+
+  const extBrowsers = useMemo(() => {
+    return Array.from(new Set(normalizedExtensions.map((e) => e.browser))).sort();
+  }, [normalizedExtensions]);
 
   const filteredExtensions = useMemo(() => {
-    if (!extReport) return [];
     const q = extQuery.trim().toLowerCase();
-    return extReport.extensions.filter((e) => {
+    return normalizedExtensions.filter((e) => {
       if (extRiskFilter !== "all" && e.risk !== extRiskFilter) return false;
       if (extBrowserFilter !== "all" && e.browser !== extBrowserFilter) return false;
       if (!q) return true;
@@ -346,10 +433,105 @@ export function BrowserScannerPage() {
         e.id.toLowerCase().includes(q) ||
         e.browser.toLowerCase().includes(q) ||
         e.flaggedPermissions.some((p) => p.toLowerCase().includes(q)) ||
+        e.allPermissions.some((p) => p.toLowerCase().includes(q)) ||
         e.reasons.some((r) => r.toLowerCase().includes(q))
       );
     });
-  }, [extReport, extRiskFilter, extBrowserFilter, extQuery]);
+  }, [normalizedExtensions, extRiskFilter, extBrowserFilter, extQuery]);
+
+  const buildExtMarkdownReport = () => {
+    if (!extReport) return "";
+    const lines: string[] = [
+      `# YeCrypt Browser Extension Security Audit`,
+      `- Scanned at: ${extReport.scannedAt}`,
+      `- Store verification: ${extReport.checkedStores ? "Enabled" : "Offline only"}`,
+      `- Total extensions: ${extCounts.total} (${extCounts.high} High, ${extCounts.medium} Medium, ${extCounts.low} Low, ${extCounts.clean} Clean)`,
+      ``,
+      `## Extensions`,
+    ];
+    for (const e of filteredExtensions) {
+      lines.push(
+        `### [${e.risk.toUpperCase()}] ${e.name} (v${e.version}, MV${e.manifestVersion})`,
+        `- Browser: ${e.browser} (${e.profile}) | ID: \`${e.id}\` | Store: ${e.storeSource} (${e.storeStatus})`,
+        e.flaggedPermissions.length > 0 ? `- Flagged permissions: ${e.flaggedPermissions.join(", ")}` : "",
+        e.reasons.length > 0 ? `- Notes: ${e.reasons.join(" ")}` : "",
+        ``
+      );
+    }
+    return lines.filter((l) => l !== "").join("\n");
+  };
+
+  const buildExtCsvReport = () => {
+    const esc = (v: string | number | null | undefined) =>
+      `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = [
+      "risk",
+      "name",
+      "id",
+      "version",
+      "manifest_version",
+      "browser",
+      "profile",
+      "store_source",
+      "store_status",
+      "flagged_permissions",
+      "reasons",
+    ].join(",");
+    const rows = filteredExtensions.map((e) =>
+      [
+        esc(e.risk),
+        esc(e.name),
+        esc(e.id),
+        esc(e.version),
+        esc(e.manifestVersion),
+        esc(e.browser),
+        esc(e.profile),
+        esc(e.storeSource),
+        esc(e.storeStatus),
+        esc(e.flaggedPermissions.join("; ")),
+        esc(e.reasons.join(" | ")),
+      ].join(",")
+    );
+    return [header, ...rows].join("\n");
+  };
+
+  const copyExtReport = async () => {
+    if (!extReport) return;
+    await navigator.clipboard.writeText(buildExtMarkdownReport());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const saveExtReport = async () => {
+    if (!extReport) return;
+    setError(null);
+    try {
+      const stamp = extReport.scannedAt.replace(/[: ]/g, "-");
+      const dest = await save({
+        defaultPath: `yecrypt-extensions-audit-${stamp}.md`,
+        filters: [
+          { name: "Markdown Report", extensions: ["md"] },
+          { name: "CSV Report", extensions: ["csv"] },
+          { name: "JSON Report", extensions: ["json"] },
+        ],
+      });
+      if (!dest) return;
+      const lower = dest.toLowerCase();
+      let content: string;
+      if (lower.endsWith(".json")) {
+        content = JSON.stringify({ ...extReport, extensions: filteredExtensions }, null, 2);
+      } else if (lower.endsWith(".csv")) {
+        content = buildExtCsvReport();
+      } else {
+        content = buildExtMarkdownReport();
+      }
+      await api.saveBrowserScanReport(dest, content);
+      setSavedPath(dest);
+      setTimeout(() => setSavedPath(null), 3000);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   const severityBadge = (sev: "high" | "medium" | "low" | "clean") => {
     if (sev === "high") return "bg-rose-500/15 text-rose-300 border-rose-500/30";
@@ -410,14 +592,43 @@ export function BrowserScannerPage() {
               </button>
             </>
           ) : (
-            <button
-              onClick={runExtensionAudit}
-              disabled={extScanning}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`h-4 w-4 ${extScanning ? "animate-spin" : ""}`} />
-              {extScanning ? "Auditing extensions..." : "Audit Extensions"}
-            </button>
+            <>
+              {extReport && (
+                <>
+                  <button
+                    onClick={copyExtReport}
+                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                        Copied report
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        Copy report
+                      </>
+                    )}
+                  </button>
+                  <button
+                    onClick={saveExtReport}
+                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    <Save className="h-4 w-4 text-cyan-400" />
+                    {savedPath ? "Saved!" : "Save report"}
+                  </button>
+                </>
+              )}
+              <button
+                onClick={runExtensionAudit}
+                disabled={extScanning}
+                className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${extScanning ? "animate-spin" : ""}`} />
+                {extScanning ? "Auditing extensions..." : "Audit Extensions"}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -478,7 +689,15 @@ export function BrowserScannerPage() {
             </div>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleUpdateAllDatasets}
+              disabled={updatingAll || updatingId !== null}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <Download className={`h-3.5 w-3.5 ${updatingAll ? "animate-bounce" : ""}`} />
+              {updatingAll ? "Updating all..." : "Update All"}
+            </button>
             <button
               onClick={() => {
                 setShowAddOnline((v) => !v);
@@ -814,7 +1033,7 @@ export function BrowserScannerPage() {
                     onChange={(e) => setCategoryFilter(e.target.value)}
                   >
                     <option value="all">
-                      All threat types ({report.findings.length})
+                      All threat types ({activeFindings.length})
                     </option>
                     {availableCategories.map(([cat, count]) => (
                       <option key={cat} value={cat}>
@@ -823,6 +1042,17 @@ export function BrowserScannerPage() {
                     ))}
                   </Select>
                 </div>
+              )}
+
+              {ignoredDomains.length > 0 && (
+                <button
+                  onClick={() => setIgnoredDomains([])}
+                  title="Click to restore ignored domains"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  <EyeOff className="h-3 w-3" />
+                  {ignoredDomains.length} ignored · Reset
+                </button>
               )}
             </div>
 
@@ -891,8 +1121,36 @@ export function BrowserScannerPage() {
                     </div>
                   )}
 
-                  <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5 font-mono text-[11px] text-zinc-400 break-all">
-                    {f.url}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5">
+                    <span className="font-mono text-[11px] text-zinc-400 break-all">{f.url}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(f.url);
+                          const key = `${f.browser}-${idx}`;
+                          setCopiedUrlKey(key);
+                          setTimeout(() => setCopiedUrlKey(null), 1500);
+                        }}
+                        title="Copy URL"
+                        className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                      >
+                        {copiedUrlKey === `${f.browser}-${idx}` ? "Copied" : "Copy URL"}
+                      </button>
+                      <button
+                        onClick={() =>
+                          setIgnoredDomains((prev) =>
+                            prev.includes(f.domain.toLowerCase())
+                              ? prev
+                              : [...prev, f.domain.toLowerCase()]
+                          )
+                        }
+                        title={`Ignore all findings from ${f.domain}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      >
+                        <EyeOff className="h-3 w-3" />
+                        Ignore domain
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -947,7 +1205,7 @@ export function BrowserScannerPage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
                   <div className="text-xs text-zinc-400">Total Extensions</div>
-                  <div className="mt-1 text-2xl font-bold text-zinc-100">{extReport.counts.total}</div>
+                  <div className="mt-1 text-2xl font-bold text-zinc-100">{extCounts.total}</div>
                   <div className="mt-0.5 text-[11px] text-zinc-500">Scanned {extReport.scannedAt}</div>
                 </div>
                 <button
@@ -959,7 +1217,7 @@ export function BrowserScannerPage() {
                   }`}
                 >
                   <div className="text-xs text-rose-300">High Risk</div>
-                  <div className="mt-1 text-2xl font-bold text-rose-200">{extReport.counts.high}</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-200">{extCounts.high}</div>
                   <div className="mt-0.5 text-[11px] text-zinc-500">All-sites / cookies / removed</div>
                 </button>
                 <button
@@ -971,7 +1229,7 @@ export function BrowserScannerPage() {
                   }`}
                 >
                   <div className="text-xs text-amber-300">Medium Risk</div>
-                  <div className="mt-1 text-2xl font-bold text-amber-200">{extReport.counts.medium}</div>
+                  <div className="mt-1 text-2xl font-bold text-amber-200">{extCounts.medium}</div>
                   <div className="mt-0.5 text-[11px] text-zinc-500">Sideloaded / native / webRequest</div>
                 </button>
                 <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
@@ -1071,8 +1329,27 @@ export function BrowserScannerPage() {
                             : ext.storeSource}
                         </span>
                       </div>
-                      <div className="text-[11px] text-zinc-400">
-                        {ext.browser} ({ext.profile}) · <span className="font-mono text-zinc-500">{ext.id}</span>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                        <span>
+                          {ext.browser} ({ext.profile}) ·{" "}
+                          <span className="font-mono text-zinc-500">{ext.id}</span>
+                        </span>
+                        <button
+                          onClick={() =>
+                            setTrustedExtIds((prev) =>
+                              ext.userTrusted
+                                ? prev.filter((id) => id.toLowerCase() !== ext.id.toLowerCase())
+                                : [...prev, ext.id]
+                            )
+                          }
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                            ext.userTrusted
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                              : "border-zinc-700 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-700"
+                          }`}
+                        >
+                          {ext.userTrusted ? "Trusted (undo)" : "Trust extension"}
+                        </button>
                       </div>
                     </div>
 
@@ -1099,6 +1376,42 @@ export function BrowserScannerPage() {
                           <li key={i}>{r}</li>
                         ))}
                       </ul>
+                    )}
+
+                    {(ext.allPermissions.length > 0 || ext.hostPermissions.length > 0) && (
+                      <div>
+                        <button
+                          onClick={() => {
+                            const key = `${ext.browser}-${ext.profile}-${ext.id}-${idx}`;
+                            setExpandedExtKey(expandedExtKey === key ? null : key);
+                          }}
+                          className="text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                        >
+                          {expandedExtKey === `${ext.browser}-${ext.profile}-${ext.id}-${idx}`
+                            ? "Hide full manifest permissions"
+                            : `Show all permissions (${ext.allPermissions.length + ext.hostPermissions.length})`}
+                        </button>
+                        {expandedExtKey === `${ext.browser}-${ext.profile}-${ext.id}-${idx}` && (
+                          <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-2.5">
+                            {ext.allPermissions.map((p) => (
+                              <span
+                                key={`p-${p}`}
+                                className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
+                              >
+                                {p}
+                              </span>
+                            ))}
+                            {ext.hostPermissions.map((h) => (
+                              <span
+                                key={`h-${h}`}
+                                className="rounded bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300"
+                              >
+                                {h}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}
