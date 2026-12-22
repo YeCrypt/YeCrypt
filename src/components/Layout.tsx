@@ -35,6 +35,7 @@ import {
   HeartPulse,
   History,
   Info,
+  Key,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -116,6 +117,7 @@ const navSections: NavSection[] = [
     title: "Developer Tools",
     items: [
       { to: "/env", label: "Env Variables", icon: FileCode2 },
+      { to: "/api-keys", label: "API Keys", icon: Key },
       { to: "/kube", label: "Kube & Docker", icon: Container },
       { to: "/code-scan", label: "Code Scanner", icon: Code2 },
       { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
@@ -801,7 +803,8 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                   );
                 }
                 setClipAlert(null);
-                navigate("/vault-items");
+                navigate("/api-keys");
+                window.dispatchEvent(new CustomEvent("yec:clipboard-guard-draft"));
               }}
               className="rounded-lg bg-cyan-400 px-3 py-1.5 font-semibold text-black hover:brightness-110"
             >

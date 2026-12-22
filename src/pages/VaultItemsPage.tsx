@@ -91,11 +91,15 @@ function defaultFields(kind: VaultItemKind): VaultItemFields {
   }
 }
 
-export function VaultItemsPage() {
+export function VaultItemsPage({ defaultKind }: { defaultKind?: VaultItemKind } = {}) {
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
   const [metaList, setMetaList] = useState<VaultItemMetadata[]>([]);
   const [unlocked, setUnlocked] = useState<Record<string, DecryptedVaultItem>>({});
-  const [filterKind, setFilterKind] = useState<VaultItemKind | "all">("all");
+  const [filterKind, setFilterKind] = useState<VaultItemKind | "all">(defaultKind ?? "all");
+
+  useEffect(() => {
+    if (defaultKind) setFilterKind(defaultKind);
+  }, [defaultKind]);
   const [search, setSearch] = useState("");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [keyPassInput, setKeyPassInput] = useState("");
@@ -139,6 +143,44 @@ export function VaultItemsPage() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const consumeClipboardDraft = useCallback(() => {
+    try {
+      const raw = sessionStorage.getItem("yec_clipboard_guard_draft");
+      if (!raw) return;
+      sessionStorage.removeItem("yec_clipboard_guard_draft");
+      const draft = JSON.parse(raw) as { kind?: string; secret?: string };
+      if (!draft.secret) return;
+      setFilterKind("api_key");
+      setEditId(null);
+      setFormTitle(draft.kind ? `${draft.kind}` : "Captured API Key");
+      setFormCategory("Clipboard Guard");
+      setFormNotes("");
+      setFormPass("");
+      setFormFields({
+        kind: "api_key",
+        service: draft.kind ?? "",
+        keyValue: draft.secret,
+        secretValue: "",
+        licenseKey: "",
+        endpoint: "",
+        environment: "production",
+        expiresAt: "",
+      });
+      if (keys.length > 0 && !selectedKeyId) {
+        setSelectedKeyId(keys[0].id);
+      }
+      setModalOpen(true);
+    } catch {
+      // ignore malformed draft
+    }
+  }, [keys, selectedKeyId]);
+
+  useEffect(() => {
+    consumeClipboardDraft();
+    window.addEventListener("yec:clipboard-guard-draft", consumeClipboardDraft);
+    return () => window.removeEventListener("yec:clipboard-guard-draft", consumeClipboardDraft);
+  }, [consumeClipboardDraft]);
 
   const handleUnlockAll = async () => {
     setError(null);

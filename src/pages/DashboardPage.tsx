@@ -30,6 +30,7 @@ import {
   HeartPulse,
   History,
   Info,
+  Key,
   KeyRound,
   Lock,
   LockKeyhole,
@@ -232,6 +233,13 @@ const quickActionGroups = [
         desc: ".env, yec shell & pipes",
         icon: FileCode2,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/api-keys",
+        title: "API Keys",
+        desc: "Tokens, secrets & licenses",
+        icon: Key,
+        accent: "text-purple-400 bg-purple-500/10",
       },
       {
         to: "/kube",

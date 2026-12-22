@@ -241,6 +241,7 @@ function AppShell() {
           <Route path="keys" element={<KeyVaultPage />} />
           <Route path="passwords" element={<PasswordVaultPage />} />
           <Route path="vault-items" element={<VaultItemsPage />} />
+          <Route path="api-keys" element={<VaultItemsPage defaultKind="api_key" />} />
           <Route path="transfer" element={<TransferPage />} />
           <Route path="rotation" element={<RotationPage />} />
           <Route path="access" element={<AccessReportPage />} />
