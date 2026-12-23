@@ -154,9 +154,15 @@ export function BackupScheduleCard() {
     setNotice(null);
     try {
       const r = await api.restoreBackupFile(path, true);
-      setNotice(
-        `Restored ${name}: ${r.passwordCount} passwords, ${r.otpCount} 2FA entries, ${r.noteCount} notes, ${r.pqcKeyCount} PQC keys, ${r.signingKeyCount} signing keys, ${r.envCount} env entries, ${r.fileCount} files.`
-      );
+      if (name.endsWith(".yec-snapshot")) {
+        setNotice(
+          `Restored locked snapshot ${name}: ${r.fileCount} encrypted vault file(s) restored. Missing files were added without overwriting existing data.`
+        );
+      } else {
+        setNotice(
+          `Restored ${name}: ${r.passwordCount} passwords, ${r.otpCount} 2FA entries, ${r.noteCount} notes, ${r.pqcKeyCount} PQC keys, ${r.signingKeyCount} signing keys, ${r.envCount} env entries, ${r.fileCount} files.`
+        );
+      }
     } catch (err) {
       setError(`Restore failed: ${String(err)}`);
     } finally {
@@ -357,7 +363,14 @@ export function BackupScheduleCard() {
               key={b.path}
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/70 bg-black/50 px-3 py-2 text-xs"
             >
-              <span className="font-mono text-zinc-300">{b.name}</span>
+              <span className="flex items-center gap-2 font-mono text-zinc-300">
+                {b.name}
+                {b.name.endsWith(".yec-snapshot") && (
+                  <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300">
+                    Locked snapshot
+                  </span>
+                )}
+              </span>
               <span className="flex items-center gap-3 text-zinc-500">
                 {formatBytes(b.size)}
                 <button
@@ -383,8 +396,7 @@ export function BackupScheduleCard() {
       )}
 
       <p className="text-[11px] leading-relaxed text-zinc-500">
-        Runs only while the app is open and the vault is unlocked. If the app was closed at the
-        scheduled time, it runs on the next start.
+        Runs while the app is open (creating an encrypted <code className="text-zinc-400">.yec-snapshot</code> if the vault is locked). If the app was closed at the scheduled time, it runs on the next start.
       </p>
 
       {error && <p className="text-xs text-rose-300">{error}</p>}

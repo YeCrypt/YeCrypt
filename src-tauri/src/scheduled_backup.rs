@@ -469,7 +469,7 @@ fn encrypt_snapshot_tar(tar_bytes: &[u8], passphrase: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn verify_snapshot_bytes(raw: &[u8], passphrase: &str) -> Result<usize> {
+fn decrypt_snapshot_tar(raw: &[u8], passphrase: &str) -> Result<Vec<u8>> {
     use chacha20poly1305::{
         aead::{Aead, KeyInit, Payload},
         XChaCha20Poly1305, XNonce,
@@ -490,9 +490,49 @@ fn verify_snapshot_bytes(raw: &[u8], passphrase: &str) -> Result<usize> {
     let pt = cipher
         .decrypt(&nonce, Payload { msg: ct, aad: &raw[..38] })
         .map_err(|_| YeCryptError::InvalidKey("Could not verify locked vault snapshot".into()))?;
+    Ok(pt)
+}
+
+fn verify_snapshot_bytes(raw: &[u8], passphrase: &str) -> Result<usize> {
+    let pt = decrypt_snapshot_tar(raw, passphrase)?;
     let mut ar = tar::Archive::new(pt.as_slice());
     let count = ar.entries().map_err(YeCryptError::from)?.count();
     Ok(count)
+}
+
+fn restore_snapshot_bytes(raw: &[u8], passphrase: &str, dest_dir: &Path, merge: bool) -> Result<usize> {
+    use std::io::Read as _;
+    let pt = decrypt_snapshot_tar(raw, passphrase)?;
+    let mut ar = tar::Archive::new(pt.as_slice());
+    let mut restored = 0usize;
+    for entry in ar.entries().map_err(YeCryptError::from)? {
+        let mut entry = entry.map_err(YeCryptError::from)?;
+        let rel = entry.path().map_err(YeCryptError::from)?.into_owned();
+        if rel.is_absolute()
+            || rel.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            continue;
+        }
+        let rel_str = rel.to_string_lossy();
+        if rel_str == FILE || rel_str.ends_with(".tmp") || rel_str.contains("threat-feeds") {
+            continue;
+        }
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let out_path = dest_dir.join(&rel);
+        if merge && out_path.exists() {
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut buf = Vec::new();
+        entry.read_to_end(&mut buf)?;
+        fs::write(&out_path, &buf)?;
+        restored += 1;
+    }
+    Ok(restored)
 }
 
 fn run_locked_snapshot(
@@ -858,7 +898,15 @@ pub fn run_restore_test(app: &AppHandle) -> Result<String> {
         let stores = Stores {
             vault: &vault, signing: &signing, notes: &notes, auth: &auth, passwords: &passwords, envs: &envs, files: &files,
         };
-        let rep = restore_test(&fs::read(&newest.path)?, &pass, Some(&stores))?;
+        let newest_bytes = fs::read(&newest.path)?;
+        if newest_bytes.starts_with(SNAPSHOT_MAGIC) || is_locked_snapshot(&newest.name) {
+            let file_count = verify_snapshot_bytes(&newest_bytes, &pass)?;
+            return Ok(format!(
+                "{file_count} encrypted vault file(s) verified in locked snapshot {}",
+                newest.name
+            ));
+        }
+        let rep = restore_test(&newest_bytes, &pass, Some(&stores))?;
         Ok(format!(
             "{} restored from {}; {} key(s) did a full round trip{}{}",
             rep.items,
@@ -1040,6 +1088,21 @@ pub async fn restore_backup_file(app: AppHandle, path: String, merge: bool) -> R
     tokio::task::spawn_blocking(move || {
         let pass = stored_passphrase()
             .ok_or_else(|| YeCryptError::InvalidKey("No backup passphrase is saved.".into()))?;
+        let raw = fs::read(&path)?;
+        if raw.starts_with(SNAPSHOT_MAGIC) || path.ends_with(LOCKED_SUFFIX) {
+            let dir = app.state::<crate::ActiveVaultPaths>().active_dir.clone();
+            let restored = restore_snapshot_bytes(&raw, &pass, &dir, merge)?;
+            return Ok(crate::backup::BackupImportResult {
+                used_saved_schedule_passphrase: true,
+                pqc_key_count: 0,
+                signing_key_count: 0,
+                note_count: 0,
+                otp_count: 0,
+                password_count: 0,
+                env_count: 0,
+                file_count: restored,
+            });
+        }
         let not_ready = || YeCryptError::InvalidPath("The vault is not ready.".into());
         let vault = app.try_state::<crate::vault::KeyVault>().ok_or_else(not_ready)?;
         let signing = app.try_state::<crate::crypto::signatures::SigningVault>().ok_or_else(not_ready)?;
@@ -1064,7 +1127,15 @@ pub async fn verify_backup_file(path: String) -> Result<BackupVerification> {
     tokio::task::spawn_blocking(move || {
         let pass = stored_passphrase()
             .ok_or_else(|| YeCryptError::InvalidKey("No backup passphrase is saved.".into()))?;
-        verify_backup_bytes(&fs::read(&path)?, &pass, None)
+        let raw = fs::read(&path)?;
+        if raw.starts_with(SNAPSHOT_MAGIC) || path.ends_with(LOCKED_SUFFIX) {
+            let count = verify_snapshot_bytes(&raw, &pass)?;
+            return Ok(BackupVerification {
+                exported_at: Utc::now().to_rfc3339(),
+                items: count,
+            });
+        }
+        verify_backup_bytes(&raw, &pass, None)
     })
     .await
     .map_err(|e| YeCryptError::PqcError(e.to_string()))?
