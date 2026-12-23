@@ -62,6 +62,7 @@ const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ 
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
 const NetworkAuditPage = lazy(() => import("./pages/NetworkAuditPage").then((m) => ({ default: m.NetworkAuditPage })));
 const FimPage = lazy(() => import("./pages/FimPage").then((m) => ({ default: m.FimPage })));
+const StartupAuditPage = lazy(() => import("./pages/StartupAuditPage").then((m) => ({ default: m.StartupAuditPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -274,6 +275,7 @@ function AppShell() {
           <Route path="browser-scan" element={<BrowserScannerPage />} />
           <Route path="network-audit" element={<NetworkAuditPage />} />
           <Route path="fim" element={<FimPage />} />
+          <Route path="startup-audit" element={<StartupAuditPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

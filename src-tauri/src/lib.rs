@@ -57,6 +57,7 @@ pub mod mini_vault;
 pub mod proximity;
 pub mod passkey;
 pub mod ssh_agent;
+pub mod startup_audit;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -279,6 +280,8 @@ pub fn run() {
             network_audit::spawn_monitor(app.handle().clone());
             app.manage(fim::FimState::load(app_data_dir.clone()));
             fim::spawn_monitor(app.handle().clone());
+            app.manage(startup_audit::StartupAuditState::load(app_data_dir.clone()));
+            startup_audit::spawn_monitor(app.handle().clone());
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -698,6 +701,11 @@ pub fn run() {
             fim::rebuild_fim_baseline,
             fim::scan_fim_now,
             fim::clear_fim_alerts,
+            startup_audit::scan_startup_persistence,
+            startup_audit::rebuild_startup_baseline,
+            startup_audit::get_startup_audit_status,
+            startup_audit::set_startup_audit_config,
+            startup_audit::clear_startup_alerts,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

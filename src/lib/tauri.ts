@@ -1819,6 +1819,122 @@ export const api = {
         datasetsUpdated: number;
       }[];
     }>("clear_browser_scan_history"),
+  scanStartupPersistence: () =>
+    tracked<{
+      scannedAt: string;
+      total: number;
+      signedValid: number;
+      unsignedOrInvalid: number;
+      entries: {
+        id: string;
+        source: string;
+        location: string;
+        name: string;
+        command: string;
+        executablePath: string | null;
+        exists: boolean;
+        blake3: string | null;
+        signatureStatus: "Valid" | "NotSigned" | "Invalid" | "Unknown";
+        signer: string | null;
+      }[];
+      status: {
+        enabled: boolean;
+        intervalSeconds: number;
+        baselineCount: number;
+        lastScanAt: string | null;
+        alerts: {
+          id: string;
+          detectedAt: string;
+          source: string;
+          name: string;
+          location: string;
+          command: string;
+          signatureStatus: string;
+        }[];
+      };
+    }>("Auditing Windows startup & persistence", "/startup-audit", "scan_startup_persistence"),
+  rebuildStartupBaseline: () =>
+    tracked<{
+      scannedAt: string;
+      total: number;
+      signedValid: number;
+      unsignedOrInvalid: number;
+      entries: {
+        id: string;
+        source: string;
+        location: string;
+        name: string;
+        command: string;
+        executablePath: string | null;
+        exists: boolean;
+        blake3: string | null;
+        signatureStatus: "Valid" | "NotSigned" | "Invalid" | "Unknown";
+        signer: string | null;
+      }[];
+      status: {
+        enabled: boolean;
+        intervalSeconds: number;
+        baselineCount: number;
+        lastScanAt: string | null;
+        alerts: {
+          id: string;
+          detectedAt: string;
+          source: string;
+          name: string;
+          location: string;
+          command: string;
+          signatureStatus: string;
+        }[];
+      };
+    }>("Rebuilding startup baseline", "/startup-audit", "rebuild_startup_baseline"),
+  getStartupAuditStatus: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        source: string;
+        name: string;
+        location: string;
+        command: string;
+        signatureStatus: string;
+      }[];
+    }>("get_startup_audit_status"),
+  setStartupAuditConfig: (enabled: boolean, intervalSeconds: number) =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        source: string;
+        name: string;
+        location: string;
+        command: string;
+        signatureStatus: string;
+      }[];
+    }>("set_startup_audit_config", { enabled, intervalSeconds }),
+  clearStartupAlerts: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        source: string;
+        name: string;
+        location: string;
+        command: string;
+        signatureStatus: string;
+      }[];
+    }>("clear_startup_alerts"),
 };
 
 export function formatBytes(bytes: number): string {

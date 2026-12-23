@@ -398,6 +398,13 @@ const quickActionGroups = [
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
+        to: "/startup-audit",
+        title: "Startup & Persistence",
+        desc: "Run keys, tasks & Authenticode",
+        icon: MonitorCheck,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
         to: "/health",
         title: "Password Health",
         desc: "Weak, reused & stale logins",
