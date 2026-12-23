@@ -39,6 +39,7 @@ pub mod heir;
 pub mod lan_peers;
 pub mod lan_sync;
 pub mod file_vault;
+pub mod fim;
 pub mod protected_items;
 pub mod trash;
 pub mod scheduled_backup;
@@ -276,6 +277,8 @@ pub fn run() {
             app.manage(notify::NotifyState::load(app_data_dir.clone()));
             app.manage(network_audit::NetworkAuditState::default());
             network_audit::spawn_monitor(app.handle().clone());
+            app.manage(fim::FimState::load(app_data_dir.clone()));
+            fim::spawn_monitor(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
             bridge_state.sync_detected();
             app.manage(bridge_state);
@@ -683,6 +686,12 @@ pub fn run() {
             network_audit::run_network_security_audit,
             network_audit::set_arp_monitor,
             network_audit::reset_gateway_pin,
+            fim::get_fim_status,
+            fim::get_default_fim_folders,
+            fim::set_fim_config,
+            fim::rebuild_fim_baseline,
+            fim::scan_fim_now,
+            fim::clear_fim_alerts,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

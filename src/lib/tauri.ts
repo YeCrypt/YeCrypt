@@ -1647,6 +1647,92 @@ export const api = {
   setArpMonitor: (enabled: boolean) =>
     invoke<boolean>("set_arp_monitor", { enabled }),
   resetGatewayPin: () => invoke<void>("reset_gateway_pin"),
+  getFimStatus: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      folders: string[];
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        kind: "created" | "modified" | "deleted";
+        path: string;
+        folder: string;
+        oldHash: string | null;
+        newHash: string | null;
+      }[];
+    }>("get_fim_status"),
+  getDefaultFimFolders: () => invoke<string[]>("get_default_fim_folders"),
+  setFimConfig: (enabled: boolean, intervalSeconds: number, folders: string[]) =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      folders: string[];
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        kind: "created" | "modified" | "deleted";
+        path: string;
+        folder: string;
+        oldHash: string | null;
+        newHash: string | null;
+      }[];
+    }>("set_fim_config", { enabled, intervalSeconds, folders }),
+  rebuildFimBaseline: () =>
+    tracked<{
+      enabled: boolean;
+      intervalSeconds: number;
+      folders: string[];
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        kind: "created" | "modified" | "deleted";
+        path: string;
+        folder: string;
+        oldHash: string | null;
+        newHash: string | null;
+      }[];
+    }>("Rebuilding FIM BLAKE3 baseline", "/fim", "rebuild_fim_baseline"),
+  scanFimNow: () =>
+    tracked<{
+      enabled: boolean;
+      intervalSeconds: number;
+      folders: string[];
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        kind: "created" | "modified" | "deleted";
+        path: string;
+        folder: string;
+        oldHash: string | null;
+        newHash: string | null;
+      }[];
+    }>("Checking file integrity (BLAKE3)", "/fim", "scan_fim_now"),
+  clearFimAlerts: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      folders: string[];
+      baselineCount: number;
+      lastScanAt: string | null;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        kind: "created" | "modified" | "deleted";
+        path: string;
+        folder: string;
+        oldHash: string | null;
+        newHash: string | null;
+      }[];
+    }>("clear_fim_alerts"),
 };
 
 export function formatBytes(bytes: number): string {

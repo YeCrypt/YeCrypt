@@ -19,6 +19,7 @@ import {
   ScanEye,
   EyeOff,
   FileCode2,
+  FileCheck2,
   FileSignature,
   Flame,
   FolderCheck,
@@ -388,6 +389,13 @@ const quickActionGroups = [
         desc: "WPA2/3, DoH DNS & ARP guard",
         icon: Wifi,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/fim",
+        title: "File Integrity Monitor",
+        desc: "BLAKE3 watchdog (.ssh, .kube)",
+        icon: FileCheck2,
+        accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/health",
