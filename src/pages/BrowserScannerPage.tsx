@@ -1465,8 +1465,7 @@ export function BrowserScannerPage() {
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-zinc-400">
                         <span>
-                          {ext.browser} ({ext.profile}) ·{" "}
-                          <span className="font-mono text-zinc-500">{ext.id}</span>
+                          {ext.browser} ({ext.profile})
                         </span>
                         <button
                           onClick={() =>
@@ -1485,6 +1484,10 @@ export function BrowserScannerPage() {
                           {ext.userTrusted ? "Trusted (undo)" : "Trust extension"}
                         </button>
                       </div>
+                    </div>
+
+                    <div className="text-[11px] text-zinc-500">
+                      ID: <span className="font-mono text-zinc-400">{ext.id}</span>
                     </div>
 
                     {ext.description && (
