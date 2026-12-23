@@ -383,6 +383,13 @@ const quickActionGroups = [
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
+        to: "/network-audit",
+        title: "Wi-Fi & Network Audit",
+        desc: "WPA2/3, DoH DNS & ARP guard",
+        icon: Wifi,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/health",
         title: "Password Health",
         desc: "Weak, reused & stale logins",

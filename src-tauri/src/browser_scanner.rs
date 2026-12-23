@@ -2394,9 +2394,9 @@ mod tests {
 
         // Dataset match test
         let mut ds = LoadedDatasets::default();
-        ds.domains.insert("evil-phish-example.org".into(), "OpenPhish".into());
+        ds.domains.insert("evil-phish-example.org".into(), ("OpenPhish".into(), "phishing".into()));
         let f5 = analyze_url("Chrome", "Default", &mk("https://login.evil-phish-example.org/auth"), &[], &ds, false).unwrap();
-        assert_eq!(f5.category, "Threat Intel Dataset");
+        assert_eq!(f5.category, "Dataset: Phishing");
 
         // Legitimate domains must NOT trigger false positives
         for legit in [

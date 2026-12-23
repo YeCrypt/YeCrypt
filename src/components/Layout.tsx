@@ -152,6 +152,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/browser-scan", label: "Browser Threat Scan", icon: Globe },
+      { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
       { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },

@@ -1599,6 +1599,54 @@ export const api = {
     }>("Auditing browser extensions", "/browser-scan", "scan_browser_extensions", {
       checkStoreStatus: checkStoreStatus ?? false,
     }),
+  runNetworkSecurityAudit: () =>
+    tracked<{
+      scannedAt: string;
+      wifi: {
+        connected: boolean;
+        interfaceName: string;
+        ssid: string;
+        bssid: string;
+        authentication: string;
+        cipher: string;
+        radioType: string;
+        signalPercent: number | null;
+        securityLevel: "secure" | "weak" | "open" | "disconnected";
+        summary: string;
+      };
+      dns: {
+        servers: string[];
+        dohConfiguredServers: string[];
+        autoDohEnabled: boolean;
+        knownEncryptedProvider: string | null;
+        status: "encrypted" | "capable" | "plaintext" | "unknown";
+        summary: string;
+      };
+      gatewayIp: string | null;
+      gatewayMac: string | null;
+      pinnedGatewayIp: string | null;
+      pinnedGatewayMac: string | null;
+      arpMonitorEnabled: boolean;
+      duplicateMacDetected: boolean;
+      arpEntries: {
+        ip: string;
+        mac: string;
+        entryType: string;
+        isGateway: boolean;
+        duplicateMac: boolean;
+      }[];
+      alerts: {
+        id: string;
+        detectedAt: string;
+        gatewayIp: string;
+        expectedMac: string;
+        observedMac: string;
+        message: string;
+      }[];
+    }>("Auditing Wi-Fi & network security", "/network-audit", "run_network_security_audit"),
+  setArpMonitor: (enabled: boolean) =>
+    invoke<boolean>("set_arp_monitor", { enabled }),
+  resetGatewayPin: () => invoke<void>("reset_gateway_pin"),
 };
 
 export function formatBytes(bytes: number): string {

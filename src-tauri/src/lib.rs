@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod license;
 pub mod lock;
 pub mod notes;
+pub mod network_audit;
 pub mod password_health;
 pub mod pwned;
 pub mod passwords;
@@ -273,6 +274,8 @@ pub fn run() {
             }
             app.manage(guest::ReadOnlyState::default());
             app.manage(notify::NotifyState::load(app_data_dir.clone()));
+            app.manage(network_audit::NetworkAuditState::default());
+            network_audit::spawn_monitor(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
             bridge_state.sync_detected();
             app.manage(bridge_state);
@@ -677,6 +680,9 @@ pub fn run() {
             browser_scanner::add_custom_online_dataset,
             browser_scanner::save_browser_scan_report,
             browser_scanner::scan_browser_extensions,
+            network_audit::run_network_security_audit,
+            network_audit::set_arp_monitor,
+            network_audit::reset_gateway_pin,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,
