@@ -279,6 +279,8 @@ pub fn run() {
             network_audit::spawn_monitor(app.handle().clone());
             app.manage(fim::FimState::load(app_data_dir.clone()));
             fim::spawn_monitor(app.handle().clone());
+            app.manage(browser_scanner::BrowserScanScheduler::load());
+            browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
             bridge_state.sync_detected();
             app.manage(bridge_state);
@@ -683,6 +685,10 @@ pub fn run() {
             browser_scanner::add_custom_online_dataset,
             browser_scanner::save_browser_scan_report,
             browser_scanner::scan_browser_extensions,
+            browser_scanner::get_browser_scan_schedule,
+            browser_scanner::set_browser_scan_schedule,
+            browser_scanner::run_scheduled_browser_scan_now,
+            browser_scanner::clear_browser_scan_history,
             network_audit::run_network_security_audit,
             network_audit::set_arp_monitor,
             network_audit::reset_gateway_pin,

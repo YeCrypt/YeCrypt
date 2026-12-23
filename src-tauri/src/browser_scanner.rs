@@ -10,8 +10,10 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
 
 use crate::error::{Result, YeCryptError};
 
@@ -1276,6 +1278,7 @@ pub fn scan_browser_histories(
 
 #[tauri::command]
 pub async fn scan_browser_history_threats(
+    app: AppHandle,
     limit_per_profile: Option<usize>,
     custom_domains: Option<Vec<String>>,
     include_heuristics: Option<bool>,
@@ -1283,9 +1286,13 @@ pub async fn scan_browser_history_threats(
     let limit = limit_per_profile.unwrap_or(5000).clamp(100, 25_000);
     let brands = custom_domains.unwrap_or_default();
     let heuristics = include_heuristics.unwrap_or(true);
-    tauri::async_runtime::spawn_blocking(move || scan_browser_histories(limit, brands, heuristics))
+    let report = tauri::async_runtime::spawn_blocking(move || scan_browser_histories(limit, brands, heuristics))
         .await
-        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+    if let Some(sched) = app.try_state::<BrowserScanScheduler>() {
+        sched.record_manual_history(&report);
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -2361,6 +2368,317 @@ pub async fn scan_browser_extensions(
         counts,
         extensions,
     })
+}
+
+// ───────────────────── Scheduled Browser Audit & History ─────────────────────
+
+const SCHEDULE_FILE: &str = "scan-schedule.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScanHistoryEntry {
+    pub id: String,
+    pub ran_at: String,
+    pub trigger: String, // "manual" | "scheduled"
+    pub urls_scanned: usize,
+    pub threats_found: usize,
+    pub new_threats: usize,
+    pub extensions_scanned: usize,
+    pub removed_extensions: usize,
+    pub datasets_updated: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserScanPersisted {
+    enabled: bool,
+    interval_hours: u64,
+    auto_update_datasets: bool,
+    check_extensions_stores: bool,
+    include_heuristics: bool,
+    last_run_at: Option<String>,
+    last_run_unix: i64,
+    seen_keys: HashSet<String>,
+    history: Vec<BrowserScanHistoryEntry>,
+}
+
+impl Default for BrowserScanPersisted {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_hours: 24,
+            auto_update_datasets: true,
+            check_extensions_stores: true,
+            include_heuristics: true,
+            last_run_at: None,
+            last_run_unix: 0,
+            seen_keys: HashSet::new(),
+            history: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScanScheduleStatus {
+    pub enabled: bool,
+    pub interval_hours: u64,
+    pub auto_update_datasets: bool,
+    pub check_extensions_stores: bool,
+    pub include_heuristics: bool,
+    pub last_run_at: Option<String>,
+    pub history: Vec<BrowserScanHistoryEntry>,
+}
+
+pub struct BrowserScanScheduler {
+    path: PathBuf,
+    inner: Mutex<BrowserScanPersisted>,
+}
+
+impl BrowserScanScheduler {
+    pub fn load() -> Self {
+        let path = feeds_dir().join(SCHEDULE_FILE);
+        let data: BrowserScanPersisted = fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        Self {
+            path,
+            inner: Mutex::new(data),
+        }
+    }
+
+    fn save_locked(&self, data: &BrowserScanPersisted) {
+        if let Some(parent) = self.path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(data) {
+            let _ = fs::write(&self.path, json);
+        }
+    }
+
+    fn status(&self) -> BrowserScanScheduleStatus {
+        let g = self.inner.lock().map(|d| d.clone()).unwrap_or_default();
+        BrowserScanScheduleStatus {
+            enabled: g.enabled,
+            interval_hours: g.interval_hours,
+            auto_update_datasets: g.auto_update_datasets,
+            check_extensions_stores: g.check_extensions_stores,
+            include_heuristics: g.include_heuristics,
+            last_run_at: g.last_run_at,
+            history: g.history,
+        }
+    }
+
+    pub fn record_manual_history(&self, report: &BrowserScanReport) {
+        if let Ok(mut g) = self.inner.lock() {
+            let mut new_threats = 0usize;
+            for f in &report.findings {
+                if f.severity == "high" || f.severity == "medium" {
+                    let key = format!("url|{}|{}", f.browser, f.url);
+                    if g.seen_keys.insert(key) {
+                        new_threats += 1;
+                    }
+                }
+            }
+            let entry = BrowserScanHistoryEntry {
+                id: format!("bhist-{}", chrono::Utc::now().timestamp_millis()),
+                ran_at: report.scanned_at.clone(),
+                trigger: "manual".into(),
+                urls_scanned: report.total_urls_scanned,
+                threats_found: report.findings.len(),
+                new_threats,
+                extensions_scanned: 0,
+                removed_extensions: 0,
+                datasets_updated: 0,
+            };
+            g.history.insert(0, entry);
+            if g.history.len() > 50 {
+                g.history.truncate(50);
+            }
+            self.save_locked(&g);
+        }
+    }
+}
+
+async fn execute_scheduled_browser_scan(app: &AppHandle, trigger: &str) -> Result<BrowserScanScheduleStatus> {
+    let (auto_update, check_stores, include_heuristics) = {
+        let sched = app
+            .try_state::<BrowserScanScheduler>()
+            .ok_or_else(|| YeCryptError::InvalidPath("Browser scan scheduler not initialized.".into()))?;
+        let g = sched.inner.lock().map_err(|_| YeCryptError::PqcError("Scheduler lock poisoned".into()))?;
+        (g.auto_update_datasets, g.check_extensions_stores, g.include_heuristics)
+    };
+
+    let mut datasets_updated = 0usize;
+    if auto_update {
+        let feeds = load_dataset_statuses_sync();
+        for ds in feeds {
+            if ds.enabled && ds.downloaded && !ds.source_url.is_empty() {
+                if update_threat_dataset(ds.id).await.is_ok() {
+                    datasets_updated += 1;
+                }
+            }
+        }
+    }
+
+    let history_report = tauri::async_runtime::spawn_blocking(move || {
+        scan_browser_histories(2500, Vec::new(), include_heuristics)
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))??;
+
+    let ext_report = scan_browser_extensions(Some(check_stores)).await?;
+
+    let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now_unix = chrono::Utc::now().timestamp();
+
+    let (new_urls, new_removed_exts, status) = {
+        let sched = app
+            .try_state::<BrowserScanScheduler>()
+            .ok_or_else(|| YeCryptError::InvalidPath("Browser scan scheduler not initialized.".into()))?;
+        let mut g = sched.inner.lock().map_err(|_| YeCryptError::PqcError("Scheduler lock poisoned".into()))?;
+
+        let mut new_urls = 0usize;
+        for f in &history_report.findings {
+            if f.severity == "high" || f.severity == "medium" {
+                let key = format!("url|{}|{}", f.browser, f.url);
+                if g.seen_keys.insert(key) {
+                    new_urls += 1;
+                }
+            }
+        }
+
+        let mut new_removed_exts = 0usize;
+        for ext in &ext_report.extensions {
+            if ext.store_status == "removed" {
+                let key = format!("removed-ext|{}|{}", ext.browser, ext.id);
+                if g.seen_keys.insert(key) {
+                    new_removed_exts += 1;
+                }
+            }
+        }
+
+        if g.seen_keys.len() > 5000 {
+            g.seen_keys.clear();
+        }
+
+        let entry = BrowserScanHistoryEntry {
+            id: format!("bhist-{}", chrono::Utc::now().timestamp_millis()),
+            ran_at: now_str.clone(),
+            trigger: trigger.into(),
+            urls_scanned: history_report.total_urls_scanned,
+            threats_found: history_report.findings.len(),
+            new_threats: new_urls,
+            extensions_scanned: ext_report.counts.total,
+            removed_extensions: ext_report.counts.removed_from_store,
+            datasets_updated,
+        };
+        g.last_run_at = Some(now_str.clone());
+        g.last_run_unix = now_unix;
+        g.history.insert(0, entry);
+        if g.history.len() > 50 {
+            g.history.truncate(50);
+        }
+        sched.save_locked(&g);
+
+        (
+            new_urls,
+            new_removed_exts,
+            BrowserScanScheduleStatus {
+                enabled: g.enabled,
+                interval_hours: g.interval_hours,
+                auto_update_datasets: g.auto_update_datasets,
+                check_extensions_stores: g.check_extensions_stores,
+                include_heuristics: g.include_heuristics,
+                last_run_at: g.last_run_at.clone(),
+                history: g.history.clone(),
+            },
+        )
+    };
+
+    if new_urls > 0 || new_removed_exts > 0 {
+        crate::notify::notify(
+            app,
+            crate::notify::Category::UnusualAccess,
+            &format!("bscan-alert:{now_unix}"),
+            "Browser Threat Alert",
+            &format!(
+                "Scheduled browser scan found {new_urls} new malicious URL(s) and {new_removed_exts} removed extension(s)."
+            ),
+        );
+    }
+
+    Ok(status)
+}
+
+pub fn spawn_scheduler(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let due = app
+            .try_state::<BrowserScanScheduler>()
+            .and_then(|s| s.inner.lock().ok().map(|g| {
+                if !g.enabled {
+                    return false;
+                }
+                let now = chrono::Utc::now().timestamp();
+                let interval_secs = (g.interval_hours.max(1) * 3600) as i64;
+                now - g.last_run_unix >= interval_secs
+            }))
+            .unwrap_or(false);
+        if due {
+            let _ = tauri::async_runtime::block_on(execute_scheduled_browser_scan(&app, "scheduled"));
+        }
+    });
+}
+
+#[tauri::command]
+pub fn get_browser_scan_schedule(state: State<'_, BrowserScanScheduler>) -> BrowserScanScheduleStatus {
+    state.status()
+}
+
+#[tauri::command]
+pub fn set_browser_scan_schedule(
+    state: State<'_, BrowserScanScheduler>,
+    enabled: bool,
+    interval_hours: u64,
+    auto_update_datasets: bool,
+    check_extensions_stores: bool,
+    include_heuristics: bool,
+) -> Result<BrowserScanScheduleStatus> {
+    let mut g = state
+        .inner
+        .lock()
+        .map_err(|_| YeCryptError::PqcError("Scheduler lock poisoned".into()))?;
+    g.enabled = enabled;
+    g.interval_hours = if interval_hours >= 168 { 168 } else { 24 };
+    g.auto_update_datasets = auto_update_datasets;
+    g.check_extensions_stores = check_extensions_stores;
+    g.include_heuristics = include_heuristics;
+    state.save_locked(&g);
+    Ok(BrowserScanScheduleStatus {
+        enabled: g.enabled,
+        interval_hours: g.interval_hours,
+        auto_update_datasets: g.auto_update_datasets,
+        check_extensions_stores: g.check_extensions_stores,
+        include_heuristics: g.include_heuristics,
+        last_run_at: g.last_run_at.clone(),
+        history: g.history.clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn run_scheduled_browser_scan_now(app: AppHandle) -> Result<BrowserScanScheduleStatus> {
+    execute_scheduled_browser_scan(&app, "scheduled").await
+}
+
+#[tauri::command]
+pub fn clear_browser_scan_history(state: State<'_, BrowserScanScheduler>) -> BrowserScanScheduleStatus {
+    if let Ok(mut g) = state.inner.lock() {
+        g.history.clear();
+        state.save_locked(&g);
+    }
+    state.status()
 }
 
 #[cfg(test)]

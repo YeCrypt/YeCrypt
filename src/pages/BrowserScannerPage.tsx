@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Copy,
@@ -27,6 +28,7 @@ import { api, formatBytes } from "../lib/tauri";
 
 type BrowserScanReport = Awaited<ReturnType<typeof api.scanBrowserHistoryThreats>>;
 type BrowserExtensionsReport = Awaited<ReturnType<typeof api.scanBrowserExtensions>>;
+type BrowserScanScheduleStatus = Awaited<ReturnType<typeof api.getBrowserScanSchedule>>;
 type ThreatDatasetStatus = Awaited<ReturnType<typeof api.listThreatDatasets>>[number];
 type SeverityFilter = "all" | "high" | "medium" | "low";
 type ExtRiskFilter = "all" | "high" | "medium" | "low" | "clean";
@@ -73,7 +75,7 @@ function formatUnixTimestamp(unix: number | null): string {
 }
 
 export function BrowserScannerPage() {
-  const [activeTab, setActiveTab] = useState<"history" | "extensions">("history");
+  const [activeTab, setActiveTab] = useState<"history" | "extensions" | "schedule">("history");
   const [limitPerProfile, setLimitPerProfile] = useState("2500");
   const [customDomainsInput, setCustomDomainsInput] = useState("");
   const [includeHeuristics, setIncludeHeuristics] = useState(true);
@@ -106,6 +108,8 @@ export function BrowserScannerPage() {
   const [updatingAll, setUpdatingAll] = useState(false);
   const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
   const [expandedExtKey, setExpandedExtKey] = useState<string | null>(null);
+  const [sched, setSched] = useState<BrowserScanScheduleStatus | null>(null);
+  const [runningScheduled, setRunningScheduled] = useState(false);
 
   const [ignoredDomains, setIgnoredDomains] = useState<string[]>(() => {
     try {
@@ -152,7 +156,40 @@ export function BrowserScannerPage() {
 
   useEffect(() => {
     refreshDatasets();
+    api
+      .getBrowserScanSchedule()
+      .then(setSched)
+      .catch(() => {});
   }, []);
+
+  const saveSchedule = async (next: {
+    enabled: boolean;
+    intervalHours: number;
+    autoUpdateDatasets: boolean;
+    checkExtensionsStores: boolean;
+    includeHeuristics: boolean;
+  }) => {
+    try {
+      const updated = await api.setBrowserScanSchedule(next);
+      setSched(updated);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const runScheduledNow = async () => {
+    setRunningScheduled(true);
+    setError(null);
+    try {
+      const updated = await api.runScheduledBrowserScanNow();
+      setSched(updated);
+      refreshDatasets();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setRunningScheduled(false);
+    }
+  };
 
   const handleUpdateDataset = async (id: string) => {
     setUpdatingId(id);
@@ -269,6 +306,7 @@ export function BrowserScannerPage() {
         includeHeuristics
       );
       setReport(res);
+      api.getBrowserScanSchedule().then(setSched).catch(() => {});
     } catch (e) {
       setError(String(e));
     } finally {
@@ -626,7 +664,7 @@ export function BrowserScannerPage() {
                 {scanning ? "Scanning browsers..." : "Scan Browser History"}
               </button>
             </>
-          ) : (
+          ) : activeTab === "extensions" ? (
             <>
               {extReport && (
                 <>
@@ -664,6 +702,15 @@ export function BrowserScannerPage() {
                 {extScanning ? "Auditing extensions..." : "Audit Extensions"}
               </button>
             </>
+          ) : (
+            <button
+              onClick={runScheduledNow}
+              disabled={runningScheduled}
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`h-4 w-4 ${runningScheduled ? "animate-spin" : ""}`} />
+              {runningScheduled ? "Running audit..." : "Run Scheduled Audit Now"}
+            </button>
           )}
         </div>
       </div>
@@ -694,6 +741,22 @@ export function BrowserScannerPage() {
           {extReport && (
             <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
               {extReport.counts.total}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setActiveTab("schedule")}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            activeTab === "schedule"
+              ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+              : "border-zinc-800/80 bg-zinc-900/50 text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          <CalendarClock className="h-3.5 w-3.5" />
+          Schedule &amp; History
+          {sched && sched.history.length > 0 && (
+            <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+              {sched.history.length}
             </span>
           )}
         </button>
@@ -1555,6 +1618,183 @@ export function BrowserScannerPage() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {activeTab === "schedule" && sched && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Automatic Browser &amp; Dataset Scan
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Runs in the background, updates enabled Threat Intelligence Datasets, and notifies only when new malicious URLs or removed store extensions are detected.
+                </p>
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                Last scheduled run: <span className="font-mono text-zinc-300">{sched.lastRunAt ?? "Never"}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sched.enabled}
+                  onChange={(e) =>
+                    void saveSchedule({
+                      enabled: e.target.checked,
+                      intervalHours: sched.intervalHours,
+                      autoUpdateDatasets: sched.autoUpdateDatasets,
+                      checkExtensionsStores: sched.checkExtensionsStores,
+                      includeHeuristics: sched.includeHeuristics,
+                    })
+                  }
+                  className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                />
+                Enable automatic scheduled scans
+              </label>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-zinc-400">Frequency:</span>
+                <div className="min-w-160px">
+                  <Select
+                    value={String(sched.intervalHours)}
+                    onChange={(e) =>
+                      void saveSchedule({
+                        enabled: sched.enabled,
+                        intervalHours: Number(e.target.value),
+                        autoUpdateDatasets: sched.autoUpdateDatasets,
+                        checkExtensionsStores: sched.checkExtensionsStores,
+                        includeHeuristics: sched.includeHeuristics,
+                      })
+                    }
+                  >
+                    <option value="24">Daily (24h)</option>
+                    <option value="168">Weekly (7 days)</option>
+                  </Select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1 border-t border-zinc-800/70">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sched.autoUpdateDatasets}
+                  onChange={(e) =>
+                    void saveSchedule({
+                      enabled: sched.enabled,
+                      intervalHours: sched.intervalHours,
+                      autoUpdateDatasets: e.target.checked,
+                      checkExtensionsStores: sched.checkExtensionsStores,
+                      includeHeuristics: sched.includeHeuristics,
+                    })
+                  }
+                  className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                />
+                Auto-update datasets before scan
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sched.checkExtensionsStores}
+                  onChange={(e) =>
+                    void saveSchedule({
+                      enabled: sched.enabled,
+                      intervalHours: sched.intervalHours,
+                      autoUpdateDatasets: sched.autoUpdateDatasets,
+                      checkExtensionsStores: e.target.checked,
+                      includeHeuristics: sched.includeHeuristics,
+                    })
+                  }
+                  className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                />
+                Check official stores for removed extensions
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sched.includeHeuristics}
+                  onChange={(e) =>
+                    void saveSchedule({
+                      enabled: sched.enabled,
+                      intervalHours: sched.intervalHours,
+                      autoUpdateDatasets: sched.autoUpdateDatasets,
+                      checkExtensionsStores: sched.checkExtensionsStores,
+                      includeHeuristics: e.target.checked,
+                    })
+                  }
+                  className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                />
+                Include heuristic URL checks
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-zinc-100">
+                Scan History ({sched.history.length})
+              </h3>
+              {sched.history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void api.clearBrowserScanHistory().then(setSched)}
+                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  Clear History
+                </button>
+              )}
+            </div>
+
+            {sched.history.length === 0 ? (
+              <p className="py-6 text-center text-xs text-zinc-500">
+                No browser scans recorded yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {sched.history.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                          h.trigger === "scheduled"
+                            ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-300"
+                            : "border-zinc-700 bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {h.trigger}
+                      </span>
+                      <span className="font-mono text-zinc-300">{h.ranAt}</span>
+                      <span className="text-zinc-500">
+                        {h.urlsScanned.toLocaleString()} URLs · {h.threatsFound} findings
+                      </span>
+                      {h.newThreats > 0 && (
+                        <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] text-rose-300">
+                          {h.newThreats} new
+                        </span>
+                      )}
+                      {h.removedExtensions > 0 && (
+                        <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] text-rose-300">
+                          {h.removedExtensions} removed ext(s)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {h.extensionsScanned > 0 ? `${h.extensionsScanned} exts · ` : ""}
+                      {h.datasetsUpdated > 0 ? `${h.datasetsUpdated} feeds updated` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

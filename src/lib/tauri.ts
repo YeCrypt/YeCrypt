@@ -1733,6 +1733,92 @@ export const api = {
         newHash: string | null;
       }[];
     }>("clear_fim_alerts"),
+  getBrowserScanSchedule: () =>
+    invoke<{
+      enabled: boolean;
+      intervalHours: number;
+      autoUpdateDatasets: boolean;
+      checkExtensionsStores: boolean;
+      includeHeuristics: boolean;
+      lastRunAt: string | null;
+      history: {
+        id: string;
+        ranAt: string;
+        trigger: "manual" | "scheduled";
+        urlsScanned: number;
+        threatsFound: number;
+        newThreats: number;
+        extensionsScanned: number;
+        removedExtensions: number;
+        datasetsUpdated: number;
+      }[];
+    }>("get_browser_scan_schedule"),
+  setBrowserScanSchedule: (params: {
+    enabled: boolean;
+    intervalHours: number;
+    autoUpdateDatasets: boolean;
+    checkExtensionsStores: boolean;
+    includeHeuristics: boolean;
+  }) =>
+    invoke<{
+      enabled: boolean;
+      intervalHours: number;
+      autoUpdateDatasets: boolean;
+      checkExtensionsStores: boolean;
+      includeHeuristics: boolean;
+      lastRunAt: string | null;
+      history: {
+        id: string;
+        ranAt: string;
+        trigger: "manual" | "scheduled";
+        urlsScanned: number;
+        threatsFound: number;
+        newThreats: number;
+        extensionsScanned: number;
+        removedExtensions: number;
+        datasetsUpdated: number;
+      }[];
+    }>("set_browser_scan_schedule", params),
+  runScheduledBrowserScanNow: () =>
+    tracked<{
+      enabled: boolean;
+      intervalHours: number;
+      autoUpdateDatasets: boolean;
+      checkExtensionsStores: boolean;
+      includeHeuristics: boolean;
+      lastRunAt: string | null;
+      history: {
+        id: string;
+        ranAt: string;
+        trigger: "manual" | "scheduled";
+        urlsScanned: number;
+        threatsFound: number;
+        newThreats: number;
+        extensionsScanned: number;
+        removedExtensions: number;
+        datasetsUpdated: number;
+      }[];
+    }>("Running scheduled browser audit", "/browser-scan", "run_scheduled_browser_scan_now"),
+  clearBrowserScanHistory: () =>
+    invoke<{
+      enabled: boolean;
+      intervalHours: number;
+      autoUpdateDatasets: boolean;
+      checkExtensionsStores: boolean;
+      includeHeuristics: boolean;
+      lastRunAt: string | null;
+      history: {
+        id: string;
+        ranAt: string;
+        trigger: "manual" | "scheduled";
+        urlsScanned: number;
+        threatsFound: number;
+        newThreats: number;
+        extensionsScanned: number;
+        removedExtensions: number;
+        datasetsUpdated: number;
+      }[];
+    }>("clear_browser_scan_history"),
 };
 
 export function formatBytes(bytes: number): string {
