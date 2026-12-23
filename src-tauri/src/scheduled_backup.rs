@@ -34,7 +34,11 @@ const FILE: &str = "backup_schedule.json";
 const CREDENTIAL_TARGET: &str = "YeCrypt/ScheduledBackup";
 const NAME_PREFIX: &str = "yecrypt-backup-";
 const NAME_SUFFIX: &str = ".yec-backup";
+const LOCKED_PREFIX: &str = "yecrypt-locked-";
+const LOCKED_SUFFIX: &str = ".yec-snapshot";
+const SNAPSHOT_MAGIC: &[u8; 4] = b"YECS";
 const CLOUD_NAME: &str = "yecrypt-vault-backup.yec-backup";
+const CLOUD_LOCKED_NAME: &str = "yecrypt-vault-locked.yec-snapshot";
 /// After a failed run, wait this long before trying again.
 const RETRY_AFTER_FAILURE_MIN: i64 = 15;
 
@@ -381,7 +385,161 @@ pub fn restore_test(raw: &[u8], passphrase: &str, live: Option<&Stores>) -> Resu
 }
 
 fn is_ours(name: &str) -> bool {
-    name.starts_with(NAME_PREFIX) && name.ends_with(NAME_SUFFIX)
+    (name.starts_with(NAME_PREFIX) && name.ends_with(NAME_SUFFIX))
+        || (name.starts_with(LOCKED_PREFIX) && name.ends_with(LOCKED_SUFFIX))
+}
+
+fn is_locked_snapshot(name: &str) -> bool {
+    name.starts_with(LOCKED_PREFIX) && name.ends_with(LOCKED_SUFFIX)
+}
+
+fn prune_locked_backups(folder: &Path, keep: u32) -> Result<usize> {
+    let mut names: Vec<String> = fs::read_dir(folder)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| is_locked_snapshot(n))
+        .collect();
+    names.sort();
+    let excess = names.len().saturating_sub(keep.max(1) as usize);
+    for n in &names[..excess] {
+        fs::remove_file(folder.join(n))?;
+    }
+    Ok(excess)
+}
+
+fn locked_dir_fingerprint(dir: &Path) -> Result<(String, usize)> {
+    let mut hasher = Sha3_256::new();
+    let mut entries: Vec<PathBuf> = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| {
+            let s = p.to_string_lossy();
+            !s.ends_with(".tmp") && !s.contains("threat-feeds")
+        })
+        .collect();
+    entries.sort();
+    let count = entries.len();
+    for p in entries {
+        if let Ok(rel) = p.strip_prefix(dir) {
+            hasher.update(rel.to_string_lossy().as_bytes());
+        }
+        if let Ok(bytes) = fs::read(&p) {
+            hasher.update((bytes.len() as u64).to_le_bytes());
+            hasher.update(&bytes);
+        }
+    }
+    Ok((hex::encode(hasher.finalize()), count))
+}
+
+fn encrypt_snapshot_tar(tar_bytes: &[u8], passphrase: &str) -> Result<Vec<u8>> {
+    use chacha20poly1305::{
+        aead::{Aead, KeyInit, Payload},
+        XChaCha20Poly1305, XNonce,
+    };
+    use rand::rngs::SysRng;
+    use rand_core::{Rng as _, UnwrapErr};
+
+    let mut salt = [0u8; 32];
+    let mut nonce_bytes = [0u8; 24];
+    let mut rng = UnwrapErr(SysRng);
+    rng.fill_bytes(&mut salt);
+    rng.fill_bytes(&mut nonce_bytes);
+
+    let key = crate::crypto::kdf::derive_argon2id(passphrase, &salt, 65536, 3, 1)?;
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let nonce = XNonce::try_from(&nonce_bytes[..])
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
+    let mut aad = Vec::with_capacity(6 + 32);
+    aad.extend_from_slice(SNAPSHOT_MAGIC);
+    aad.extend_from_slice(&1u16.to_le_bytes());
+    aad.extend_from_slice(&salt);
+    let ct = cipher
+        .encrypt(&nonce, Payload { msg: tar_bytes, aad: &aad })
+        .map_err(|_| YeCryptError::InvalidKey("Failed to encrypt locked vault snapshot".into()))?;
+
+    let mut out = Vec::with_capacity(4 + 2 + 32 + 24 + ct.len());
+    out.extend_from_slice(SNAPSHOT_MAGIC);
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+fn verify_snapshot_bytes(raw: &[u8], passphrase: &str) -> Result<usize> {
+    use chacha20poly1305::{
+        aead::{Aead, KeyInit, Payload},
+        XChaCha20Poly1305, XNonce,
+    };
+
+    let header_len = 4 + 2 + 32 + 24;
+    if raw.len() < header_len + 16 || &raw[..4] != SNAPSHOT_MAGIC {
+        return Err(YeCryptError::InvalidFormat("Invalid .yec-snapshot file".into()));
+    }
+    let mut salt = [0u8; 32];
+    salt.copy_from_slice(&raw[6..38]);
+    let nonce_bytes = &raw[38..62];
+    let ct = &raw[62..];
+    let key = crate::crypto::kdf::derive_argon2id(passphrase, &salt, 65536, 3, 1)?;
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let nonce = XNonce::try_from(nonce_bytes)
+        .map_err(|_| YeCryptError::InvalidFormat("Invalid nonce".into()))?;
+    let pt = cipher
+        .decrypt(&nonce, Payload { msg: ct, aad: &raw[..38] })
+        .map_err(|_| YeCryptError::InvalidKey("Could not verify locked vault snapshot".into()))?;
+    let mut ar = tar::Archive::new(pt.as_slice());
+    let count = ar.entries().map_err(YeCryptError::from)?.count();
+    Ok(count)
+}
+
+fn run_locked_snapshot(
+    dir: &Path,
+    folder: Option<&Path>,
+    keep: u32,
+    passphrase: &str,
+    now: DateTime<Utc>,
+) -> Result<(Option<PathBuf>, Vec<u8>, usize, usize)> {
+    let mut entries: Vec<PathBuf> = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| {
+            let s = p.to_string_lossy();
+            !s.ends_with(".tmp") && !s.contains("threat-feeds")
+        })
+        .collect();
+    entries.sort();
+    if entries.is_empty() {
+        return Err(YeCryptError::InvalidKey("The vault directory is empty.".into()));
+    }
+
+    let mut builder = tar::Builder::new(Vec::new());
+    for p in &entries {
+        if let Ok(rel) = p.strip_prefix(dir) {
+            let _ = builder.append_path_with_name(p, rel);
+        }
+    }
+    let tar_bytes = builder.into_inner()?;
+    let enc_bytes = encrypt_snapshot_tar(&tar_bytes, passphrase)?;
+    let file_count = verify_snapshot_bytes(&enc_bytes, passphrase)?;
+
+    let (dest, pruned) = match folder {
+        Some(f) => {
+            fs::create_dir_all(f)?;
+            let name = format!("{LOCKED_PREFIX}{}{LOCKED_SUFFIX}", now.format("%Y%m%d-%H%M%S"));
+            let path = f.join(name);
+            fs::write(&path, &enc_bytes)?;
+            let pruned = prune_locked_backups(f, keep)?;
+            (Some(path), pruned)
+        }
+        None => (None, 0),
+    };
+    Ok((dest, enc_bytes, file_count, pruned))
 }
 
 /// Deletes the oldest backups of ours beyond `keep`. Files with other names are never touched.
@@ -499,7 +657,9 @@ impl BackupScheduler {
         f(&mut g);
         let json = serde_json::to_string_pretty(&*g)
             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
-        crate::at_rest::write(&self.path, json)?;
+        if self.path.parent().is_some_and(crate::at_rest::vault_available) {
+            crate::at_rest::write(&self.path, json)?;
+        }
         Ok(g.clone())
     }
 }
@@ -562,12 +722,52 @@ pub fn run_now_opts(app: &AppHandle, force: bool) -> Result<String> {
 fn run_now_inner(app: &AppHandle, sched: &BackupScheduler, force: bool) -> Result<String> {
     let cfg = sched.get();
     let dir = app.state::<crate::ActiveVaultPaths>().active_dir.clone();
-    if !crate::at_rest::vault_available(&dir) {
-        return Err(YeCryptError::InvalidKey("The vault is locked; unlock it to run a backup.".into()));
-    }
     let pass = stored_passphrase().ok_or_else(|| {
         YeCryptError::InvalidKey("No backup passphrase is saved. Set one in the schedule.".into())
     })?;
+
+    // If the vault is locked at rest, back up the encrypted vault files as a verified snapshot
+    // instead of failing.
+    if !crate::at_rest::vault_available(&dir) {
+        let (digest, _) = locked_dir_fingerprint(&dir)?;
+        let prev_digest = cfg.backed_up.get("__locked_digest__");
+        let have_previous = prev_digest.is_some()
+            && cfg.last_success_at.is_some()
+            && cfg.last_file.as_deref().map_or(cfg.folder.is_none(), |f| Path::new(f).is_file());
+        if !force && have_previous && prev_digest == Some(&digest) {
+            return Ok("No changes since the last backup, nothing to do".to_string());
+        }
+
+        let folder = cfg.folder.as_deref().map(Path::new);
+        let (file, bytes, count, pruned) =
+            run_locked_snapshot(&dir, folder, cfg.keep, &pass, Utc::now())?;
+        let mut parts = vec![format!(
+            "Locked vault snapshot ({count} encrypted files), verified by reopening it{}",
+            if pruned > 0 { format!(", {pruned} old removed") } else { String::new() }
+        )];
+        if let (Some(provider), Some(cloud)) = (cfg.cloud_provider, app.try_state::<CloudSyncStore>()) {
+            let store = (*cloud).clone();
+            let item = upload_bytes_to_cloud(&store, provider, CLOUD_LOCKED_NAME, bytes)
+                .map_err(|e| YeCryptError::InvalidKey(format!("Saved locally, but the cloud upload failed: {e}")))?;
+            parts.push(format!("uploaded to {} ({} bytes)", provider.label(), item.size));
+        }
+        let message = parts.join("; ");
+        let _ = sched.update(|c| {
+            c.backed_up.insert("__locked_digest__".into(), digest);
+            if let Some(f) = &file {
+                c.last_file = Some(f.display().to_string());
+            }
+        });
+        if let Some(h) = app.try_state::<OperationHistory>() {
+            let target = file
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| CLOUD_LOCKED_NAME.to_string());
+            h.record("Scheduled Backup (Locked)", &target, file.as_ref().and_then(|p| p.to_str()), &message);
+        }
+        return Ok(message);
+    }
 
     let missing = || YeCryptError::InvalidKey("The vault is not loaded yet.".into());
     let vault = app.try_state::<KeyVault>().ok_or_else(missing)?;
@@ -698,19 +898,19 @@ pub fn run_restore_test(app: &AppHandle) -> Result<String> {
 }
 
 /// Background loop: checks every 30 s whether a backup is due.
-/// Waits quietly while the vault is locked so a due backup runs as soon as the user unlocks.
 pub fn spawn_runner(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(30));
-        let Some(paths) = app.try_state::<crate::ActiveVaultPaths>() else { continue };
-        if !crate::at_rest::vault_available(&paths.active_dir) {
-            continue;
-        }
         let Some(sched) = app.try_state::<BackupScheduler>() else { continue };
         let cfg = sched.get();
         if cfg.is_due(Utc::now()) {
             let _ = run_now_opts(&app, false);
-        } else if cfg.restore_test_due(Utc::now()) && !sched.running.load(Ordering::SeqCst) {
+        } else if cfg.restore_test_due(Utc::now())
+            && !sched.running.load(Ordering::SeqCst)
+            && app
+                .try_state::<crate::ActiveVaultPaths>()
+                .is_some_and(|p| crate::at_rest::vault_available(&p.active_dir))
+        {
             let _ = run_restore_test(&app);
         }
     });
