@@ -698,9 +698,14 @@ pub fn run_restore_test(app: &AppHandle) -> Result<String> {
 }
 
 /// Background loop: checks every 30 s whether a backup is due.
+/// Waits quietly while the vault is locked so a due backup runs as soon as the user unlocks.
 pub fn spawn_runner(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(30));
+        let Some(paths) = app.try_state::<crate::ActiveVaultPaths>() else { continue };
+        if !crate::at_rest::vault_available(&paths.active_dir) {
+            continue;
+        }
         let Some(sched) = app.try_state::<BackupScheduler>() else { continue };
         let cfg = sched.get();
         if cfg.is_due(Utc::now()) {
