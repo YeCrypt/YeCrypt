@@ -455,12 +455,6 @@ export function PasswordVaultPage() {
       {showForm && (
       <Modal title={editingId ? "Edit Encrypted Login" : "New Encrypted Login"} wide onClose={resetForm}>
       <form onSubmit={handleSave} className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-            {editingId ? "Edit Encrypted Login" : "New Encrypted Login"}
-          </h3>
-        </div>
-
         <div className="grid gap-3 md:grid-cols-3">
           <input
             type="text"
