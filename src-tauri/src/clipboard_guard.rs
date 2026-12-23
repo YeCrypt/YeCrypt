@@ -49,6 +49,7 @@ struct GuardInner {
     pending_detected_instant: Option<Instant>,
     last_seq: u32,
     ignored_hashes: Vec<u64>,
+    last_crypto: Option<(String, String, Instant)>,
 }
 
 impl Default for GuardInner {
@@ -63,6 +64,7 @@ impl Default for GuardInner {
             pending_detected_instant: None,
             last_seq: current_clipboard_seq(),
             ignored_hashes: Vec::new(),
+            last_crypto: None,
         }
     }
 }
@@ -166,6 +168,61 @@ impl ClipboardGuardState {
             };
             if is_ignored {
                 continue;
+            }
+
+            // Check for Crypto Clipper hijacking (BTC/ETH/SOL address silently swapped)
+            if let Some(chain) = classify_crypto_address(&text) {
+                let trimmed_addr = text.trim().to_string();
+                let hijack_info = {
+                    let Ok(mut guard) = inner_ref.lock() else {
+                        continue;
+                    };
+                    let mut hijacked: Option<(String, String)> = None;
+                    if let Some((prev_chain, prev_addr, prev_at)) = &guard.last_crypto {
+                        if prev_chain == chain
+                            && prev_addr != &trimmed_addr
+                            && prev_at.elapsed() <= Duration::from_secs(12)
+                        {
+                            hijacked = Some((prev_addr.clone(), trimmed_addr.clone()));
+                        }
+                    }
+                    guard.last_crypto = Some((chain.to_string(), trimmed_addr.clone(), Instant::now()));
+                    hijacked
+                };
+
+                if let Some((orig, swapped)) = hijack_info {
+                    let kind_label = format!("Crypto Clipper Hijack ({chain})");
+                    let preview = format!("{} -> {}", mask_preview(&orig), mask_preview(&swapped));
+                    let alert = {
+                        let Ok(mut guard) = inner_ref.lock() else {
+                            continue;
+                        };
+                        guard.alerts_count += 1;
+                        let a = ClipboardGuardAlert {
+                            id: format!("cg_clip_{}", chrono::Utc::now().timestamp_millis()),
+                            kind: kind_label.clone(),
+                            preview: preview.clone(),
+                            detected_at: chrono::Utc::now().to_rfc3339(),
+                            auto_clear_seconds: 0,
+                            cleared: false,
+                        };
+                        guard.pending_alert = Some(a.clone());
+                        guard.pending_secret = None;
+                        guard.pending_detected_instant = None;
+                        a
+                    };
+                    let _ = app.emit("clipboard-guard-alert", Some(alert));
+                    crate::notify::notify(
+                        &app,
+                        crate::notify::Category::UnusualAccess,
+                        &format!("clipper:{chain}:{swapped}"),
+                        "Possible Crypto Clipper Detected!",
+                        &format!(
+                            "A copied {chain} address was silently replaced in your clipboard ({preview}). Do NOT paste without verifying!"
+                        ),
+                    );
+                    continue;
+                }
             }
 
             if let Some(kind) = classify_sensitive_clipboard(&text) {
@@ -381,6 +438,186 @@ pub fn classify_sensitive_clipboard(raw: &str) -> Option<&'static str> {
     {
         return Some("Seed / Recovery Phrase");
     }
+    if is_valid_iban(t) {
+        return Some("IBAN Bank Account");
+    }
+    if is_valid_us_ssn(t) {
+        return Some("US SSN");
+    }
+    if is_valid_cpf(t) {
+        return Some("Tax ID (CPF)");
+    }
+    if is_valid_cnpj(t) {
+        return Some("Business Tax ID (CNPJ)");
+    }
+    if is_valid_credit_card(t) {
+        return Some("Credit Card Number");
+    }
+    None
+}
+
+fn is_valid_iban(raw: &str) -> bool {
+    let cleaned: String = raw.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if !(15..=34).contains(&cleaned.len()) {
+        return false;
+    }
+    let bytes = cleaned.as_bytes();
+    if !(bytes[0].is_ascii_uppercase()
+        && bytes[1].is_ascii_uppercase()
+        && bytes[2].is_ascii_digit()
+        && bytes[3].is_ascii_digit())
+    {
+        return false;
+    }
+    if !cleaned.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    // ISO 13616 mod-97 check: move first 4 chars to end, letters A-Z -> 10..35
+    let mut rem: u32 = 0;
+    for ch in cleaned[4..].chars().chain(cleaned[..4].chars()) {
+        if let Some(d) = ch.to_digit(10) {
+            rem = (rem * 10 + d) % 97;
+        } else if ch.is_ascii_alphabetic() {
+            let val = (ch.to_ascii_uppercase() as u32) - ('A' as u32) + 10;
+            rem = (rem * 100 + val) % 97;
+        } else {
+            return false;
+        }
+    }
+    rem == 1
+}
+
+fn is_valid_us_ssn(raw: &str) -> bool {
+    // Require standard XXX-XX-XXXX formatting to avoid false positives on arbitrary 9-digit numbers
+    let b = raw.as_bytes();
+    if b.len() != 11 || b[3] != b'-' || b[6] != b'-' {
+        return false;
+    }
+    if !raw.chars().enumerate().all(|(i, c)| i == 3 || i == 6 || c.is_ascii_digit()) {
+        return false;
+    }
+    let area: u32 = raw[0..3].parse().unwrap_or(0);
+    let group: u32 = raw[4..6].parse().unwrap_or(0);
+    let serial: u32 = raw[7..11].parse().unwrap_or(0);
+    area != 0 && area != 666 && area < 900 && group != 0 && serial != 0
+}
+
+fn is_valid_cpf(raw: &str) -> bool {
+    if !raw.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-') {
+        return false;
+    }
+    let digits: Vec<u32> = raw.chars().filter_map(|c| c.to_digit(10)).collect();
+    if digits.len() != 11 || digits.iter().all(|&d| d == digits[0]) {
+        return false;
+    }
+    let sum1: u32 = (0..9).map(|i| digits[i] * (10 - i as u32)).sum();
+    let d1 = ((sum1 * 10) % 11) % 10;
+    if d1 != digits[9] {
+        return false;
+    }
+    let sum2: u32 = (0..10).map(|i| digits[i] * (11 - i as u32)).sum();
+    let d2 = ((sum2 * 10) % 11) % 10;
+    d2 == digits[10]
+}
+
+fn is_valid_cnpj(raw: &str) -> bool {
+    if !raw.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-' || c == '/') {
+        return false;
+    }
+    let digits: Vec<u32> = raw.chars().filter_map(|c| c.to_digit(10)).collect();
+    if digits.len() != 14 || digits.iter().all(|&d| d == digits[0]) {
+        return false;
+    }
+    const W1: [u32; 12] = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const W2: [u32; 13] = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let sum1: u32 = (0..12).map(|i| digits[i] * W1[i]).sum();
+    let d1 = if sum1 % 11 < 2 { 0 } else { 11 - (sum1 % 11) };
+    if d1 != digits[12] {
+        return false;
+    }
+    let sum2: u32 = (0..13).map(|i| digits[i] * W2[i]).sum();
+    let d2 = if sum2 % 11 < 2 { 0 } else { 11 - (sum2 % 11) };
+    d2 == digits[13]
+}
+
+fn is_valid_credit_card(raw: &str) -> bool {
+    if !raw.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
+        return false;
+    }
+    let digits: Vec<u32> = raw.chars().filter_map(|c| c.to_digit(10)).collect();
+    if !(13..=19).contains(&digits.len()) || digits.iter().all(|&d| d == digits[0]) {
+        return false;
+    }
+    // Check common card network prefixes (Visa, Mastercard, Amex, Discover, JCB, Diners)
+    let first1 = digits[0];
+    let first2 = digits[0] * 10 + digits[1];
+    let first4 = digits[0] * 1000 + digits[1] * 100 + digits[2] * 10 + digits[3];
+    let known_iin = first1 == 4
+        || (51..=55).contains(&first2)
+        || (2221..=2720).contains(&first4)
+        || first2 == 34
+        || first2 == 37
+        || first2 == 35
+        || first2 == 65
+        || first4 == 6011;
+    if !known_iin {
+        return false;
+    }
+    // Luhn check
+    let mut sum = 0u32;
+    let mut dbl = false;
+    for &d in digits.iter().rev() {
+        let mut v = d;
+        if dbl {
+            v *= 2;
+            if v > 9 {
+                v -= 9;
+            }
+        }
+        sum += v;
+        dbl = !dbl;
+    }
+    sum % 10 == 0
+}
+
+pub fn classify_crypto_address(raw: &str) -> Option<&'static str> {
+    let t = raw.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) {
+        return None;
+    }
+    // Ethereum / EVM: 0x + 40 hex chars
+    if (t.starts_with("0x") || t.starts_with("0X"))
+        && t.len() == 42
+        && t[2..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Some("ETH");
+    }
+    // Bitcoin Bech32 (bc1q / bc1p)
+    let lower = t.to_ascii_lowercase();
+    if (lower.starts_with("bc1q") || lower.starts_with("bc1p"))
+        && (42..=62).contains(&lower.len())
+        && lower[4..].chars().all(|c| "qpzry9x8gf2tvdw0s3jn54khce6mua7l".contains(c))
+    {
+        return Some("BTC");
+    }
+    // Base58 helper (no 0, O, I, l)
+    let is_base58 = |s: &str| {
+        s.chars()
+            .all(|c| c.is_ascii_alphanumeric() && !matches!(c, '0' | 'O' | 'I' | 'l'))
+    };
+    // Bitcoin Legacy / P2SH
+    if (t.starts_with('1') || t.starts_with('3')) && (26..=35).contains(&t.len()) && is_base58(t) {
+        return Some("BTC");
+    }
+    // Solana: Base58, 32..=44 chars, contains both digits and mixed-case letters to avoid random words
+    if (32..=44).contains(&t.len())
+        && is_base58(t)
+        && t.chars().any(|c| c.is_ascii_digit())
+        && t.chars().any(|c| c.is_ascii_uppercase())
+        && t.chars().any(|c| c.is_ascii_lowercase())
+    {
+        return Some("SOL");
+    }
     None
 }
 
@@ -497,5 +734,23 @@ mod tests {
             Some("Seed / Recovery Phrase")
         );
         assert_eq!(classify_sensitive_clipboard("hello normal clipboard text"), None);
+        assert_eq!(classify_sensitive_clipboard("DE89 3704 0044 0532 0130 00"), Some("IBAN Bank Account"));
+        assert_eq!(classify_sensitive_clipboard("123-45-6789"), Some("US SSN"));
+        assert_eq!(classify_sensitive_clipboard("52998224725"), Some("Tax ID (CPF)"));
+        assert_eq!(classify_sensitive_clipboard("11.222.333/0001-81"), Some("Business Tax ID (CNPJ)"));
+        assert_eq!(classify_sensitive_clipboard("4532 0151 1283 0366"), Some("Credit Card Number"));
+        assert_eq!(classify_sensitive_clipboard("4532 0151 1283 0367"), None); // invalid Luhn
+        assert_eq!(
+            classify_crypto_address("0x742d35Cc6634C0532925a3b844Bc454e4438f44e"),
+            Some("ETH")
+        );
+        assert_eq!(
+            classify_crypto_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+            Some("BTC")
+        );
+        assert_eq!(
+            classify_crypto_address("9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"),
+            Some("SOL")
+        );
     }
 }

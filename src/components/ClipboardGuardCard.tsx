@@ -35,7 +35,7 @@ export function ClipboardGuardCard() {
           <div>
             <h3 className="text-sm font-semibold text-white">Clipboard Guard</h3>
             <p className="text-xs text-zinc-400">
-              Detects accidentally copied API tokens, private keys, JWTs or seed phrases and auto-clears the clipboard.
+              Detects copied API tokens, private keys, JWTs, seed phrases, credit cards (Luhn), IBANs, national/tax IDs, and BTC/ETH/SOL clipboard hijacking (clipper attacks).
             </p>
           </div>
         </div>
