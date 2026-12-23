@@ -1447,7 +1447,7 @@ export interface MiniVaultLockState {
   masterLockEnabled: boolean;
 }
 
-export type VaultItemKind = "card" | "document" | "api_key" | "identity";
+export type VaultItemKind = "card" | "document" | "api_key" | "identity" | "crypto_address";
 
 export type VaultItemFields =
   | {
@@ -1492,6 +1492,15 @@ export type VaultItemFields =
       state: string;
       postalCode: string;
       country: string;
+    }
+  | {
+      kind: "crypto_address";
+      network: string;
+      symbol: string;
+      address: string;
+      memoTag: string;
+      walletLabel: string;
+      explorerUrl: string;
     };
 
 export interface VaultItemMetadata {

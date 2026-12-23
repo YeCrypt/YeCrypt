@@ -33,6 +33,7 @@ pub enum VaultItemKind {
     Document,
     ApiKey,
     Identity,
+    CryptoAddress,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +109,20 @@ pub enum VaultItemFields {
         #[serde(default)]
         country: String,
     },
+    CryptoAddress {
+        #[serde(default)]
+        network: String,
+        #[serde(default)]
+        symbol: String,
+        #[serde(default)]
+        address: String,
+        #[serde(default, rename = "memoTag")]
+        memo_tag: String,
+        #[serde(default, rename = "walletLabel")]
+        wallet_label: String,
+        #[serde(default, rename = "explorerUrl")]
+        explorer_url: String,
+    },
 }
 
 impl VaultItemFields {
@@ -117,6 +132,7 @@ impl VaultItemFields {
             VaultItemFields::Document { .. } => VaultItemKind::Document,
             VaultItemFields::ApiKey { .. } => VaultItemKind::ApiKey,
             VaultItemFields::Identity { .. } => VaultItemKind::Identity,
+            VaultItemFields::CryptoAddress { .. } => VaultItemKind::CryptoAddress,
         }
     }
 }

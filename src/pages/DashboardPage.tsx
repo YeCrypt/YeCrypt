@@ -157,7 +157,7 @@ const quickActionGroups = [
       {
         to: "/vault-items",
         title: "Cards & IDs",
-        desc: "Cards, passports & identities",
+        desc: "Cards, IDs, identities & crypto",
         icon: CreditCard,
         accent: "text-emerald-400 bg-emerald-500/10",
       },

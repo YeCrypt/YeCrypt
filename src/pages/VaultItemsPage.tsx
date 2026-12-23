@@ -15,6 +15,7 @@ import {
   Trash2,
   Unlock,
   UserCheck,
+  Wallet,
   X,
 } from "lucide-react";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
@@ -37,6 +38,7 @@ const KIND_META: Record<
   document: { label: "Documents", short: "Document", icon: FileBadge2, color: "text-amber-400 bg-amber-500/10" },
   api_key: { label: "API Keys & Licenses", short: "API Key", icon: Key, color: "text-purple-400 bg-purple-500/10" },
   identity: { label: "Identities", short: "Identity", icon: UserCheck, color: "text-emerald-400 bg-emerald-500/10" },
+  crypto_address: { label: "Crypto Addresses", short: "Crypto", icon: Wallet, color: "text-amber-400 bg-amber-500/10" },
 };
 
 function defaultFields(kind: VaultItemKind): VaultItemFields {
@@ -88,13 +90,23 @@ function defaultFields(kind: VaultItemKind): VaultItemFields {
         postalCode: "",
         country: "",
       };
+    case "crypto_address":
+      return {
+        kind: "crypto_address",
+        network: "Bitcoin (BTC)",
+        symbol: "BTC",
+        address: "",
+        memoTag: "",
+        walletLabel: "",
+        explorerUrl: "",
+      };
   }
 }
 
 export function VaultItemsPage({ mode = "vault" }: { mode?: "vault" | "api_keys" } = {}) {
   const isApiKeysOnly = mode === "api_keys";
   const allowedKinds = useMemo<VaultItemKind[]>(
-    () => (isApiKeysOnly ? ["api_key"] : ["card", "document", "identity"]),
+    () => (isApiKeysOnly ? ["api_key"] : ["card", "document", "identity", "crypto_address"]),
     [isApiKeysOnly]
   );
   const [keys, setKeys] = useState<KeyPairSummary[]>([]);
@@ -372,7 +384,7 @@ export function VaultItemsPage({ mode = "vault" }: { mode?: "vault" | "api_keys"
           <p className="mt-1 text-sm text-zinc-400">
             {isApiKeysOnly
               ? "Store API keys, tokens, secrets, and software licenses with post-quantum encryption."
-              : "Store Credit Cards, Documents (Passport / ID), and Identities with post-quantum encryption."}
+              : "Store Credit Cards, Documents (Passport / ID), Identities, and Crypto Addresses with post-quantum encryption."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -577,6 +589,16 @@ export function VaultItemsPage({ mode = "vault" }: { mode?: "vault" | "api_keys"
                         {renderFieldRow(dec.id, "Address", [dec.fields.address1, dec.fields.address2].filter(Boolean).join(", "))}
                         {renderFieldRow(dec.id, "City / State", [dec.fields.city, dec.fields.state, dec.fields.postalCode].filter(Boolean).join(" "))}
                         {renderFieldRow(dec.id, "Country", dec.fields.country)}
+                      </>
+                    )}
+                    {dec.fields.kind === "crypto_address" && (
+                      <>
+                        {renderFieldRow(dec.id, "Network", dec.fields.network)}
+                        {renderFieldRow(dec.id, "Symbol", dec.fields.symbol)}
+                        {renderFieldRow(dec.id, "Address", dec.fields.address)}
+                        {renderFieldRow(dec.id, "Memo / Tag", dec.fields.memoTag, true)}
+                        {renderFieldRow(dec.id, "Wallet", dec.fields.walletLabel)}
+                        {renderFieldRow(dec.id, "Explorer", dec.fields.explorerUrl)}
                       </>
                     )}
                     {dec.notes && (
@@ -847,6 +869,58 @@ export function VaultItemsPage({ mode = "vault" }: { mode?: "vault" | "api_keys"
                   onChange={(e) => setFormFields({ ...formFields, country: e.target.value })}
                   placeholder="Country"
                   className="rounded-xl border border-zinc-800 bg-black px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {formFields.kind === "crypto_address" && (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <Select
+                  value={formFields.network}
+                  onChange={(e) => setFormFields({ ...formFields, network: e.target.value })}
+                >
+                  <option value="Bitcoin (BTC)">Bitcoin (BTC)</option>
+                  <option value="Ethereum / EVM">Ethereum / EVM</option>
+                  <option value="Solana (SOL)">Solana (SOL)</option>
+                  <option value="BNB Smart Chain (BSC)">BNB Smart Chain (BSC)</option>
+                  <option value="Polygon (POL)">Polygon (POL)</option>
+                  <option value="Arbitrum / Optimism / Base">Arbitrum / Optimism / Base</option>
+                  <option value="TRON (TRC-20)">TRON (TRC-20)</option>
+                  <option value="TON">TON</option>
+                  <option value="Litecoin (LTC)">Litecoin (LTC)</option>
+                  <option value="Monero (XMR)">Monero (XMR)</option>
+                  <option value="Ripple (XRP)">Ripple (XRP)</option>
+                  <option value="Other">Other</option>
+                </Select>
+                <input
+                  value={formFields.symbol}
+                  onChange={(e) => setFormFields({ ...formFields, symbol: e.target.value.toUpperCase() })}
+                  placeholder="Token Symbol (BTC, ETH, USDT...)"
+                  className="rounded-xl border border-zinc-800 bg-black px-3 py-2 font-mono text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <input
+                  value={formFields.address}
+                  onChange={(e) => setFormFields({ ...formFields, address: e.target.value })}
+                  placeholder="Public Wallet Address"
+                  className="col-span-2 rounded-xl border border-zinc-800 bg-black px-3 py-2 font-mono text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <input
+                  value={formFields.memoTag}
+                  onChange={(e) => setFormFields({ ...formFields, memoTag: e.target.value })}
+                  placeholder="Memo / Destination Tag (optional)"
+                  className="rounded-xl border border-zinc-800 bg-black px-3 py-2 font-mono text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <input
+                  value={formFields.walletLabel}
+                  onChange={(e) => setFormFields({ ...formFields, walletLabel: e.target.value })}
+                  placeholder="Wallet / Exchange (e.g. Ledger, MetaMask)"
+                  className="rounded-xl border border-zinc-800 bg-black px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <input
+                  value={formFields.explorerUrl}
+                  onChange={(e) => setFormFields({ ...formFields, explorerUrl: e.target.value })}
+                  placeholder="Explorer URL (optional)"
+                  className="col-span-2 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"
                 />
               </div>
             )}
