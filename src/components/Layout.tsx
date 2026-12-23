@@ -65,6 +65,7 @@ import { useVaultSession } from "../lib/session";
 import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
 import { api } from "../lib/tauri";
 import { StatusCenter } from "./StatusCenter";
+import { NotificationCenter } from "./NotificationCenter";
 import { GlobalFileDrop } from "./GlobalFileDrop";
 import { PasswordGeneratorModal } from "./PasswordGeneratorModal";
 import { getClipboardSeconds, scheduleClipboardClear } from "../lib/clipboard";
@@ -751,6 +752,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                 <Lock className="h-3.5 w-3.5" />
               </button>
             )}
+            <NotificationCenter />
             <StatusCenter />
           </div>
         </header>

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::error::{Result, YeCryptError};
@@ -83,12 +83,25 @@ impl NotifyConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InAppNotification {
+    pub id: String,
+    pub category: String,
+    pub title: String,
+    pub body: String,
+    pub route: String,
+    pub created_at: String,
+    pub read: bool,
+}
+
 pub struct NotifyState {
     path: PathBuf,
     config: Mutex<NotifyConfig>,
     /// Keys of notifications already shown, so one problem is announced once.
     sent: Mutex<HashSet<String>>,
     fails: Mutex<Vec<Instant>>,
+    history: Mutex<Vec<InAppNotification>>,
 }
 
 impl NotifyState {
@@ -103,7 +116,36 @@ impl NotifyState {
             config: Mutex::new(config),
             sent: Mutex::new(HashSet::new()),
             fails: Mutex::new(Vec::new()),
+            history: Mutex::new(Vec::new()),
         }
+    }
+
+    fn push_in_app(&self, category: Category, title: &str, body: &str) -> InAppNotification {
+        let (cat_str, route) = match category {
+            Category::BackupFailed => ("Backup", "/settings"),
+            Category::UnusualAccess => ("Security", "/access"),
+            Category::RotationDue => ("Rotation", "/rotation"),
+            Category::FailedUnlocks => ("Security", "/access"),
+            Category::JobsFinished => ("Jobs", "/history"),
+            Category::VulnFound => ("Vulnerabilities", "/vuln-scan"),
+            Category::PortAlert => ("Network", "/ports"),
+        };
+        let item = InAppNotification {
+            id: format!("notif-{}-{}", chrono::Utc::now().timestamp_millis(), title.len()),
+            category: cat_str.into(),
+            title: title.into(),
+            body: body.into(),
+            route: route.into(),
+            created_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            read: false,
+        };
+        if let Ok(mut h) = self.history.lock() {
+            h.insert(0, item.clone());
+            if h.len() > 100 {
+                h.truncate(100);
+            }
+        }
+        item
     }
 
     fn config(&self) -> NotifyConfig {
@@ -159,15 +201,19 @@ fn try_show(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(),
         .map_err(|e| e.to_string())
 }
 
-/// Shows a notification unless the category is off, the same `key` was already announced, or the
-/// window is in front (the person is already looking at the app).
+/// Records an in-app notification for the desktop UI (always, even when the window is focused)
+/// and shows a native Windows notification when the window is in the background.
 pub fn notify(app: &AppHandle, category: Category, key: &str, title: &str, body: &str) {
     let Some(state) = app.try_state::<NotifyState>() else { return };
-    if !state.config().allows(category) || window_in_front(app) {
+    if !state.config().allows(category) {
         return;
     }
     if state.first_time(key) {
-        show(app, title, body);
+        let item = state.push_in_app(category, title, body);
+        let _ = app.emit("app://notification", &item);
+        if !window_in_front(app) {
+            show(app, title, body);
+        }
     }
 }
 
@@ -290,12 +336,43 @@ pub fn set_notify_config(state: State<'_, NotifyState>, config: NotifyConfig) ->
 /// Lets the person see what a notification looks like. Ignores the window-in-front rule.
 #[tauri::command]
 pub fn send_test_notification(app: AppHandle) -> Result<()> {
+    if let Some(state) = app.try_state::<NotifyState>() {
+        let item = state.push_in_app(
+            Category::JobsFinished,
+            "YeCrypt notifications work",
+            "You will be told when a backup fails or something needs attention.",
+        );
+        let _ = app.emit("app://notification", &item);
+    }
     try_show(
         &app,
         "YeCrypt notifications work",
         "You will be told when a backup fails or something needs attention.",
     )
     .map_err(|e| YeCryptError::InvalidPath(format!("Windows refused the notification: {e}")))
+}
+
+#[tauri::command]
+pub fn list_in_app_notifications(state: State<'_, NotifyState>) -> Vec<InAppNotification> {
+    state.history.lock().map(|h| h.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn mark_notifications_read(state: State<'_, NotifyState>) -> Vec<InAppNotification> {
+    if let Ok(mut h) = state.history.lock() {
+        for n in h.iter_mut() {
+            n.read = true;
+        }
+        return h.clone();
+    }
+    Vec::new()
+}
+
+#[tauri::command]
+pub fn clear_in_app_notifications(state: State<'_, NotifyState>) {
+    if let Ok(mut h) = state.history.lock() {
+        h.clear();
+    }
 }
 
 #[cfg(test)]

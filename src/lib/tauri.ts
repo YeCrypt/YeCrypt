@@ -1530,6 +1530,43 @@ export const api = {
     }),
   saveBrowserScanReport: (path: string, content: string) =>
     invoke<void>("save_browser_scan_report", { path, content }),
+  listInAppNotifications: () =>
+    invoke<
+      {
+        id: string;
+        category: string;
+        title: string;
+        body: string;
+        route: string;
+        createdAt: string;
+        read: boolean;
+      }[]
+    >("list_in_app_notifications"),
+  markNotificationsRead: () =>
+    invoke<
+      {
+        id: string;
+        category: string;
+        title: string;
+        body: string;
+        route: string;
+        createdAt: string;
+        read: boolean;
+      }[]
+    >("mark_notifications_read"),
+  clearInAppNotifications: () => invoke<void>("clear_in_app_notifications"),
+  onInAppNotification: (
+    cb: (n: {
+      id: string;
+      category: string;
+      title: string;
+      body: string;
+      route: string;
+      createdAt: string;
+      read: boolean;
+    }) => void
+  ): Promise<UnlistenFn> =>
+    listen("app://notification", (event) => cb(event.payload as Parameters<typeof cb>[0])),
   scanBrowserExtensions: (checkStoreStatus?: boolean) =>
     tracked<{
       scannedAt: string;
