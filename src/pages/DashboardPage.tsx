@@ -1017,7 +1017,7 @@ export function DashboardPage() {
 
       {/* Filterable Quick Launcher */}
       <section className="space-y-4">
-        <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3.5">
+        <div className="sticky -top-6 lg:-top-8 z-20 -mx-6 lg:-mx-8 flex items-center gap-2 bg-black/95 px-6 lg:px-8 py-3 backdrop-blur-md">
           <button
             type="button"
             disabled={activeTabIndex <= 0}
