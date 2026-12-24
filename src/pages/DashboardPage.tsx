@@ -1,25 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   Activity,
+  Archive,
   ArrowLeftRight,
+  ArrowUpRight,
   BadgeCheck,
   Binary,
-  Network,
-  CalendarClock,
   BrushCleaning,
+  CalendarClock,
   Cloud,
+  Code2,
   Container,
   CopyCheck,
   CreditCard,
-  Archive,
   Eraser,
-  FileSearch,
-  HardDriveDownload,
-  ScanEye,
   EyeOff,
-  FileCode2,
   FileCheck2,
+  FileCode2,
+  FileKey,
+  FileSearch,
   FileSignature,
   Flame,
   FolderCheck,
@@ -27,6 +27,7 @@ import {
   Gauge,
   Globe,
   HardDrive,
+  HardDriveDownload,
   Hash,
   HeartPulse,
   History,
@@ -37,28 +38,28 @@ import {
   LockKeyhole,
   MessageSquareLock,
   MonitorCheck,
+  Network,
+  PackageSearch,
+  ScanEye,
   Scissors,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  ShieldQuestion,
   Split,
+  StickyNote,
+  Terminal,
+  Trash2,
+  Unlock,
   Users,
   Wifi,
-  StickyNote,
-  Trash2,
-  ShieldQuestion,
-  Unlock,
-  FileKey,
-  Terminal,
-  Code2,
-  PackageSearch,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import type {
   AccessReport,
-  ExpiringFile,
   AtRestStatus,
   BackupScheduleStatus,
+  ExpiringFile,
   LockConfigPublic,
   RotationStatus,
   WindowsIntegrationStatus,
@@ -66,38 +67,12 @@ import type {
 
 const quickActionGroups = [
   {
-    title: "System",
-    items: [
-      {
-        to: "/settings",
-        title: "Settings",
-        desc: "Hotkeys, Guard & Switch",
-        icon: Settings,
-        accent: "text-indigo-400 bg-indigo-500/10",
-      },
-      {
-        to: "/trash",
-        title: "Trash",
-        desc: "Restore for 30 days",
-        icon: Trash2,
-        accent: "text-rose-400 bg-rose-500/10",
-      },
-      {
-        to: "/about",
-        title: "About",
-        desc: "Version & crypto",
-        icon: Info,
-        accent: "text-cyan-400 bg-cyan-500/10",
-      },
-    ],
-  },
-  {
     title: "Core Crypto",
     items: [
       {
         to: "/encrypt",
         title: "Encrypt Files & Folders",
-        desc: "PQC encrypt, queued",
+        desc: "PQC encrypt, Smart Compress",
         icon: Lock,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -151,7 +126,7 @@ const quickActionGroups = [
       {
         to: "/passwords",
         title: "Password Vault",
-        desc: "Logins & generator",
+        desc: "Logins, voice memos & gen",
         icon: LockKeyhole,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
@@ -172,7 +147,7 @@ const quickActionGroups = [
       {
         to: "/notes",
         title: "Secure Notes",
-        desc: "Seeds & secrets",
+        desc: "Seeds, voice memos & secrets",
         icon: StickyNote,
         accent: "text-indigo-400 bg-indigo-500/10",
       },
@@ -252,14 +227,14 @@ const quickActionGroups = [
       {
         to: "/code-scan",
         title: "Code Scanner",
-        desc: "Hardcoded secrets",
+        desc: "Local & Git/GitLab secrets",
         icon: Code2,
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/vuln-scan",
         title: "Dependency Scanner",
-        desc: "CVEs in your lockfiles",
+        desc: "Lockfiles & Docker CVEs",
         icon: PackageSearch,
         accent: "text-rose-400 bg-rose-500/10",
       },
@@ -379,7 +354,7 @@ const quickActionGroups = [
       {
         to: "/browser-scan",
         title: "Browser Threat Scan",
-        desc: "Phishing & risky URL audit",
+        desc: "Datasets, extensions & schedule",
         icon: Globe,
         accent: "text-rose-400 bg-rose-500/10",
       },
@@ -455,6 +430,32 @@ const quickActionGroups = [
       },
     ],
   },
+  {
+    title: "System",
+    items: [
+      {
+        to: "/settings",
+        title: "Settings",
+        desc: "Hotkeys, Guard & Switch",
+        icon: Settings,
+        accent: "text-indigo-400 bg-indigo-500/10",
+      },
+      {
+        to: "/trash",
+        title: "Trash",
+        desc: "Restore for 30 days",
+        icon: Trash2,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/about",
+        title: "About",
+        desc: "Version & crypto",
+        icon: Info,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+    ],
+  },
 ];
 
 export function DashboardPage() {
@@ -470,6 +471,11 @@ export function DashboardPage() {
   const [schedule, setSchedule] = useState<BackupScheduleStatus | null>(null);
   const [access, setAccess] = useState<AccessReport | null>(null);
   const [expiring, setExpiring] = useState<ExpiringFile[]>([]);
+  const [fimStatus, setFimStatus] = useState<Awaited<ReturnType<typeof api.getFimStatus>> | null>(null);
+  const [startupStatus, setStartupStatus] = useState<Awaited<ReturnType<typeof api.getStartupAuditStatus>> | null>(null);
+  const [procStatus, setProcStatus] = useState<Awaited<ReturnType<typeof api.getProcessGuardStatus>> | null>(null);
+
+  const [activeGroup, setActiveGroup] = useState<string>("All");
 
   useEffect(() => {
     Promise.all([
@@ -484,12 +490,18 @@ export function DashboardPage() {
       api.getBackupSchedule().catch(() => null),
       api.getAccessReport(7).catch(() => null),
       api.listExpiringFiles(30).catch(() => []),
-    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc, exp]) => {
+      api.getFimStatus().catch(() => null),
+      api.getStartupAuditStatus().catch(() => null),
+      api.getProcessGuardStatus().catch(() => null),
+    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc, exp, fim, startup, proc]) => {
       setExpiring(exp);
       setRotation(rot);
       setAtRest(rest);
       setSchedule(sched);
       setAccess(acc);
+      setFimStatus(fim);
+      setStartupStatus(startup);
+      setProcStatus(proc);
       setPqcCount(keys.length);
       setProtectedPqcCount(keys.filter((k) => k.hasPassphrase).length);
       setSigCount(sigs.length);
@@ -503,281 +515,524 @@ export function DashboardPage() {
   const winReady =
     Boolean(winStatus?.yecAssociated) && Boolean(winStatus?.contextMenuInstalled);
 
+  // Live readiness score derived from armed protections
+  const posture = useMemo(() => {
+    const checks = [
+      Boolean(atRest?.enabled),
+      Boolean(lockCfg?.enabled),
+      Boolean(schedule?.config.enabled && schedule?.config.lastOk !== false),
+      pqcCount > 0,
+      Boolean(fimStatus?.enabled),
+      Boolean(startupStatus?.enabled),
+      Boolean(procStatus?.enabled),
+    ];
+    const passed = checks.filter(Boolean).length;
+    const pct = Math.round((passed / checks.length) * 100);
+    return { passed, total: checks.length, pct };
+  }, [atRest, lockCfg, schedule, pqcCount, fimStatus, startupStatus, procStatus]);
+
+  const filteredGroups = useMemo(() => {
+    return quickActionGroups.filter((g) => activeGroup === "All" || g.title === activeGroup);
+  }, [activeGroup]);
+
+  const alertBanners = useMemo(() => {
+    const list: Array<{
+      key: string;
+      to: string;
+      severity: "rose" | "amber";
+      icon: typeof ShieldAlert;
+      text: string;
+    }> = [];
+
+    if (rotation && rotation.attention > 0) {
+      list.push({
+        key: "rotation",
+        to: "/rotation",
+        severity: rotation.overdue > 0 ? "rose" : "amber",
+        icon: CalendarClock,
+        text:
+          rotation.overdue > 0
+            ? `${rotation.overdue} item(s) are overdue for rotation — passwords and keys aged past policy.`
+            : `${rotation.attention} item(s) are due for rotation soon.`,
+      });
+    }
+    if (schedule?.config.enabled && schedule.config.lastOk === false) {
+      list.push({
+        key: "backup-fail",
+        to: "/settings?tab=vault",
+        severity: "rose",
+        icon: Archive,
+        text: `The last scheduled backup failed${schedule.config.lastMessage ? `: ${schedule.config.lastMessage}` : "."}`,
+      });
+    }
+    if (schedule?.config.restoreTestOk === false) {
+      list.push({
+        key: "restore-fail",
+        to: "/settings?tab=vault",
+        severity: "rose",
+        icon: Archive,
+        text: `The last restore test failed${schedule.config.restoreTestMessage ? `: ${schedule.config.restoreTestMessage}` : "."}`,
+      });
+    }
+    if (expiring.length > 0) {
+      const expired = expiring.filter((e) => e.daysLeft < 0).length;
+      list.push({
+        key: "expiring",
+        to: expiring.every((e) => e.kind === "ssh") ? "/ssh" : "/files",
+        severity: expired > 0 ? "rose" : "amber",
+        icon: FileKey,
+        text:
+          expired > 0
+            ? `${expired} stored document(s) or key(s) have expired`
+            : `${expiring.length} stored document(s) or key(s) expire within 30 days`,
+      });
+    }
+    if (access && access.alerts.some((a) => a.severity === "warn")) {
+      list.push({
+        key: "access",
+        to: "/access",
+        severity: "amber",
+        icon: ScanEye,
+        text: `Unusual secret access in the last 7 days: ${access.alerts.find((a) => a.severity === "warn")?.title}`,
+      });
+    }
+    if (fimStatus && fimStatus.alerts.length > 0) {
+      list.push({
+        key: "fim",
+        to: "/fim",
+        severity: "rose",
+        icon: FileCheck2,
+        text: `File Integrity Monitor: ${fimStatus.alerts.length} unrecorded change(s) detected in watched folders.`,
+      });
+    }
+    if (startupStatus && startupStatus.alerts.length > 0) {
+      list.push({
+        key: "startup",
+        to: "/startup-audit",
+        severity: "rose",
+        icon: MonitorCheck,
+        text: `Startup & Persistence: ${startupStatus.alerts.length} new unsigned persistence item(s) detected.`,
+      });
+    }
+    if (procStatus && procStatus.alerts.length > 0) {
+      list.push({
+        key: "procguard",
+        to: "/process-guard",
+        severity: "rose",
+        icon: ShieldAlert,
+        text: `Process & Socket Guard: ${procStatus.alerts.length} suspicious network activity alert(s).`,
+      });
+    }
+    return list;
+  }, [rotation, schedule, expiring, access, fimStatus, startupStatus, procStatus]);
+
+  const circumference = 2 * Math.PI * 22;
+  const dashOffset = circumference - (posture.pct / 100) * circumference;
+
   return (
-    <div className="space-y-6">
-      <header>
-        <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <span>YeCrypt Dashboard</span>
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Live post-quantum vault status and quick access to security tools. Press{" "}
-          <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-            Ctrl K
-          </kbd>{" "}
-          to search every tool.
-        </p>
-      </header>
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Command Center Hero */}
+      <section className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-[#09090d] p-6">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-indigo-500/10 blur-3xl" />
 
-      {rotation && rotation.attention > 0 && (
-        <Link
-          to="/rotation"
-          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
-            rotation.overdue > 0
-              ? "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-500/50"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-500/50"
-          }`}
-        >
-          <CalendarClock className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            {rotation.overdue > 0
-              ? `${rotation.overdue} item(s) are overdue for rotation`
-              : `${rotation.attention} item(s) are due for rotation soon`}
-            {" — passwords and keys that have aged past your policy."}
-          </span>
-          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
-        </Link>
-      )}
+        <div className="relative flex flex-wrap items-center justify-between gap-6">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
+                <ShieldCheck className="h-3 w-3" /> Post-Quantum Command Center
+              </span>
+              <span className="rounded-full border border-zinc-800 bg-zinc-900/80 px-2.5 py-0.5 font-mono text-[11px] text-zinc-400">
+                ML-KEM-1024 · ML-DSA-87 · XChaCha20
+              </span>
+            </div>
 
-      {schedule?.config.enabled && schedule.config.lastOk === false && (
-        <Link
-          to="/settings?tab=vault"
-          className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 transition hover:border-rose-500/50"
-        >
-          <Archive className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            The last scheduled backup failed
-            {schedule.config.lastMessage ? `: ${schedule.config.lastMessage}` : "."}
-          </span>
-          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
-        </Link>
-      )}
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-white">
+                YeCrypt Dashboard
+              </h2>
+              <p className="mt-1 text-sm text-zinc-400">
+                Live vault telemetry, background watchdogs, and instant access to every tool. Press{" "}
+                <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                  Ctrl K
+                </kbd>{" "}
+                anywhere to jump.
+              </p>
+            </div>
 
-      {expiring.length > 0 && (
-        <Link
-          to={expiring.every((e) => e.kind === "ssh") ? "/ssh" : "/files"}
-          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
-            expiring.some((e) => e.daysLeft < 0)
-              ? "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-500/50"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-500/50"
-          }`}
-        >
-          <FileKey className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            {expiring.some((e) => e.daysLeft < 0)
-              ? `${expiring.filter((e) => e.daysLeft < 0).length} stored document(s) or key(s) have expired`
-              : `${expiring.length} stored document(s) or key(s) expire within 30 days`}
-            {`: ${expiring.slice(0, 3).map((e) => e.label).join(", ")}${expiring.length > 3 ? "…" : ""}`}
-          </span>
-          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
-        </Link>
-      )}
-
-      {schedule?.config.restoreTestOk === false && (
-        <Link
-          to="/settings?tab=vault"
-          className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 transition hover:border-rose-500/50"
-        >
-          <Archive className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            The last restore test failed, so the newest backup may not be recoverable
-            {schedule.config.restoreTestMessage ? `: ${schedule.config.restoreTestMessage}` : "."}
-          </span>
-          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
-        </Link>
-      )}
-
-      {access && access.alerts.some((a) => a.severity === "warn") && (
-        <Link
-          to="/access"
-          className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 transition hover:border-amber-500/50"
-        >
-          <ScanEye className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            Unusual secret access in the last 7 days: {access.alerts.find((a) => a.severity === "warn")?.title}
-          </span>
-          <span className="text-xs font-semibold underline underline-offset-2">Review</span>
-        </Link>
-      )}
-
-      {/* Compact Vault Status Strip */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Link
-          to="/keys"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Active Keys</span>
-            <KeyRound className="h-3.5 w-3.5 text-cyan-400" />
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Link
+                to="/encrypt"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-cyan-400"
+              >
+                <Lock className="h-3.5 w-3.5" /> Encrypt Files
+              </Link>
+              <Link
+                to="/passwords"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-zinc-900"
+              >
+                <LockKeyhole className="h-3.5 w-3.5 text-cyan-400" /> Password Vault
+              </Link>
+              <Link
+                to="/audit"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-indigo-500/40 hover:bg-zinc-900"
+              >
+                <Activity className="h-3.5 w-3.5 text-indigo-400" /> Security Audit
+              </Link>
+            </div>
           </div>
-          <p className="mt-1 font-mono text-lg font-bold text-white">
-            {pqcCount} PQC · {sigCount} Sig
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {protectedPqcCount} passphrase-locked
-          </p>
-        </Link>
 
-        <Link
-          to="/authenticator"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-emerald-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>2FA &amp; Notes</span>
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          </div>
-          <p className="mt-1 font-mono text-lg font-bold text-white">
-            {otpCount} OTP · {noteCount} Notes
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            XChaCha20-Poly1305 sealed
-          </p>
-        </Link>
-
-        <Link
-          to="/settings"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Master Lock</span>
-            {lockCfg?.enabled ? (
-              <Lock className="h-3.5 w-3.5 text-cyan-400" />
-            ) : (
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-            )}
-          </div>
-          <p
-            className={`mt-1 font-mono text-lg font-bold ${
-              lockCfg?.enabled ? "text-emerald-400" : "text-amber-300"
-            }`}
+          {/* Live Protection Ring */}
+          <Link
+            to="/audit"
+            className="flex items-center gap-4 rounded-2xl border border-zinc-800/80 bg-zinc-950/70 px-5 py-4 transition hover:border-cyan-500/40"
           >
-            {lockCfg?.enabled ? `Armed (${lockCfg.timeoutMinutes}m)` : "Disabled"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {lockCfg?.selfDestroyEnabled
-              ? `Self-Destroy: ${lockCfg.maxAttempts} fails`
-              : "Self-Destroy: Off"}
-          </p>
-        </Link>
-
-        <Link
-          to="/settings"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-indigo-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Desktop Shell</span>
-            <MonitorCheck className="h-3.5 w-3.5 text-indigo-400" />
-          </div>
-          <p
-            className={`mt-1 font-mono text-lg font-bold ${
-              winReady ? "text-emerald-400" : "text-zinc-300"
-            }`}
-          >
-            {winReady ? "Integrated" : "Standalone"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {winReady ? ".yec & right-click active" : "Enable .yec in Settings"}
-          </p>
-        </Link>
-
-        <Link
-          to="/settings?tab=protection"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-cyan-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Vault Files</span>
-            <HardDriveDownload
-              className={`h-3.5 w-3.5 ${atRest?.enabled ? "text-cyan-400" : "text-amber-400"}`}
-            />
-          </div>
-          <p
-            className={`mt-1 font-mono text-lg font-bold ${
-              atRest?.enabled ? "text-emerald-400" : "text-amber-300"
-            }`}
-          >
-            {atRest?.enabled ? "Encrypted at rest" : "Not encrypted"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {atRest?.enabled
-              ? [
-                  atRest.hasHello && "Windows Hello",
-                  atRest.fidoKeyIds.length > 0 &&
-                    `${atRest.fidoKeyIds.length} security key${atRest.fidoKeyIds.length === 1 ? "" : "s"}`,
-                  atRest.memoryLockMinutes > 0
-                    ? `key wiped after ${atRest.memoryLockMinutes}m locked`
-                    : "key stays in memory",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : "Turn on in Settings → Protection"}
-          </p>
-        </Link>
-
-        <Link
-          to="/settings?tab=vault"
-          className="rounded-2xl border border-zinc-800/80 bg-[#09090d] px-4 py-3.5 transition hover:border-emerald-500/40"
-        >
-          <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Backups</span>
-            <Archive className="h-3.5 w-3.5 text-emerald-400" />
-          </div>
-          <p
-            className={`mt-1 font-mono text-lg font-bold ${
-              !schedule?.config.enabled
-                ? "text-zinc-300"
-                : schedule.config.lastOk === false
-                  ? "text-rose-300"
-                  : "text-emerald-400"
-            }`}
-          >
-            {!schedule?.config.enabled
-              ? "Not scheduled"
-              : schedule.config.lastOk === false
-                ? "Last run failed"
-                : `Every ${schedule.config.intervalHours >= 24 && schedule.config.intervalHours % 24 === 0 ? `${schedule.config.intervalHours / 24}d` : `${schedule.config.intervalHours}h`}`}
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {schedule?.config.lastSuccessAt
-              ? `Last OK ${new Date(schedule.config.lastSuccessAt).toLocaleString()}`
-              : schedule?.config.enabled
-                ? "Waiting for the first run"
-                : "Automatic, verified backups"}
-            {schedule?.config.restoreTestAt &&
-              ` · Restore ${schedule.config.restoreTestOk ? "tested " : "test failed "}${new Date(schedule.config.restoreTestAt).toLocaleDateString()}`}
-          </p>
-        </Link>
+            <div className="relative h-14 w-14 shrink-0">
+              <svg className="h-14 w-14 -rotate-90" viewBox="0 0 52 52">
+                <circle
+                  cx="26"
+                  cy="26"
+                  r="22"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                  className="text-zinc-800"
+                />
+                <circle
+                  cx="26"
+                  cy="26"
+                  r="22"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className={
+                    posture.pct >= 75
+                      ? "text-emerald-400"
+                      : posture.pct >= 45
+                        ? "text-cyan-400"
+                        : "text-amber-400"
+                  }
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-bold text-white">
+                {posture.pct}%
+              </span>
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-zinc-200">Protection Posture</div>
+              <div className="mt-0.5 text-[11px] text-zinc-400">
+                {posture.passed} of {posture.total} defenses armed
+              </div>
+              <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400">
+                Full Audit <ArrowUpRight className="h-3 w-3" />
+              </div>
+            </div>
+          </Link>
+        </div>
       </section>
 
-      <div className="space-y-5">
-        {quickActionGroups.map((group) => (
-          <section key={group.title} className="space-y-2.5">
+      {/* Priority Alert Strip */}
+      {alertBanners.length > 0 && (
+        <section className="space-y-2">
+          {alertBanners.map((b) => {
+            const Icon = b.icon;
+            const cls =
+              b.severity === "rose"
+                ? "border-rose-500/35 bg-rose-500/10 text-rose-200 hover:border-rose-500/60"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:border-amber-500/60";
+            return (
+              <Link
+                key={b.key}
+                to={b.to}
+                className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${cls}`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex-1">{b.text}</span>
+                <span className="text-xs font-semibold underline underline-offset-2">Review</span>
+              </Link>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Two-Column Live Telemetry: Vault & Core vs Active Watchdogs */}
+      <section className="grid gap-4 lg:grid-cols-12">
+        {/* Vault & Core Protection (7 cols) */}
+        <div className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 lg:col-span-7">
+          <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              {group.title}
+              Vault &amp; Encryption Status
             </h3>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className="flex items-center gap-3.5 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 transition hover:border-cyan-500/40 hover:bg-zinc-950"
-                  >
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.accent}`}
-                    >
-                      <Icon className="h-5 w-5" />
+            <Link
+              to="/settings?tab=protection"
+              className="text-[11px] text-cyan-400 hover:underline"
+            >
+              Configure
+            </Link>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <Link
+              to="/keys"
+              className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 transition hover:border-cyan-500/40"
+            >
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>Active Keys</span>
+                <KeyRound className="h-3.5 w-3.5 text-cyan-400" />
+              </div>
+              <p className="mt-1 font-mono text-base font-bold text-white">
+                {pqcCount} PQC · {sigCount} Sig
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                {protectedPqcCount} passphrase-locked
+              </p>
+            </Link>
+
+            <Link
+              to="/authenticator"
+              className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 transition hover:border-emerald-500/40"
+            >
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>2FA &amp; Secure Notes</span>
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              </div>
+              <p className="mt-1 font-mono text-base font-bold text-white">
+                {otpCount} OTP · {noteCount} Notes
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">XChaCha20-Poly1305 sealed</p>
+            </Link>
+
+            <Link
+              to="/settings"
+              className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 transition hover:border-cyan-500/40"
+            >
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>Master Lock</span>
+                {lockCfg?.enabled ? (
+                  <Lock className="h-3.5 w-3.5 text-cyan-400" />
+                ) : (
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                )}
+              </div>
+              <p
+                className={`mt-1 font-mono text-base font-bold ${
+                  lockCfg?.enabled ? "text-emerald-400" : "text-amber-300"
+                }`}
+              >
+                {lockCfg?.enabled ? `Armed (${lockCfg.timeoutMinutes}m)` : "Disabled"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                {lockCfg?.selfDestroyEnabled
+                  ? `Self-Destroy: ${lockCfg.maxAttempts} fails`
+                  : "Self-Destroy: Off"}
+              </p>
+            </Link>
+
+            <Link
+              to="/settings?tab=protection"
+              className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 transition hover:border-cyan-500/40"
+            >
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>Vault At-Rest</span>
+                <HardDriveDownload
+                  className={`h-3.5 w-3.5 ${atRest?.enabled ? "text-cyan-400" : "text-amber-400"}`}
+                />
+              </div>
+              <p
+                className={`mt-1 font-mono text-base font-bold ${
+                  atRest?.enabled ? "text-emerald-400" : "text-amber-300"
+                }`}
+              >
+                {atRest?.enabled ? "Encrypted at rest" : "Not encrypted"}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                {atRest?.enabled
+                  ? [
+                      atRest.hasHello && "Windows Hello",
+                      atRest.fidoKeyIds.length > 0 && `${atRest.fidoKeyIds.length} FIDO2`,
+                      atRest.memoryLockMinutes > 0
+                        ? `wipe ${atRest.memoryLockMinutes}m`
+                        : "in memory",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Turn on in Settings → Protection"}
+              </p>
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/60 bg-zinc-950/40 px-3.5 py-2 text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  winReady ? "bg-emerald-400" : "bg-zinc-600"
+                }`}
+              />
+              Desktop Shell:{" "}
+              <strong className="text-zinc-200">
+                {winReady ? "Integrated (.yec + context menu)" : "Standalone"}
+              </strong>
+            </span>
+            <Link to="/settings" className="text-cyan-400 hover:underline">
+              Shell Settings
+            </Link>
+          </div>
+        </div>
+
+        {/* Active Watchdogs & Backups (5 cols) */}
+        <div className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 lg:col-span-5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Watchdogs &amp; Backups
+            </h3>
+            <span className="text-[11px] text-zinc-500">Real-time monitors</span>
+          </div>
+
+          <div className="space-y-2">
+            {[
+              {
+                to: "/settings?tab=vault",
+                label: "Scheduled Backups",
+                sub: schedule?.config.enabled
+                  ? schedule.config.lastOk === false
+                    ? "Last run failed"
+                    : `Every ${schedule.config.intervalHours}h · Verified`
+                  : "Not scheduled (.yec-backup / .yec-snapshot)",
+                active: Boolean(schedule?.config.enabled && schedule?.config.lastOk !== false),
+                alert: Boolean(schedule?.config.enabled && schedule?.config.lastOk === false),
+                icon: Archive,
+              },
+              {
+                to: "/fim",
+                label: "File Integrity Monitor (FIM)",
+                sub: fimStatus
+                  ? `${fimStatus.baselineCount} tracked · ${fimStatus.folders.length} folder(s)`
+                  : "BLAKE3 critical folders",
+                active: Boolean(fimStatus?.enabled),
+                alert: Boolean(fimStatus?.alerts.length),
+                icon: FileCheck2,
+              },
+              {
+                to: "/startup-audit",
+                label: "Startup & Persistence",
+                sub: startupStatus
+                  ? `${startupStatus.baselineCount} baseline entries`
+                  : "Run keys, Startup & Tasks",
+                active: Boolean(startupStatus?.enabled),
+                alert: Boolean(startupStatus?.alerts.length),
+                icon: MonitorCheck,
+              },
+              {
+                to: "/process-guard",
+                label: "Process & Socket Guard",
+                sub: procStatus
+                  ? `${procStatus.datasetEntries.toLocaleString()} threat dataset rules`
+                  : "Authenticode, BLAKE3 & threat IPs",
+                active: Boolean(procStatus?.enabled),
+                alert: Boolean(procStatus?.alerts.length),
+                icon: ShieldAlert,
+              },
+            ].map((row) => {
+              const Icon = row.icon;
+              return (
+                <Link
+                  key={row.to}
+                  to={row.to}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-2.5 transition hover:border-cyan-500/40"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300">
+                      <Icon className="h-4 w-4 text-cyan-400" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold leading-snug text-white">{item.title}</p>
-                      <p className="text-xs leading-snug text-zinc-400">{item.desc}</p>
+                      <div className="truncate text-xs font-semibold text-zinc-100">
+                        {row.label}
+                      </div>
+                      <div className="truncate text-[11px] text-zinc-500">{row.sub}</div>
                     </div>
-                  </Link>
-                );
-              })}
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      row.alert
+                        ? "border border-rose-500/40 bg-rose-500/15 text-rose-300"
+                        : row.active
+                          ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                          : "border border-zinc-800 bg-zinc-900 text-zinc-500"
+                    }`}
+                  >
+                    {row.alert ? "Alert" : row.active ? "Active" : "Paused"}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Filterable Quick Launcher */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {["All", ...quickActionGroups.map((g) => g.title)].map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveGroup(tab)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                activeGroup === tab
+                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                  : "border border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-5">
+          {filteredGroups.map((group) => (
+            <div key={group.title} className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  {group.title}
+                </h3>
+                <span className="text-[11px] text-zinc-600">{group.items.length} tools</span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className="group flex items-center justify-between gap-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-3.5 transition hover:border-cyan-500/40 hover:bg-zinc-950"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${item.accent}`}
+                        >
+                          <Icon className="h-4.5 w-4.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold leading-snug text-white">
+                            {item.title}
+                          </p>
+                          <p className="truncate text-xs leading-snug text-zinc-400">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-600 transition group-hover:text-cyan-400" />
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
-          </section>
-        ))}
-      </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

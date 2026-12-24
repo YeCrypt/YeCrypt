@@ -1,86 +1,102 @@
-import { useEffect, useState } from "react";
-import { Cpu, Keyboard, KeyRound, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  Cpu,
+  Gauge,
+  Keyboard,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { Link } from "react-router";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { api } from "../lib/tauri";
 import type { LicenseStatus } from "../types/crypto";
 
-const cryptoStack = [
+type StackPillar = "All" | "Cryptography" | "Vault & Dev" | "Audit & Watchdogs" | "Privacy & Backups";
+
+interface StackEntry {
+  pillar: Exclude<StackPillar, "All">;
+  label: string;
+  summary: string;
+  tags: string[];
+}
+
+const cryptoStack: StackEntry[] = [
   {
+    pillar: "Cryptography",
     label: "Post-Quantum KEM",
-    value: "ML-KEM-1024 (NIST FIPS 203) + X25519 Hybrid",
+    summary: "Hybrid key encapsulation combining NIST-standardized lattice KEM with Curve25519.",
+    tags: ["ML-KEM-1024 (FIPS 203)", "X25519 Hybrid", "Zeroizing Buffers"],
   },
   {
+    pillar: "Cryptography",
     label: "Digital Signatures & Snapshots",
-    value: "ML-DSA-87 (NIST FIPS 204) + Ed25519 · .yec-manifest",
+    summary: "Post-quantum + classical hybrid signatures for files, audit bundles, and folder manifests.",
+    tags: ["ML-DSA-87 (FIPS 204)", "Ed25519", ".yecsig", ".yec-manifest"],
   },
   {
-    label: "Authenticated Encryption",
-    value: "XChaCha20-Poly1305 & AES-256-GCM (AEAD)",
+    pillar: "Cryptography",
+    label: "Authenticated Encryption & KDF",
+    summary: "Memory-hard passphrase derivation paired with modern 256-bit AEAD ciphers.",
+    tags: ["XChaCha20-Poly1305", "AES-256-GCM", "Argon2id (256 MiB)", "HKDF-SHA3-512"],
   },
   {
-    label: "Key Derivation & Password Audit",
-    value: "Argon2id (up to 256 MiB) + HKDF-SHA3-512 · Offline Strength Check",
+    pillar: "Cryptography",
+    label: "Containers, Smart Compress & Benchmark",
+    summary: "Extension-aware Smart Encrypt skips incompressible media and benchmarks local throughput.",
+    tags: [".yec v4", "Zstd", "LZ4", "Brotli", "XZ", "Deflate", "Crypto Benchmark"],
   },
   {
-    label: "Container & Compression",
-    value: ".yec v4 · Zstandard (Fast / Balanced / Max) & Deflate · Selective TAR Browser",
+    pillar: "Vault & Dev",
+    label: "Password, Structured & Voice Vaults",
+    summary: "Offline PQC vault for logins, cards, IDs, crypto addresses, encrypted voice memos, and 2FA.",
+    tags: ["TOTP / HOTP", "Encrypted Voice Memos", "Crypto Addresses", "Bitwarden / 1Password / KeePass"],
   },
   {
-    label: "Text Armor & Time-Lock",
-    value: "PGP-Style Armored Messages · Expiry Deadline & Self-Destroy",
+    pillar: "Vault & Dev",
+    label: "Developer Security Suite",
+    summary: "Inspect JWTs offline, run projects with ephemeral env injection, and scan repos/containers.",
+    tags: ["JWT Studio Offline", "API Keys Vault", "Env & yec env run", "Git/GitLab/Docker Scanner", "SSH Agent"],
   },
   {
-    label: "Password & Env Vaults",
-    value: "PQC Logins · Structured Templates (Cards, Passports/IDs, API Keys & Identities with Browser Autofill) · Import/Export Bitwarden, 1Password, KeePass (CSV/XML), Chrome, Proton · .env & 200+ Lang Code Scanner",
+    pillar: "Audit & Watchdogs",
+    label: "Browser, Network & Endpoint Guards",
+    summary: "Real-time watchdogs with Windows toast & Notification Center alerting.",
+    tags: [
+      "Browser Threat Scanner",
+      "YecBot Catalog",
+      "Wi-Fi / DoH / ARP Guard",
+      "FIM (BLAKE3)",
+      "Startup & Persistence",
+      "Process & Socket Guard",
+    ],
   },
   {
-    label: "2FA, Hardware Keys & Shamir",
-    value: "TOTP/HOTP · Google Authenticator QR Import/Export · YubiKey / FIDO2 (hmac-secret) · Shamir GF(2^8) · Air-Gap QR",
+    pillar: "Audit & Watchdogs",
+    label: "Clipboard, Health & Integrity",
+    summary: "Detects crypto clipper hijacking & financial cards in clipboard, plus vault tamper repair.",
+    tags: ["Clipboard Clipper Guard", "Luhn Card Check", "k-Anonymity Breach Check", "20 Hash Algos", "Vault Repair"],
   },
   {
-    label: "Steganography",
-    value: "PNG RGB-LSB & WAV 16-bit PCM LSB (SHA3-256 verified)",
+    pillar: "Privacy & Backups",
+    label: "Stealth, Metadata & Secure Wipe",
+    summary: "Plausible deniability volumes, steganography, batch metadata diffing, and BLAKE3 deduplication.",
+    tags: ["Hidden Disks", "PNG/WAV Stego", "Batch Metadata Stripper", "Duplicate Shredder", "OS Trace Cleaner"],
   },
   {
-    label: "Privacy & Stealth",
-    value: "Hidden Virtual Disks (Outer + Invisible) · Blind .yec · Privacy Blur · PDF/Office/EXIF Stripper · OS Trace Cleaner · Shredder",
-  },
-  {
-    label: "Vaults, Portable & Cloud Sync",
-    value: "Multi-Vault & Decoy Lock · USB Mode · Watch Folder · yec CLI · Drive, Dropbox, OneDrive, S3, R2 & SFTP · Version Diff & Conflict Resolution",
-  },
-  {
-    label: "Encryption at Rest",
-    value: "Per-file XChaCha20-Poly1305 · Vault Key Wrapped by Passphrase, Recovery Key, Windows Hello or FIDO2 hmac-secret · Memory Auto-Lock",
-  },
-  {
-    label: "Master Lock & Unlock",
-    value: "Argon2id Passphrase · Windows Hello · Lock on Sleep / Session Lock / Network Loss · Self-Destroy · Read-Only Guest Mode",
-  },
-  {
-    label: "Integrity, Hashing & Audit",
-    value: "20 Hash Algos · Security Score · Signed .md / .json Audit Reports (.yecsig) · Vault Integrity Check · Access Report (bursts, volume, night use, failed unlocks) · Signed Audit Bundle · Windows Notifications · Trash (30 days) · Sensitive Items · Monthly Restore Test · Incremental Backups · Encrypted Files · SSH Keys · Decoy Items · yec env run · Signed Item Sharing to Contacts & Groups (10-Word Fingerprint Check, Share Ledger) · Emergency Heir Access (Authenticated Heartbeat, Expiry Warnings) · Duress Passphrase (Decoy Vault, Health Check & Refresh, also with Encryption at Rest) · Direct PC-to-PC Sync over LAN (One-Time Code or Trusted Computers)",
-  },
-  {
-    label: "Backups",
-    value: "Scheduled .yec-backup (Argon2id 128 MiB) · Restore Test After Every Run · Retention · Folder + Cloud · Backup-vs-Vault Comparison",
-  },
-  {
-    label: "Password Health & History",
-    value: "Weak · Reused · Stale · Optional Breach Check (k-anonymity, no password leaves the device) · 2FA Backup Coverage · 25 Encrypted Versions per Login",
-  },
-  {
-    label: "Recovery Key",
-    value: "Printable Key + QR to Reset Master Lock · Optional Shamir Split · Single-Use · Also Opens the Encrypted Vault · Only Argon2id Hash Stored",
-  },
-  {
-    label: "Rotation Reminders",
-    value: "Password & PQC/Signing Key Age Policy · Snooze · Sidebar Badge · No Decryption Needed",
-  },
-  {
-    label: "Automation & Task Queue",
-    value: "yec CLI (hash · notes · passwords · env run · totp) · Cancellable Encrypt / Shred / Upload Queue",
+    pillar: "Privacy & Backups",
+    label: "Zero-Knowledge Sync & Recovery",
+    summary: "Automatic locked-vault snapshots, Shamir paper recovery kits, duress vaults, and LAN sync.",
+    tags: [
+      ".yec-backup",
+      ".yec-snapshot",
+      "Shamir GF(2^8) + QR",
+      "Drive / S3 / R2 / SFTP",
+      "Direct LAN Sync",
+      "Emergency Heir",
+    ],
   },
 ];
 
@@ -88,7 +104,7 @@ const shortcuts = [
   { keys: "Ctrl + K", action: "Search every tool and run actions: lock, generate password, new note, guest mode" },
   { keys: "Drop a file", action: "Drop it anywhere to open Encrypt or Decrypt" },
   { keys: "Ctrl + B", action: "Collapse or expand the sidebar" },
-  { keys: "Ctrl + Shift + Space", action: "Open floating Quick Vault (search passwords, copy 2FA, generate quantum-safe secrets)" },
+  { keys: "Ctrl + Shift + Space", action: "Open floating Quick Vault (search passwords, copy 2FA, generate secrets)" },
   { keys: "Ctrl + Shift + L", action: "Panic lock: clear clipboard, wipe sessions, cancel running tasks" },
 ];
 
@@ -96,67 +112,98 @@ const guarantees = [
   {
     icon: ShieldCheck,
     title: "Local Cryptography & Zero-Knowledge Sync",
-    desc: "All encryption, Zstd compression, secret scanning, password health checks, and 2FA codes run locally. Optional cloud sync (Drive, Dropbox, OneDrive, S3, R2, SFTP) uploads only sealed ciphertexts.",
+    desc: "All encryption, compression, secret scanning, threat dataset matching, and 2FA codes run locally. Cloud sync uploads only sealed ciphertexts.",
   },
   {
     icon: Lock,
     title: "Memory Scrubbing, Hardware Keys & Privacy",
-    desc: "Key material uses Zeroizing buffers, the vault files can be encrypted on disk and unlocked by passphrase, Windows Hello or a FIDO2 key, Privacy Blur hides sensitive fields, and Ctrl+Shift+L wipes temp files.",
+    desc: "Key material uses Zeroizing buffers, vault files support at-rest encryption with Windows Hello or FIDO2 hmac-secret, and Ctrl+Shift+L panics cleanly.",
   },
   {
     icon: KeyRound,
-    title: "Portable USB & Verified Backups",
-    desc: "Run self-contained from a USB drive (YeCrypt-Vault) or schedule encrypted .yec-backup files that are reopened after every run to prove they restore.",
+    title: "Portable USB & Verified Snapshots",
+    desc: "Run self-contained from USB (YeCrypt-Vault) or schedule .yec-backup / .yec-snapshot archives that verify restore integrity automatically.",
   },
 ];
 
 export function AboutPage() {
   const [license, setLicense] = useState<LicenseStatus | null>(null);
+  const [pillar, setPillar] = useState<StackPillar>("All");
 
   useEffect(() => {
     api.getLicenseStatus().then(setLicense).catch(() => {});
   }, []);
 
-  return (
-    <div className="space-y-6">
-      <header>
-        <h2 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-          <span>About YeCrypt</span>
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Post-quantum file encryption, digital signatures, and offline secrets vault.
-        </p>
-      </header>
+  const visibleStack = useMemo(
+    () => (pillar === "All" ? cryptoStack : cryptoStack.filter((s) => s.pillar === pillar)),
+    [pillar]
+  );
 
-      {/* Identity Card */}
-      <section className="flex flex-col items-center gap-5 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-6 text-center shadow-xl sm:flex-row sm:text-left">
-        <img
-          src={yecryptLogo}
-          alt="YeCrypt"
-          className="h-auto w-32 shrink-0 select-none object-contain"
-        />
-        <div className="flex-1 space-y-2">
-          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
-            <h3 className="text-xl font-bold text-white">YeCrypt</h3>
-            <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-cyan-300">
-              v0.1.0
-            </span>
-            <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
-              NIST FIPS 203 · 204
-            </span>
-            {license?.valid && (
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-                YeDawa {license.tier} ({license.holderName})
-              </span>
-            )}
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Hero Identity Banner */}
+      <section className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-[#09090d] p-6 shadow-xl">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/4 h-56 w-56 rounded-full bg-indigo-500/10 blur-3xl" />
+
+        <div className="relative flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left">
+          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border border-zinc-800/80 bg-zinc-950/80 p-3">
+            <img
+              src={yecryptLogo}
+              alt="YeCrypt"
+              className="h-full w-full select-none object-contain"
+            />
           </div>
-          <p className="text-sm text-zinc-400">
-            Designed to protect files, folders, keys, notes, and 2FA tokens against classical and quantum threats.
-          </p>
+
+          <div className="flex-1 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              <h2 className="text-2xl font-bold tracking-tight text-white">YeCrypt</h2>
+              <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-cyan-300">
+                v0.1.0
+              </span>
+              <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
+                NIST FIPS 203 · 204
+              </span>
+              <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-xs text-zinc-300">
+                Native Rust Core
+              </span>
+              {license?.valid && (
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                  YeDawa {license.tier} ({license.holderName})
+                </span>
+              )}
+            </div>
+
+            <p className="max-w-2xl text-sm text-zinc-400">
+              Post-quantum file encryption, digital signatures, offline secrets vault, and real-time
+              system &amp; browser security auditing — engineered to withstand classical and quantum threats.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1 sm:justify-start">
+              <Link
+                to="/settings"
+                className="rounded-xl bg-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-cyan-400"
+              >
+                Security Settings
+              </Link>
+              <Link
+                to="/audit"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/40"
+              >
+                <Activity className="h-3.5 w-3.5 text-cyan-400" /> Security Audit
+              </Link>
+              <Link
+                to="/benchmark"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-indigo-500/40"
+              >
+                <Gauge className="h-3.5 w-3.5 text-indigo-400" /> Crypto Benchmark
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Security Guarantees */}
+      {/* Core Guarantees */}
       <section className="grid gap-4 md:grid-cols-3">
         {guarantees.map((item) => {
           const Icon = item.icon;
@@ -175,44 +222,67 @@ export function AboutPage() {
         })}
       </section>
 
-      {/* Keyboard Shortcuts */}
-      <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex items-center gap-2.5">
-          <Keyboard className="h-5 w-5 text-cyan-400" />
-          <h3 className="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
-        </div>
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {shortcuts.map((s) => (
-            <li
-              key={s.keys}
-              className="rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3"
-            >
-              <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
-                {s.keys}
-              </kbd>
-              <p className="mt-1.5 text-xs text-zinc-400">{s.action}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* Cryptographic Stack */}
+      {/* Filterable Architecture & Cryptographic Stack */}
       <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
-        <div className="flex items-center gap-2.5">
-          <Cpu className="h-5 w-5 text-indigo-400" />
-          <h3 className="text-sm font-semibold text-white">Cryptographic Stack</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Cpu className="h-5 w-5 text-indigo-400" />
+            <h3 className="text-sm font-semibold text-white">
+              Cryptographic &amp; Security Architecture
+            </h3>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                "All",
+                "Cryptography",
+                "Vault & Dev",
+                "Audit & Watchdogs",
+                "Privacy & Backups",
+              ] as StackPillar[]
+            ).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPillar(p)}
+                className={`rounded-xl px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                  pillar === p
+                    ? "border border-cyan-500/30 bg-cyan-500/20 text-cyan-300"
+                    : "border border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          {cryptoStack.map((row) => (
+        <div className="grid gap-3 md:grid-cols-2">
+          {visibleStack.map((row) => (
             <div
               key={row.label}
-              className="rounded-xl border border-zinc-800/80 bg-black/70 px-4 py-3"
+              className="flex flex-col justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-2.5"
             >
-              <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                {row.label}
-              </p>
-              <p className="mt-1 font-mono text-xs text-zinc-200">{row.value}</p>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-white">{row.label}</p>
+                  <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                    {row.pillar}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">{row.summary}</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {row.tags.map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-md border border-cyan-500/20 bg-cyan-500/5 px-2 py-0.5 font-mono text-[10px] text-cyan-200"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
             </div>
           ))}
         </div>
@@ -220,15 +290,31 @@ export function AboutPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/60 pt-3">
           <span className="flex items-center gap-1.5 text-xs text-zinc-500">
             <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-            All cryptographic primitives are compiled natively in Rust.
+            All cryptographic primitives and scanners run natively in Rust.
           </span>
-          <Link
-            to="/settings"
-            className="rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
-          >
-            Open Security Settings
-          </Link>
+          <span className="font-mono text-[11px] text-zinc-500">yec CLI · Tauri v2 · React</span>
         </div>
+      </section>
+
+      {/* Keyboard Shortcuts */}
+      <section className="space-y-3 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 shadow-xl">
+        <div className="flex items-center gap-2.5">
+          <Keyboard className="h-5 w-5 text-cyan-400" />
+          <h3 className="text-sm font-semibold text-white">Keyboard Shortcuts &amp; Triggers</h3>
+        </div>
+        <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {shortcuts.map((s) => (
+            <li
+              key={s.keys}
+              className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-4 py-3"
+            >
+              <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                {s.keys}
+              </kbd>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{s.action}</p>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );
