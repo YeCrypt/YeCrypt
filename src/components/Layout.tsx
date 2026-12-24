@@ -146,9 +146,17 @@ const navSections: NavSection[] = [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "File Inspector", icon: Binary },
-      { to: "/ports", label: "Port Monitor", icon: Network },
       { to: "/benchmark", label: "Crypto Benchmark", icon: Gauge },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
+    ],
+  },
+  {
+    title: "Firewall",
+    items: [
+      { to: "/ports", label: "Port Monitor", icon: Network },
+      { to: "/process-guard", label: "Process & Socket Guard", icon: ShieldAlert },
+      { to: "/sinkhole", label: "Hosts & Firewall Sinkhole", icon: ShieldOff },
+      { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
     ],
   },
   {
@@ -156,11 +164,8 @@ const navSections: NavSection[] = [
     items: [
       { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/browser-scan", label: "Browser Threat Scan", icon: Globe },
-      { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
       { to: "/fim", label: "File Integrity Monitor", icon: FileCheck2 },
       { to: "/startup-audit", label: "Startup & Persistence", icon: MonitorCheck },
-      { to: "/process-guard", label: "Process & Socket Guard", icon: ShieldAlert },
-      { to: "/sinkhole", label: "Hosts & Firewall Sinkhole", icon: ShieldOff },
       { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },

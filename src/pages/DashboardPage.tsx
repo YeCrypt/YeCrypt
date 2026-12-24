@@ -320,13 +320,6 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
-        to: "/ports",
-        title: "Port Monitor",
-        desc: "Firewall & live alerts",
-        icon: Network,
-        accent: "text-cyan-400 bg-cyan-500/10",
-      },
-      {
         to: "/benchmark",
         title: "Crypto Benchmark",
         desc: "Speed & profile advisor",
@@ -339,6 +332,39 @@ const quickActionGroups = [
         desc: "BLAKE3 scan & wipe",
         icon: CopyCheck,
         accent: "text-rose-400 bg-rose-500/10",
+      },
+    ],
+  },
+  {
+    title: "Firewall",
+    items: [
+      {
+        to: "/ports",
+        title: "Port Monitor",
+        desc: "Firewall & live alerts",
+        icon: Network,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/process-guard",
+        title: "Process & Socket Guard",
+        desc: "Authenticode, BLAKE3 & threat IPs",
+        icon: ShieldAlert,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/sinkhole",
+        title: "Hosts & Firewall Sinkhole",
+        desc: "System-wide block & rollback",
+        icon: ShieldOff,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/network-audit",
+        title: "Wi-Fi & Network Audit",
+        desc: "WPA2/3, DoH DNS & ARP guard",
+        icon: Wifi,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
     ],
   },
@@ -360,13 +386,6 @@ const quickActionGroups = [
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
-        to: "/network-audit",
-        title: "Wi-Fi & Network Audit",
-        desc: "WPA2/3, DoH DNS & ARP guard",
-        icon: Wifi,
-        accent: "text-cyan-400 bg-cyan-500/10",
-      },
-      {
         to: "/fim",
         title: "File Integrity Monitor",
         desc: "BLAKE3 watchdog (.ssh, .kube)",
@@ -378,20 +397,6 @@ const quickActionGroups = [
         title: "Startup & Persistence",
         desc: "Run keys, tasks & Authenticode",
         icon: MonitorCheck,
-        accent: "text-rose-400 bg-rose-500/10",
-      },
-      {
-        to: "/process-guard",
-        title: "Process & Socket Guard",
-        desc: "Authenticode, BLAKE3 & threat IPs",
-        icon: ShieldAlert,
-        accent: "text-amber-400 bg-amber-500/10",
-      },
-      {
-        to: "/sinkhole",
-        title: "Hosts & Firewall Sinkhole",
-        desc: "System-wide block & rollback",
-        icon: ShieldOff,
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
