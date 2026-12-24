@@ -5,7 +5,9 @@ import {
   Gauge,
   Keyboard,
   KeyRound,
+  Layers,
   Lock,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -232,30 +234,51 @@ export function AboutPage() {
             </h3>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <nav className="flex flex-nowrap items-center gap-2 overflow-x-auto scrollbar-width:none [&::-webkit-scrollbar]:hidden">
             {(
               [
-                "All",
-                "Cryptography",
-                "Vault & Dev",
-                "Audit & Watchdogs",
-                "Privacy & Backups",
-              ] as StackPillar[]
-            ).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPillar(p)}
-                className={`rounded-xl px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                  pillar === p
-                    ? "border border-cyan-500/30 bg-cyan-500/20 text-cyan-300"
-                    : "border border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
+                { id: "All", icon: Layers },
+                { id: "Cryptography", icon: Cpu },
+                { id: "Vault & Dev", icon: KeyRound },
+                { id: "Audit & Watchdogs", icon: ShieldAlert },
+                { id: "Privacy & Backups", icon: Lock },
+              ] as const
+            ).map(({ id: p, icon: Icon }) => {
+              const active = pillar === p;
+              const count =
+                p === "All"
+                  ? cryptoStack.length
+                  : cryptoStack.filter((s) => s.pillar === p).length;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPillar(p)}
+                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.12)]"
+                      : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      active ? "text-cyan-400" : "text-zinc-500"
+                    }`}
+                  />
+                  <span>{p}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                      active
+                        ? "bg-cyan-500/20 text-cyan-300"
+                        : "bg-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">

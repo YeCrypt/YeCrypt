@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   Activity,
@@ -9,6 +9,8 @@ import {
   Binary,
   BrushCleaning,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Code2,
   Container,
@@ -34,6 +36,7 @@ import {
   Info,
   Key,
   KeyRound,
+  LayoutGrid,
   Lock,
   LockKeyhole,
   MessageSquareLock,
@@ -489,6 +492,33 @@ export function DashboardPage() {
   const [procStatus, setProcStatus] = useState<Awaited<ReturnType<typeof api.getProcessGuardStatus>> | null>(null);
 
   const [activeGroup, setActiveGroup] = useState<string>("All");
+  const navRef = useRef<HTMLElement>(null);
+
+  const launcherTabs = useMemo(
+    () => [
+      {
+        id: "All",
+        label: "All",
+        icon: LayoutGrid,
+        count: quickActionGroups.reduce((sum, g) => sum + g.items.length, 0),
+      },
+      ...quickActionGroups.map((g) => ({
+        id: g.title,
+        label: g.title,
+        icon: g.items[0].icon,
+        count: g.items.length,
+      })),
+    ],
+    []
+  );
+
+  const activeTabIndex = launcherTabs.findIndex((t) => t.id === activeGroup);
+
+  const selectLauncherTab = (id: string) => {
+    setActiveGroup(id);
+    const btn = navRef.current?.querySelector(`[data-tab-id="${CSS.escape(id)}"]`);
+    btn?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  };
 
   useEffect(() => {
     Promise.all([
@@ -987,21 +1017,68 @@ export function DashboardPage() {
 
       {/* Filterable Quick Launcher */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {["All", ...quickActionGroups.map((g) => g.title)].map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveGroup(tab)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                activeGroup === tab
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
-                  : "border border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3.5">
+          <button
+            type="button"
+            disabled={activeTabIndex <= 0}
+            onClick={() =>
+              activeTabIndex > 0 && selectLauncherTab(launcherTabs[activeTabIndex - 1].id)
+            }
+            title="Previous tab"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-zinc-800/80 bg-[#09090d] text-zinc-400 transition hover:border-zinc-700 hover:text-white disabled:opacity-30 cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <nav
+            ref={navRef}
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto scrollbar-width:none [&::-webkit-scrollbar]:hidden"
+          >
+            {launcherTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeGroup === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  data-tab-id={tab.id}
+                  type="button"
+                  onClick={() => selectLauncherTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.12)]"
+                      : "border-zinc-800/80 bg-[#09090d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      active ? "text-cyan-400" : "text-zinc-500"
+                    }`}
+                  />
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                      active
+                        ? "bg-cyan-500/20 text-cyan-300"
+                        : "bg-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            disabled={activeTabIndex >= launcherTabs.length - 1}
+            onClick={() =>
+              activeTabIndex < launcherTabs.length - 1 &&
+              selectLauncherTab(launcherTabs[activeTabIndex + 1].id)
+            }
+            title="Next tab"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-zinc-800/80 bg-[#09090d] text-zinc-400 transition hover:border-zinc-700 hover:text-white disabled:opacity-30 cursor-pointer"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
 
         <div className="space-y-5">
