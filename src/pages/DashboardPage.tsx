@@ -680,7 +680,7 @@ export function DashboardPage() {
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-indigo-500/10 blur-3xl" />
 
         <div className="relative flex flex-wrap items-center justify-between gap-6">
-          <div className="space-y-3">
+          <div className="min-w-0 flex-1 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
                 <ShieldCheck className="h-3 w-3" /> Post-Quantum Command Center
@@ -694,12 +694,12 @@ export function DashboardPage() {
               <h2 className="text-2xl font-bold tracking-tight text-white">
                 YeCrypt Dashboard
               </h2>
-              <p className="mt-1 text-sm text-zinc-400">
-                Live vault telemetry, background watchdogs, and instant access to every tool. Press{" "}
+              <p className="mt-1 text-xs text-zinc-400">
+                Live vault status &amp; watchdogs · Press{" "}
                 <kbd className="rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
                   Ctrl K
                 </kbd>{" "}
-                anywhere to jump.
+                to search.
               </p>
             </div>
 
