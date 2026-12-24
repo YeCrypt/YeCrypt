@@ -405,6 +405,13 @@ const quickActionGroups = [
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
+        to: "/process-guard",
+        title: "Process & Socket Guard",
+        desc: "Authenticode, BLAKE3 & threat IPs",
+        icon: ShieldAlert,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
         to: "/health",
         title: "Password Health",
         desc: "Weak, reused & stale logins",

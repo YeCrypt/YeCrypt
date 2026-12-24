@@ -58,6 +58,7 @@ pub mod proximity;
 pub mod passkey;
 pub mod ssh_agent;
 pub mod startup_audit;
+pub mod process_guard;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -282,6 +283,8 @@ pub fn run() {
             fim::spawn_monitor(app.handle().clone());
             app.manage(startup_audit::StartupAuditState::load(app_data_dir.clone()));
             startup_audit::spawn_monitor(app.handle().clone());
+            app.manage(process_guard::ProcessGuardState::load(app_data_dir.clone()));
+            process_guard::spawn_monitor(app.handle().clone());
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -706,6 +709,10 @@ pub fn run() {
             startup_audit::get_startup_audit_status,
             startup_audit::set_startup_audit_config,
             startup_audit::clear_startup_alerts,
+            process_guard::scan_process_guard,
+            process_guard::get_process_guard_status,
+            process_guard::set_process_guard_config,
+            process_guard::clear_process_guard_alerts,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

@@ -1935,6 +1935,121 @@ export const api = {
         signatureStatus: string;
       }[];
     }>("clear_startup_alerts"),
+
+  scanProcessGuard: (resolveDns?: boolean) =>
+    tracked<{
+      scannedAt: string;
+      totalProcesses: number;
+      totalConnections: number;
+      unsignedWithNetwork: number;
+      unusualPathCount: number;
+      threatMatches: number;
+      datasetEntries: number;
+      entries: {
+        pid: number;
+        processName: string;
+        executablePath: string | null;
+        blake3: string | null;
+        signatureStatus: "Valid" | "NotSigned" | "Invalid" | "Unknown";
+        signer: string | null;
+        unusualPath: boolean;
+        unusualPathReason: string | null;
+        isYecrypt: boolean;
+        connectionCount: number;
+        publicConnectionCount: number;
+        threatMatchCount: number;
+        riskLevel: "Critical" | "High" | "Medium" | "Low";
+        connections: {
+          localAddress: string;
+          localPort: number;
+          remoteAddress: string;
+          remotePort: number;
+          remoteHost: string | null;
+          state: string;
+          remoteKind: string;
+          threatMatch: {
+            feedName: string;
+            threatType: string;
+            matchedOn: string;
+          } | null;
+        }[];
+      }[];
+      status: {
+        enabled: boolean;
+        intervalSeconds: number;
+        lastScanAt: string | null;
+        datasetEntries: number;
+        alerts: {
+          id: string;
+          detectedAt: string;
+          pid: number;
+          processName: string;
+          executablePath: string | null;
+          signatureStatus: string;
+          unusualPath: boolean;
+          remoteAddress: string;
+          remotePort: number;
+          reason: string;
+        }[];
+      };
+    }>("Inspecting processes & sockets", "/process-guard", "scan_process_guard", { resolveDns }),
+  getProcessGuardStatus: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      lastScanAt: string | null;
+      datasetEntries: number;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        pid: number;
+        processName: string;
+        executablePath: string | null;
+        signatureStatus: string;
+        unusualPath: boolean;
+        remoteAddress: string;
+        remotePort: number;
+        reason: string;
+      }[];
+    }>("get_process_guard_status"),
+  setProcessGuardConfig: (enabled: boolean, intervalSeconds: number) =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      lastScanAt: string | null;
+      datasetEntries: number;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        pid: number;
+        processName: string;
+        executablePath: string | null;
+        signatureStatus: string;
+        unusualPath: boolean;
+        remoteAddress: string;
+        remotePort: number;
+        reason: string;
+      }[];
+    }>("set_process_guard_config", { enabled, intervalSeconds }),
+  clearProcessGuardAlerts: () =>
+    invoke<{
+      enabled: boolean;
+      intervalSeconds: number;
+      lastScanAt: string | null;
+      datasetEntries: number;
+      alerts: {
+        id: string;
+        detectedAt: string;
+        pid: number;
+        processName: string;
+        executablePath: string | null;
+        signatureStatus: string;
+        unusualPath: boolean;
+        remoteAddress: string;
+        remotePort: number;
+        reason: string;
+      }[];
+    }>("clear_process_guard_alerts"),
 };
 
 export function formatBytes(bytes: number): string {

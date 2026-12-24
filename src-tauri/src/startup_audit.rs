@@ -215,7 +215,7 @@ fn resolve_executable(command: &str) -> Option<String> {
     Some(candidate)
 }
 
-fn hash_blake3(path: &str) -> Option<String> {
+pub(crate) fn hash_blake3(path: &str) -> Option<String> {
     let p = Path::new(path);
     let meta = fs::metadata(p).ok()?;
     if !meta.is_file() || meta.len() > MAX_HASH_BYTES {
@@ -234,7 +234,7 @@ fn hash_blake3(path: &str) -> Option<String> {
     Some(hasher.finalize().to_hex().to_string())
 }
 
-fn batch_authenticode(paths: &[String]) -> HashMap<String, (String, Option<String>)> {
+pub(crate) fn batch_authenticode(paths: &[String]) -> HashMap<String, (String, Option<String>)> {
     let mut map = HashMap::new();
     if paths.is_empty() {
         return map;

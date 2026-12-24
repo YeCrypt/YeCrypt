@@ -802,15 +802,15 @@ fn parse_feed_entries(raw: &str, kind: &str) -> Vec<String> {
 }
 
 #[derive(Default)]
-struct LoadedDatasets {
+pub(crate) struct LoadedDatasets {
     urls: HashMap<String, (String, String)>, // url -> (feed_name, threat_type)
     domains: HashMap<String, (String, String)>, // domain -> (feed_name, threat_type)
     active_names: Vec<String>,
-    total_entries: usize,
+    pub(crate) total_entries: usize,
 }
 
 impl LoadedDatasets {
-    fn load_enabled() -> Self {
+    pub(crate) fn load_enabled() -> Self {
         let mut loaded = Self::default();
         for st in load_dataset_statuses_sync() {
             if !st.enabled || !st.downloaded {
@@ -848,7 +848,7 @@ impl LoadedDatasets {
         loaded
     }
 
-    fn match_entry(&self, url_l: &str, host: &str) -> Option<(&'static str, String, String)> {
+    pub(crate) fn match_entry(&self, url_l: &str, host: &str) -> Option<(&'static str, String, String)> {
         if !self.urls.is_empty() {
             let norm = normalize_url_for_match(url_l);
             if let Some((feed_name, ttype)) = self.urls.get(&norm) {
