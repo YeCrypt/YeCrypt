@@ -59,6 +59,7 @@ pub mod passkey;
 pub mod ssh_agent;
 pub mod startup_audit;
 pub mod process_guard;
+pub mod sinkhole;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -285,6 +286,7 @@ pub fn run() {
             startup_audit::spawn_monitor(app.handle().clone());
             app.manage(process_guard::ProcessGuardState::load(app_data_dir.clone()));
             process_guard::spawn_monitor(app.handle().clone());
+            app.manage(sinkhole::SinkholeState::load(app_data_dir.clone()));
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -713,6 +715,10 @@ pub fn run() {
             process_guard::get_process_guard_status,
             process_guard::set_process_guard_config,
             process_guard::clear_process_guard_alerts,
+            sinkhole::get_sinkhole_status,
+            sinkhole::update_sinkhole_config,
+            sinkhole::apply_sinkhole,
+            sinkhole::rollback_sinkhole,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

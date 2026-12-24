@@ -469,7 +469,7 @@ fn split_domain(host: &str) -> (Vec<&str>, String, String, String) {
     (subs, registrable, sld, tld)
 }
 
-fn is_trusted_domain(host: &str) -> bool {
+pub(crate) fn is_trusted_domain(host: &str) -> bool {
     TRUSTED_OFFICIAL_DOMAINS
         .iter()
         .any(|d| host == *d || host.ends_with(&format!(".{d}")))
@@ -625,7 +625,7 @@ fn feeds_meta_path() -> PathBuf {
     feeds_dir().join("feeds-meta.json")
 }
 
-fn feed_data_path(id: &str) -> PathBuf {
+pub(crate) fn feed_data_path(id: &str) -> PathBuf {
     feeds_dir().join(format!("{id}.txt"))
 }
 
@@ -639,7 +639,7 @@ fn normalize_url_for_match(url: &str) -> String {
     out
 }
 
-fn load_dataset_statuses_sync() -> Vec<ThreatDatasetStatus> {
+pub(crate) fn load_dataset_statuses_sync() -> Vec<ThreatDatasetStatus> {
     let meta_path = feeds_meta_path();
     let saved: Vec<ThreatDatasetStatus> = fs::read_to_string(&meta_path)
         .ok()
@@ -2519,6 +2519,9 @@ async fn execute_scheduled_browser_scan(app: &AppHandle, trigger: &str) -> Resul
                     datasets_updated += 1;
                 }
             }
+        }
+        if datasets_updated > 0 {
+            crate::sinkhole::sync_after_dataset_update(app);
         }
     }
 

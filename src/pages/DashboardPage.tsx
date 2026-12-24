@@ -45,6 +45,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   ShieldQuestion,
   Split,
   StickyNote,
@@ -385,6 +386,13 @@ const quickActionGroups = [
         desc: "Authenticode, BLAKE3 & threat IPs",
         icon: ShieldAlert,
         accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/sinkhole",
+        title: "Hosts & Firewall Sinkhole",
+        desc: "System-wide block & rollback",
+        icon: ShieldOff,
+        accent: "text-rose-400 bg-rose-500/10",
       },
       {
         to: "/health",

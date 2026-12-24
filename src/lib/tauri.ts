@@ -2050,6 +2050,69 @@ export const api = {
         reason: string;
       }[];
     }>("clear_process_guard_alerts"),
+
+  getSinkholeStatus: () =>
+    invoke<{
+      enabled: boolean;
+      autoSyncWithDatasets: boolean;
+      firewallBlockIps: boolean;
+      selectedDatasetIds: string[];
+      allowlist: string[];
+      blockedDomainsCount: number;
+      blockedIpsCount: number;
+      hostsActiveCount: number;
+      hasBackup: boolean;
+      backupCreatedAt: string | null;
+      lastAppliedAt: string | null;
+      lastError: string | null;
+      pendingElevation: boolean;
+      availableDatasets: {
+        id: string;
+        name: string;
+        kind: string;
+        threatType: string;
+        entryCount: number;
+        downloaded: boolean;
+        enabledInScanner: boolean;
+        selected: boolean;
+        updatedAt: string | null;
+      }[];
+    }>("get_sinkhole_status"),
+  updateSinkholeConfig: (
+    autoSyncWithDatasets: boolean,
+    firewallBlockIps: boolean,
+    selectedDatasetIds: string[],
+    allowlist: string[]
+  ) =>
+    invoke<Awaited<ReturnType<typeof api.getSinkholeStatus>>>("update_sinkhole_config", {
+      autoSyncWithDatasets,
+      firewallBlockIps,
+      selectedDatasetIds,
+      allowlist,
+    }),
+  applySinkhole: (
+    selectedDatasetIds: string[],
+    allowlist: string[],
+    autoSyncWithDatasets: boolean,
+    firewallBlockIps: boolean
+  ) =>
+    tracked<Awaited<ReturnType<typeof api.getSinkholeStatus>>>(
+      "Applying hosts & firewall sinkhole",
+      "/sinkhole",
+      "apply_sinkhole",
+      {
+        selectedDatasetIds,
+        allowlist,
+        autoSyncWithDatasets,
+        firewallBlockIps,
+      }
+    ),
+  rollbackSinkhole: () =>
+    tracked<Awaited<ReturnType<typeof api.getSinkholeStatus>>>(
+      "Rolling back hosts & firewall sinkhole",
+      "/sinkhole",
+      "rollback_sinkhole"
+    ),
 };
 
 export function formatBytes(bytes: number): string {
