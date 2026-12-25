@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
 } from "lucide-react";
 import Select from "../components/Select";
@@ -356,20 +357,44 @@ export function StartupAuditPage() {
                         <span className="ml-2 text-amber-400">(file missing)</span>
                       )}
                     </span>
-                    {e.blake3 && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(e.blake3!);
-                          setCopiedHash(e.id);
-                          setTimeout(() => setCopiedHash(null), 1500);
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        {copiedHash === e.id ? "Copied BLAKE3" : `BLAKE3: ${e.blake3.slice(0, 16)}…`}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {e.blake3 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(e.blake3!);
+                            setCopiedHash(e.id);
+                            setTimeout(() => setCopiedHash(null), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedHash === e.id ? "Copied BLAKE3" : `BLAKE3: ${e.blake3.slice(0, 16)}…`}
+                        </button>
+                      )}
+                      {e.executablePath && e.exists && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              await api.quarantineFile(
+                                e.executablePath!,
+                                "Startup & Persistence",
+                                `${e.source}: ${e.name} (${e.signatureStatus})`
+                              );
+                              await runScan();
+                            } catch (err) {
+                              setError(String(err));
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                          title="Encrypt binary to .yec Quarantine and shred original"
+                        >
+                          <ShieldBan className="h-3 w-3" /> Quarantine
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

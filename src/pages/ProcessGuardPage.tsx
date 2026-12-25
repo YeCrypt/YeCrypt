@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
   ShieldX,
 } from "lucide-react";
@@ -40,6 +41,8 @@ export function ProcessGuardPage() {
   const [query, setQuery] = useState("");
   const [expandedPid, setExpandedPid] = useState<number | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  const [quarantiningPid, setQuarantiningPid] = useState<number | null>(null);
+  const [quarantinedNote, setQuarantinedNote] = useState<string | null>(null);
 
   useEffect(() => {
     api.getProcessGuardStatus().then(setStatus).catch(() => {});
@@ -191,6 +194,13 @@ export function ProcessGuardPage() {
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
           {error}
+        </div>
+      )}
+
+      {quarantinedNote && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{quarantinedNote}</span>
         </div>
       )}
 
@@ -478,14 +488,48 @@ export function ProcessGuardPage() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setExpandedPid(expanded ? null : entry.pid)}
-                        className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
-                      >
-                        {expanded ? "Hide" : "Show"} {entry.connectionCount} socket(s) (
-                        {entry.publicConnectionCount} public)
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {entry.executablePath && !entry.isYecrypt && (
+                          <button
+                            type="button"
+                            disabled={quarantiningPid === entry.pid}
+                            onClick={async () => {
+                              setQuarantiningPid(entry.pid);
+                              setError(null);
+                              setQuarantinedNote(null);
+                              try {
+                                const q = await api.quarantineFile(
+                                  entry.executablePath!,
+                                  "Process & Socket Guard",
+                                  entry.unusualPathReason ??
+                                    `${entry.signatureStatus} binary (${entry.riskLevel} risk)`,
+                                  entry.pid
+                                );
+                                setQuarantinedNote(
+                                  `Isolated '${q.fileName}' into .yec Quarantine and shredded original.`
+                                );
+                              } catch (err) {
+                                setError(String(err));
+                              } finally {
+                                setQuarantiningPid(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+                            title="Terminate process, encrypt binary to .yec Quarantine, and shred original"
+                          >
+                            <ShieldBan className="h-3.5 w-3.5" />
+                            {quarantiningPid === entry.pid ? "Isolating..." : "Quarantine"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPid(expanded ? null : entry.pid)}
+                          className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+                        >
+                          {expanded ? "Hide" : "Show"} {entry.connectionCount} socket(s) (
+                          {entry.publicConnectionCount} public)
+                        </button>
+                      </div>
                     </div>
 
                     {expanded && (

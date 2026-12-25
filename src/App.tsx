@@ -65,6 +65,7 @@ const FimPage = lazy(() => import("./pages/FimPage").then((m) => ({ default: m.F
 const StartupAuditPage = lazy(() => import("./pages/StartupAuditPage").then((m) => ({ default: m.StartupAuditPage })));
 const ProcessGuardPage = lazy(() => import("./pages/ProcessGuardPage").then((m) => ({ default: m.ProcessGuardPage })));
 const SinkholePage = lazy(() => import("./pages/SinkholePage").then((m) => ({ default: m.SinkholePage })));
+const QuarantinePage = lazy(() => import("./pages/QuarantinePage").then((m) => ({ default: m.QuarantinePage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -280,6 +281,7 @@ function AppShell() {
           <Route path="startup-audit" element={<StartupAuditPage />} />
           <Route path="process-guard" element={<ProcessGuardPage />} />
           <Route path="sinkhole" element={<SinkholePage />} />
+          <Route path="quarantine" element={<QuarantinePage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

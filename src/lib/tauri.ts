@@ -2113,6 +2113,42 @@ export const api = {
       "/sinkhole",
       "rollback_sinkhole"
     ),
+
+  listQuarantine: () =>
+    invoke<
+      {
+        id: string;
+        quarantinedAt: string;
+        originalPath: string;
+        fileName: string;
+        fileSize: number;
+        blake3: string | null;
+        source: string;
+        reason: string;
+        yecExists: boolean;
+      }[]
+    >("list_quarantine"),
+  quarantineFile: (filePath: string, source: string, reason: string, pid?: number) =>
+    tracked<Awaited<ReturnType<typeof api.listQuarantine>>[number]>(
+      "Isolating file in .yec quarantine",
+      "/quarantine",
+      "quarantine_file",
+      { filePath, source, reason, pid }
+    ),
+  restoreQuarantinedFile: (id: string, targetDir?: string) =>
+    tracked<Awaited<ReturnType<typeof api.listQuarantine>>>(
+      "Restoring file from quarantine",
+      "/quarantine",
+      "restore_quarantined_file",
+      { id, targetDir }
+    ),
+  deleteQuarantinedFile: (id: string) =>
+    tracked<Awaited<ReturnType<typeof api.listQuarantine>>>(
+      "Shredding quarantined file",
+      "/quarantine",
+      "delete_quarantined_file",
+      { id }
+    ),
 };
 
 export function formatBytes(bytes: number): string {

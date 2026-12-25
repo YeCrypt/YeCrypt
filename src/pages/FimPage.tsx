@@ -7,6 +7,7 @@ import {
   FolderSearch,
   RefreshCw,
   ShieldAlert,
+  ShieldBan,
   Trash2,
 } from "lucide-react";
 import Select from "../components/Select";
@@ -319,7 +320,30 @@ export function FimPage() {
                         </span>
                         <span className="font-mono text-xs text-zinc-100 break-all">{a.path}</span>
                       </div>
-                      <span className="text-[11px] text-zinc-500">{a.detectedAt}</span>
+                      <div className="flex items-center gap-2">
+                        {a.kind !== "deleted" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              try {
+                                await api.quarantineFile(
+                                  a.path,
+                                  "File Integrity Monitor",
+                                  `FIM ${a.kind} alert detected at ${a.detectedAt}`
+                                );
+                              } catch (err) {
+                                setError(String(err));
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                            title="Encrypt file to .yec Quarantine and shred original"
+                          >
+                            <ShieldBan className="h-3 w-3" /> Quarantine
+                          </button>
+                        )}
+                        <span className="text-[11px] text-zinc-500">{a.detectedAt}</span>
+                      </div>
                     </div>
                     {(a.oldHash || a.newHash) && (
                       <div className="font-mono text-[10px] text-zinc-500 break-all">

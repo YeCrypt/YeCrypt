@@ -47,6 +47,7 @@ import {
   Scissors,
   Settings,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
   ShieldOff,
   ShieldQuestion,
@@ -400,6 +401,13 @@ const quickActionGroups = [
         title: "Startup & Persistence",
         desc: "Run keys, tasks & Authenticode",
         icon: MonitorCheck,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
+        to: "/quarantine",
+        title: "Quarantine Vault",
+        desc: "Encrypted .yec isolation & restore",
+        icon: ShieldBan,
         accent: "text-rose-400 bg-rose-500/10",
       },
       {
