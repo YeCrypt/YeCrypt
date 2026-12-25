@@ -36,7 +36,7 @@ const cryptoStack: StackEntry[] = [
     pillar: "Cryptography",
     label: "Digital Signatures & Snapshots",
     summary: "Post-quantum + classical hybrid signatures for files, audit bundles, and folder manifests.",
-    tags: ["ML-DSA-87 (FIPS 204)", "Ed25519", ".yecsig", ".yec-manifest"],
+    tags: ["ML-DSA-87 (FIPS 204)", "Ed25519", "Yec-Sig", "Yec-Manifest"],
   },
   {
     pillar: "Cryptography",
@@ -48,7 +48,7 @@ const cryptoStack: StackEntry[] = [
     pillar: "Cryptography",
     label: "Containers, Smart Compress & Benchmark",
     summary: "Extension-aware Smart Encrypt skips incompressible media and benchmarks local throughput.",
-    tags: [".yec v4", "Zstd", "LZ4", "Brotli", "XZ", "Deflate", "Crypto Benchmark"],
+    tags: ["Yec v4", "Zstd", "LZ4", "Brotli", "XZ", "Deflate", "Crypto Benchmark"],
   },
   {
     pillar: "Vault & Dev",
@@ -64,15 +64,17 @@ const cryptoStack: StackEntry[] = [
   },
   {
     pillar: "Audit & Watchdogs",
-    label: "Browser, Network & Endpoint Guards",
-    summary: "Real-time watchdogs with Windows toast & Notification Center alerting.",
+    label: "Firewall, Network & Endpoint Guards",
+    summary: "System-wide sinkhole, port firewalling, and real-time watchdogs with Notification Center alerts.",
     tags: [
+      "Port Monitor",
+      "Process & Socket Guard",
+      "Hosts & Firewall Sinkhole",
+      "Wi-Fi / DoH / ARP Guard",
       "Browser Threat Scanner",
       "YecBot Catalog",
-      "Wi-Fi / DoH / ARP Guard",
       "FIM (BLAKE3)",
       "Startup & Persistence",
-      "Process & Socket Guard",
     ],
   },
   {
@@ -92,8 +94,8 @@ const cryptoStack: StackEntry[] = [
     label: "Zero-Knowledge Sync & Recovery",
     summary: "Automatic locked-vault snapshots, Shamir paper recovery kits, duress vaults, and LAN sync.",
     tags: [
-      ".yec-backup",
-      ".yec-snapshot",
+      "Yec-Backup",
+      "Yec-Snapshot",
       "Shamir GF(2^8) + QR",
       "Drive / S3 / R2 / SFTP",
       "Direct LAN Sync",
@@ -124,7 +126,7 @@ const guarantees = [
   {
     icon: KeyRound,
     title: "Portable USB & Verified Snapshots",
-    desc: "Run self-contained from USB (YeCrypt-Vault) or schedule .yec-backup / .yec-snapshot archives that verify restore integrity automatically.",
+    desc: "Run self-contained from USB (YeCrypt-Vault) or schedule Yec-Backup / Yec-Snapshot archives that verify restore integrity automatically.",
   },
 ];
 
@@ -315,7 +317,7 @@ export function AboutPage() {
             <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
             All cryptographic primitives and scanners run natively in Rust.
           </span>
-          <span className="font-mono text-[11px] text-zinc-500">yec CLI · Tauri v2 · React</span>
+          <span className="font-mono text-[11px] text-zinc-500">Yec CLI · Tauri v2 · React</span>
         </div>
       </section>
 
