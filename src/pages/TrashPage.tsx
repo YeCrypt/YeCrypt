@@ -90,11 +90,11 @@ export function TrashPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-white">Trash</h1>
-          <p className="mt-1 text-xs text-zinc-400">
+          <h1 className="text-2xl font-bold tracking-tight text-white">Trash</h1>
+          <p className="mt-1 text-sm text-zinc-400">
             Deleted logins, notes, .env projects and 2FA accounts stay here for 30 days, still
             encrypted, and then disappear. Logins, notes and .env entries show only their dates
             because their names are encrypted.

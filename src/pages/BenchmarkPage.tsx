@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Cpu, Gauge, Loader2, Play, ShieldAlert, Sparkles } from "lucide-react";
+import { Cpu, Loader2, Play, ShieldAlert, Sparkles } from "lucide-react";
 import { api } from "../lib/tauri";
 
 type BenchReport = Awaited<ReturnType<typeof api.runCryptoBenchmark>>;
@@ -32,9 +32,8 @@ export function BenchmarkPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <Gauge className="h-6 w-6 text-cyan-400" />
-            Local Crypto & Compression Benchmark
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Local Crypto &amp; Compression Benchmark
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
             Measures real-world throughput on your CPU for AEAD ciphers, compression algorithms, and Argon2id presets, then recommends ideal profiles for large files and backups.

@@ -144,7 +144,7 @@ export function AboutPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       {/* Hero Identity Banner */}
       <section className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-[#09090d] p-6 shadow-xl">
         <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />

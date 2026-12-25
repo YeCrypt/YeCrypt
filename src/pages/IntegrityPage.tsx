@@ -96,12 +96,12 @@ export function IntegrityPage() {
   const damaged = report?.files.filter((f) => f.status === "corrupt") ?? [];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-white">Vault Integrity</h1>
-            <p className="text-xs text-zinc-400">
+            <h1 className="text-2xl font-bold tracking-tight text-white">Vault Integrity</h1>
+            <p className="mt-1 text-sm text-zinc-400">
               Reads every vault file, checks that encrypted ones still authenticate, and compares the
               vault with a backup. Checking changes nothing; repairs are previewed first and can be undone.
             </p>

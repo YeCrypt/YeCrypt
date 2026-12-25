@@ -113,8 +113,7 @@ export function DuplicateScannerPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <CopyCheck className="h-6 w-6 text-cyan-400" />
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             Sensitive Duplicate Shredder (BLAKE3)
           </h1>
           <p className="mt-1 text-sm text-zinc-400">

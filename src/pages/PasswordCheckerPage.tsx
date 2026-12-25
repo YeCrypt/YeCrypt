@@ -16,11 +16,11 @@ export function PasswordCheckerPage() {
   }, [input]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <header className="flex items-start gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-white">Password Checker</h1>
-          <p className="text-xs text-zinc-400">
+          <h1 className="text-2xl font-bold tracking-tight text-white">Password Checker</h1>
+          <p className="mt-1 text-sm text-zinc-400">
             Test any passphrase locally against common leaked passwords, leetspeak substitutions and
             keyboard walks. Zero network calls.
           </p>

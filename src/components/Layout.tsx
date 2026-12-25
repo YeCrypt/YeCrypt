@@ -342,29 +342,24 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
 
   let activeSection: string | null = null;
   let activeLabel = "Dashboard";
-  let ActiveIcon: LucideIcon = LayoutDashboard;
 
   for (const section of navSections) {
     for (const item of section.items) {
       if (item.to === pathname) {
         activeSection = section.title;
         activeLabel = item.label;
-        ActiveIcon = item.icon;
       }
     }
   }
   if (pathname === "/settings") {
     activeSection = "System";
     activeLabel = "Settings";
-    ActiveIcon = Settings;
   } else if (pathname === "/trash") {
     activeSection = "System";
     activeLabel = "Trash";
-    ActiveIcon = Trash2;
   } else if (pathname === "/about") {
     activeSection = "System";
     activeLabel = "About";
-    ActiveIcon = Info;
   }
 
   const visibleSections = navSections;
@@ -693,7 +688,6 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                 <PanelLeftClose className="h-4 w-4" />
               )}
             </button>
-            <ActiveIcon className="h-4 w-4 text-cyan-400" />
             {activeSection && (
               <>
                 <span className="font-medium text-zinc-500">{activeSection}</span>

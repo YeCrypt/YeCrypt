@@ -126,10 +126,10 @@ export function FimPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             File Integrity Monitor (FIM)
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -169,18 +169,18 @@ export function FimPage() {
         <>
           {/* KPIs */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Watched Folders</div>
               <div className="mt-1 text-2xl font-bold text-zinc-100">{status.folders.length}</div>
             </div>
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Baselined Files</div>
               <div className="mt-1 text-2xl font-bold text-cyan-200">
                 {status.baselineCount.toLocaleString()}
               </div>
               <div className="mt-0.5 text-[11px] text-zinc-500">BLAKE3 verified</div>
             </div>
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Integrity Alerts</div>
               <div
                 className={`mt-1 text-2xl font-bold ${
@@ -190,7 +190,7 @@ export function FimPage() {
                 {status.alerts.length}
               </div>
             </div>
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Last Scan</div>
               <div className="mt-1 text-xs font-mono text-zinc-200">
                 {status.lastScanAt ?? "Never"}
@@ -202,7 +202,7 @@ export function FimPage() {
           </div>
 
           {/* Configuration & Folders */}
-          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-4">
+          <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200 cursor-pointer">
                 <input
@@ -277,7 +277,7 @@ export function FimPage() {
           </div>
 
           {/* Alerts */}
-          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+          <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                 <ShieldAlert className="h-4 w-4 text-cyan-400" />

@@ -100,10 +100,10 @@ export function StartupAuditPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             Startup &amp; Persistence Audit
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -140,7 +140,7 @@ export function StartupAuditPage() {
       )}
 
       {status && (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200 cursor-pointer">
             <input
               type="checkbox"
@@ -209,7 +209,7 @@ export function StartupAuditPage() {
       )}
 
       {!report && busy === null && (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-10 text-center space-y-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-10 text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-400">
             <MonitorCheck className="h-6 w-6" />
           </div>
@@ -225,7 +225,7 @@ export function StartupAuditPage() {
       {report && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Total Entries</div>
               <div className="mt-1 text-2xl font-bold text-zinc-100">{report.total}</div>
             </div>
@@ -235,7 +235,7 @@ export function StartupAuditPage() {
               className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                 sigFilter === "unsigned"
                   ? "border-rose-500/60 bg-rose-500/10"
-                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-rose-500/30"
+                  : "border-zinc-800/80 bg-[#09090d] hover:border-rose-500/30"
               }`}
             >
               <div className="flex items-center justify-between text-xs text-rose-300">
@@ -252,7 +252,7 @@ export function StartupAuditPage() {
               className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                 sigFilter === "valid"
                   ? "border-emerald-500/60 bg-emerald-500/10"
-                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-emerald-500/30"
+                  : "border-zinc-800/80 bg-[#09090d] hover:border-emerald-500/30"
               }`}
             >
               <div className="flex items-center justify-between text-xs text-emerald-300">
@@ -261,7 +261,7 @@ export function StartupAuditPage() {
               </div>
               <div className="mt-1 text-2xl font-bold text-emerald-200">{report.signedValid}</div>
             </button>
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Scanned At</div>
               <div className="mt-1 text-xs font-mono text-zinc-200">{report.scannedAt}</div>
             </div>
@@ -311,7 +311,7 @@ export function StartupAuditPage() {
           </div>
 
           {filteredEntries.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-8 text-center text-xs text-zinc-400">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-8 text-center text-xs text-zinc-400">
               <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
               No startup entries match the current filter.
             </div>
@@ -320,7 +320,7 @@ export function StartupAuditPage() {
               {filteredEntries.map((e) => (
                 <div
                   key={e.id}
-                  className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2"
+                  className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">

@@ -84,10 +84,10 @@ export function NetworkAuditPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             Wi-Fi &amp; Network Security Audit
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -143,7 +143,7 @@ export function NetworkAuditPage() {
         <>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Wi-Fi Card */}
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-3">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <Wifi className="h-4 w-4 text-cyan-400" />
@@ -190,7 +190,7 @@ export function NetworkAuditPage() {
             </div>
 
             {/* DNS Card */}
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-3">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <Lock className="h-4 w-4 text-cyan-400" />
@@ -236,7 +236,7 @@ export function NetworkAuditPage() {
             </div>
 
             {/* Gateway & ARP Guard Card */}
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-3">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <Router className="h-4 w-4 text-cyan-400" />
@@ -300,7 +300,7 @@ export function NetworkAuditPage() {
           )}
 
           {/* ARP Table */}
-          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+          <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-zinc-100">

@@ -154,10 +154,10 @@ export function ProcessGuardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             Process &amp; Socket Guard
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -195,7 +195,7 @@ export function ProcessGuardPage() {
       )}
 
       {status && (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200 cursor-pointer">
             <input
               type="checkbox"
@@ -274,7 +274,7 @@ export function ProcessGuardPage() {
       )}
 
       {!report && !scanning && (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-10 text-center space-y-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-10 text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-400">
             <ShieldAlert className="h-6 w-6" />
           </div>
@@ -291,13 +291,13 @@ export function ProcessGuardPage() {
       {report && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Active Processes</div>
               <div className="mt-1 text-2xl font-bold text-zinc-100">
                 {report.totalProcesses}
               </div>
             </div>
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4">
               <div className="text-xs text-zinc-400">Open Connections</div>
               <div className="mt-1 text-2xl font-bold text-zinc-100">
                 {report.totalConnections}
@@ -309,7 +309,7 @@ export function ProcessGuardPage() {
               className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                 unsignedOnly
                   ? "border-amber-500/60 bg-amber-500/10"
-                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-amber-500/30"
+                  : "border-zinc-800/80 bg-[#09090d] hover:border-amber-500/30"
               }`}
             >
               <div className="flex items-center justify-between text-xs text-amber-300">
@@ -326,7 +326,7 @@ export function ProcessGuardPage() {
               className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                 threatOnly
                   ? "border-rose-500/60 bg-rose-500/10"
-                  : "border-zinc-800/80 bg-zinc-900/50 hover:border-rose-500/30"
+                  : "border-zinc-800/80 bg-[#09090d] hover:border-rose-500/30"
               }`}
             >
               <div className="flex items-center justify-between text-xs text-rose-300">
@@ -405,7 +405,7 @@ export function ProcessGuardPage() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-8 text-center text-xs text-zinc-400">
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-8 text-center text-xs text-zinc-400">
               <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
               No processes match the current filters.
             </div>
@@ -416,7 +416,7 @@ export function ProcessGuardPage() {
                 return (
                   <div
                     key={entry.pid}
-                    className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2.5"
+                    className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
