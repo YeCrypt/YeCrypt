@@ -498,6 +498,8 @@ export function DashboardPage() {
   const [fimStatus, setFimStatus] = useState<Awaited<ReturnType<typeof api.getFimStatus>> | null>(null);
   const [startupStatus, setStartupStatus] = useState<Awaited<ReturnType<typeof api.getStartupAuditStatus>> | null>(null);
   const [procStatus, setProcStatus] = useState<Awaited<ReturnType<typeof api.getProcessGuardStatus>> | null>(null);
+  const [sinkholeStatus, setSinkholeStatus] = useState<Awaited<ReturnType<typeof api.getSinkholeStatus>> | null>(null);
+  const [quarantineCount, setQuarantineCount] = useState(0);
 
   const [activeGroup, setActiveGroup] = useState<string>("All");
   const navRef = useRef<HTMLElement>(null);
@@ -544,7 +546,9 @@ export function DashboardPage() {
       api.getFimStatus().catch(() => null),
       api.getStartupAuditStatus().catch(() => null),
       api.getProcessGuardStatus().catch(() => null),
-    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc, exp, fim, startup, proc]) => {
+      api.getSinkholeStatus().catch(() => null),
+      api.listQuarantine().catch(() => []),
+    ]).then(([keys, sigs, otps, notes, lock, win, rot, rest, sched, acc, exp, fim, startup, proc, sink, quar]) => {
       setExpiring(exp);
       setRotation(rot);
       setAtRest(rest);
@@ -553,6 +557,8 @@ export function DashboardPage() {
       setFimStatus(fim);
       setStartupStatus(startup);
       setProcStatus(proc);
+      setSinkholeStatus(sink);
+      setQuarantineCount(quar.length);
       setPqcCount(keys.length);
       setProtectedPqcCount(keys.filter((k) => k.hasPassphrase).length);
       setSigCount(sigs.length);
@@ -576,11 +582,12 @@ export function DashboardPage() {
       Boolean(fimStatus?.enabled),
       Boolean(startupStatus?.enabled),
       Boolean(procStatus?.enabled),
+      Boolean(sinkholeStatus?.enabled),
     ];
     const passed = checks.filter(Boolean).length;
     const pct = Math.round((passed / checks.length) * 100);
     return { passed, total: checks.length, pct };
-  }, [atRest, lockCfg, schedule, pqcCount, fimStatus, startupStatus, procStatus]);
+  }, [atRest, lockCfg, schedule, pqcCount, fimStatus, startupStatus, procStatus, sinkholeStatus]);
 
   const filteredGroups = useMemo(() => {
     return quickActionGroups.filter((g) => activeGroup === "All" || g.title === activeGroup);
@@ -674,8 +681,26 @@ export function DashboardPage() {
         text: `Process & Socket Guard: ${procStatus.alerts.length} suspicious network activity alert(s).`,
       });
     }
+    if (sinkholeStatus?.pendingElevation) {
+      list.push({
+        key: "sinkhole-elev",
+        to: "/sinkhole",
+        severity: "amber",
+        icon: ShieldOff,
+        text: "Hosts & Firewall Sinkhole: Updated threat datasets are ready to apply.",
+      });
+    }
+    if (quarantineCount > 0) {
+      list.push({
+        key: "quarantine",
+        to: "/quarantine",
+        severity: "amber",
+        icon: ShieldBan,
+        text: `Quarantine Vault: ${quarantineCount} isolated suspicious file(s) sealed in .yec.`,
+      });
+    }
     return list;
-  }, [rotation, schedule, expiring, access, fimStatus, startupStatus, procStatus]);
+  }, [rotation, schedule, expiring, access, fimStatus, startupStatus, procStatus, sinkholeStatus, quarantineCount]);
 
   const circumference = 2 * Math.PI * 22;
   const dashOffset = circumference - (posture.pct / 100) * circumference;
@@ -985,6 +1010,24 @@ export function DashboardPage() {
                 active: Boolean(procStatus?.enabled),
                 alert: Boolean(procStatus?.alerts.length),
                 icon: ShieldAlert,
+              },
+              {
+                to: "/sinkhole",
+                label: "Hosts & Firewall Sinkhole",
+                sub: sinkholeStatus
+                  ? `${sinkholeStatus.hostsActiveCount.toLocaleString()} hosts · ${sinkholeStatus.blockedIpsCount} IPs`
+                  : "System-wide threat domain block",
+                active: Boolean(sinkholeStatus?.enabled),
+                alert: Boolean(sinkholeStatus?.pendingElevation),
+                icon: ShieldOff,
+              },
+              {
+                to: "/quarantine",
+                label: "Quarantine Vault",
+                sub: `${quarantineCount} isolated .yec file(s)`,
+                active: quarantineCount === 0,
+                alert: quarantineCount > 0,
+                icon: ShieldBan,
               },
             ].map((row) => {
               const Icon = row.icon;
