@@ -3,7 +3,6 @@ import { open } from "@tauri-apps/plugin-dialog";
 import Select from "../components/Select";
 import {
   CheckCircle2,
-  CopyCheck,
   Flame,
   FolderPlus,
   Loader2,
