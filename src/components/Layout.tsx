@@ -213,6 +213,7 @@ const navSections: NavSection[] = [
       { to: "/sinkhole", label: "Hosts & Firewall Sinkhole", icon: ShieldOff },
       { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
       { to: "/vpn-guard", label: "VPN & DNS Leak Guard", icon: ShieldAlert },
+      { to: "/link-guard", label: "QR & Link Verifier", icon: QrCode },
     ],
   },
   {

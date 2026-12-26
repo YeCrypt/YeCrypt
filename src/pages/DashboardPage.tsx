@@ -582,6 +582,13 @@ const quickActionGroups = [
         icon: ShieldAlert,
         accent: "text-rose-400 bg-rose-500/10",
       },
+      {
+        to: "/link-guard",
+        title: "QR & Link Verifier",
+        desc: "Decode QR, redirects & threat check",
+        icon: QrCode,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
     ],
   },
   {

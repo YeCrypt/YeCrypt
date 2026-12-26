@@ -72,6 +72,7 @@ const CompliancePage = lazy(() => import("./pages/CompliancePage").then((m) => (
 const GitHistoryAuditPage = lazy(() => import("./pages/GitHistoryAuditPage").then((m) => ({ default: m.GitHistoryAuditPage })));
 const TravelModePage = lazy(() => import("./pages/TravelModePage").then((m) => ({ default: m.TravelModePage })));
 const TeamVaultPage = lazy(() => import("./pages/TeamVaultPage").then((m) => ({ default: m.TeamVaultPage })));
+const LinkInspectorPage = lazy(() => import("./pages/LinkInspectorPage").then((m) => ({ default: m.LinkInspectorPage })));
 const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").then((m) => ({ default: m.DuplicateScannerPage })));
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
@@ -314,6 +315,7 @@ function AppShell() {
           <Route path="git-audit" element={<GitHistoryAuditPage />} />
           <Route path="travel-mode" element={<TravelModePage />} />
           <Route path="team-vault" element={<TeamVaultPage />} />
+          <Route path="link-guard" element={<LinkInspectorPage />} />
           <Route path="duplicates" element={<DuplicateScannerPage />} />
           <Route path="jwt" element={<JwtStudioPage />} />
           <Route path="browser-scan" element={<BrowserScannerPage />} />

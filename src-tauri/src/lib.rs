@@ -61,6 +61,7 @@ pub mod canary;
 pub mod git_history_audit;
 pub mod travel_mode;
 pub mod team_vault;
+pub mod link_guard;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -773,6 +774,7 @@ pub fn run() {
             team_vault::revoke_team_member_and_rotate,
             team_vault::sync_team_vault_to_cloud,
             team_vault::pull_team_vault_from_cloud,
+            link_guard::inspect_url_and_redirects,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

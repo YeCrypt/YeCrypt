@@ -3235,6 +3235,30 @@ export const api = {
       "pull_team_vault_from_cloud",
       { provider, remoteName }
     ),
+
+  // QR Code & Suspicious Link Verifier
+  inspectUrlAndRedirects: (rawInput: string, expandRedirects: boolean) =>
+    tracked<{
+      input: string;
+      scheme: string;
+      finalUrl: string;
+      finalHost: string;
+      hopCount: number;
+      hops: {
+        step: number;
+        statusCode: number | null;
+        url: string;
+        host: string;
+        threatMatch: string | null;
+      }[];
+      threatMatches: string[];
+      warnings: string[];
+      riskLevel: "safe" | "suspicious" | "malicious";
+      datasetEntries: number;
+    }>("Inspecting QR / URL & redirects", "/link-guard", "inspect_url_and_redirects", {
+      rawInput,
+      expandRedirects,
+    }),
 };
 
 export function formatBytes(bytes: number): string {
