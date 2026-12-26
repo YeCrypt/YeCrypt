@@ -197,6 +197,8 @@ export interface LockConfigPublic {
   hasRecovery: boolean;
   recoveryCreatedAt: string | null;
   hasBiometric: boolean;
+  duressWebhookUrl?: string | null;
+  duressWipeOnUnlock?: boolean;
 }
 
 export interface AtRestStatus {

@@ -3315,6 +3315,66 @@ export const api = {
       failedCount: number;
       results: { key: string; ok: boolean; message: string }[];
     }>("Syncing API Key to CI/CD", "/cicd-sync", "sync_api_key_to_cicd", params),
+
+  // Shell History Inspector
+  scanShellHistories: () =>
+    invoke<{
+      scannedFiles: {
+        source: string;
+        path: string;
+        exists: boolean;
+        totalLines: number;
+        findingsCount: number;
+      }[];
+      findings: {
+        id: string;
+        source: string;
+        filePath: string;
+        lineNumber: number;
+        severity: string;
+        category: string;
+        preview: string;
+        matchedPattern: string;
+      }[];
+    }>("scan_shell_histories"),
+
+  redactShellHistoryLines: (
+    filePath: string,
+    lineNumbers: number[],
+    mode: "redact" | "remove"
+  ) =>
+    invoke<{
+      filePath: string;
+      modifiedLines: number;
+      mode: string;
+    }>("redact_shell_history_lines", { filePath, lineNumbers, mode }),
+
+  // RFC 3161 Timestamping
+  timestampYecsigFile: (sigPath: string, tsaUrl?: string | null) =>
+    invoke<{
+      tsaUrl: string;
+      digestSha256: string;
+      tsrBase64: string;
+      stampedAt: string;
+      responseSizeBytes: number;
+      status: string;
+    }>("timestamp_yecsig_file", { sigPath, tsaUrl: tsaUrl || null }),
+
+  verifyRfc3161Token: (sigPath: string) =>
+    invoke<{
+      validFormat: boolean;
+      tsaUrl: string;
+      digestSha256: string;
+      stampedAt: string;
+      digestPresentInTsr: boolean;
+      tsrSizeBytes: number;
+      pkiStatus: number | null;
+      message: string;
+    }>("verify_rfc3161_token", { sigPath }),
+
+  // Duress Unlock Config
+  setDuressConfig: (webhookUrl: string | null, wipeOnUnlock: boolean) =>
+    invoke<LockConfigPublic>("set_duress_config", { webhookUrl, wipeOnUnlock }),
 };
 
 export function formatBytes(bytes: number): string {

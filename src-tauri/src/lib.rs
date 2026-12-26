@@ -97,6 +97,8 @@ pub mod vault;
 pub mod vault_items;
 pub mod watcher;
 pub mod webdav_mount;
+pub mod shell_history;
+pub mod rfc3161;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -953,6 +955,11 @@ pub fn run() {
             jobs::cancel_job,
             jobs::cancel_all_jobs,
             jobs::clear_finished_jobs,
+            shell_history::scan_shell_histories,
+            shell_history::redact_shell_history_lines,
+            rfc3161::timestamp_yecsig_file,
+            rfc3161::verify_rfc3161_token,
+            lock::set_duress_config,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

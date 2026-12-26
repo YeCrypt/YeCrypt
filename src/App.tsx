@@ -54,6 +54,7 @@ const SplitPage = lazy(() => import("./pages/SplitPage").then((m) => ({ default:
 const StegoPage = lazy(() => import("./pages/StegoPage").then((m) => ({ default: m.StegoPage })));
 const TextCryptoPage = lazy(() => import("./pages/TextCryptoPage").then((m) => ({ default: m.TextCryptoPage })));
 const TraceCleanerPage = lazy(() => import("./pages/TraceCleanerPage").then((m) => ({ default: m.TraceCleanerPage })));
+const ShellHistoryPage = lazy(() => import("./pages/ShellHistoryPage").then((m) => ({ default: m.ShellHistoryPage })));
 const WatchFolderPage = lazy(() => import("./pages/WatchFolderPage").then((m) => ({ default: m.WatchFolderPage })));
 const KubeVaultPage = lazy(() => import("./pages/KubeVaultPage").then((m) => ({ default: m.KubeVaultPage })));
 const BenchmarkPage = lazy(() => import("./pages/BenchmarkPage").then((m) => ({ default: m.BenchmarkPage })));
@@ -343,6 +344,7 @@ function AppShell() {
           <Route path="disks" element={<HiddenDiskPage />} />
           <Route path="metadata" element={<MetadataPage />} />
           <Route path="traces" element={<TraceCleanerPage />} />
+          <Route path="shell-history" element={<ShellHistoryPage />} />
           <Route path="shredder" element={<ShredderPage />} />
           <Route
             path="settings"

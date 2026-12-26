@@ -26,6 +26,10 @@ pub struct LockConfigPublic {
     pub recovery_created_at: Option<String>,
     #[serde(default)]
     pub has_biometric: bool,
+    #[serde(default)]
+    pub duress_webhook_url: Option<String>,
+    #[serde(default)]
+    pub duress_wipe_on_unlock: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +61,10 @@ struct LockConfigStored {
     decoy_salt_b64: Option<String>,
     #[serde(default)]
     decoy_hash_b64: Option<String>,
+    #[serde(default)]
+    duress_webhook_url: Option<String>,
+    #[serde(default)]
+    duress_wipe_on_unlock: bool,
     /// Argon2id hash of the vault recovery key (the key itself is never stored).
     #[serde(default)]
     recovery_salt_b64: Option<String>,
@@ -108,6 +116,8 @@ impl MasterLockState {
             has_recovery: cfg.recovery_hash_b64.is_some(),
             recovery_created_at: cfg.recovery_created_at.clone(),
             has_biometric: cfg.biometric_hash_b64.is_some(),
+            duress_webhook_url: cfg.duress_webhook_url.clone(),
+            duress_wipe_on_unlock: cfg.duress_wipe_on_unlock,
         }
     }
 
@@ -128,6 +138,8 @@ impl MasterLockState {
                 has_recovery: false,
                 recovery_created_at: None,
                 has_biometric: false,
+                duress_webhook_url: None,
+                duress_wipe_on_unlock: false,
             }),
         }
     }
@@ -165,6 +177,8 @@ impl MasterLockState {
             hash_b64: B64.encode(*derived),
             decoy_salt_b64,
             decoy_hash_b64,
+            duress_webhook_url: prev.as_ref().and_then(|p| p.duress_webhook_url.clone()),
+            duress_wipe_on_unlock: prev.as_ref().map(|p| p.duress_wipe_on_unlock).unwrap_or(false),
             recovery_salt_b64: prev.as_ref().and_then(|p| p.recovery_salt_b64.clone()),
             recovery_hash_b64: prev.as_ref().and_then(|p| p.recovery_hash_b64.clone()),
             recovery_created_at: prev.as_ref().and_then(|p| p.recovery_created_at.clone()),
@@ -213,7 +227,31 @@ impl MasterLockState {
             has_recovery: false,
             recovery_created_at: None,
             has_biometric: false,
+            duress_webhook_url: None,
+            duress_wipe_on_unlock: false,
         })
+    }
+
+    pub fn set_duress_config(
+        &self,
+        webhook_url: Option<String>,
+        wipe_on_unlock: bool,
+    ) -> Result<LockConfigPublic> {
+        let mut guard = self
+            .config
+            .lock()
+            .map_err(|_| YeCryptError::InvalidKey("Failed to update duress config".into()))?;
+        let Some(cfg) = guard.as_mut() else {
+            return Err(YeCryptError::InvalidKey(
+                "Enable Master Lock first before configuring Duress Unlock.".into(),
+            ));
+        };
+        cfg.duress_webhook_url = webhook_url
+            .map(|u| u.trim().to_string())
+            .filter(|u| !u.is_empty());
+        cfg.duress_wipe_on_unlock = wipe_on_unlock;
+        self.persist(cfg)?;
+        Ok(Self::to_public(cfg))
     }
 
     pub fn set_decoy_passphrase(&self, decoy_passphrase: Option<&str>) -> Result<LockConfigPublic> {
@@ -342,6 +380,8 @@ impl MasterLockState {
             has_recovery: false,
             recovery_created_at: None,
             has_biometric: false,
+            duress_webhook_url: None,
+            duress_wipe_on_unlock: false,
         })
     }
 
@@ -535,6 +575,33 @@ impl MasterLockState {
                         let json = serde_json::to_string_pretty(cfg)
                             .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
                         fs::write(&self.file_path, json)?;
+
+                        if let Some(url) = cfg.duress_webhook_url.clone().filter(|u| !u.is_empty()) {
+                            std::thread::spawn(move || {
+                                if let Ok(client) = reqwest::blocking::Client::builder()
+                                    .timeout(std::time::Duration::from_secs(6))
+                                    .build()
+                                {
+                                    let payload = serde_json::json!({
+                                        "event": "duress_unlock",
+                                        "source": "YeCrypt",
+                                        "timestamp": chrono::Utc::now().to_rfc3339(),
+                                    });
+                                    let _ = client.post(&url).json(&payload).send();
+                                }
+                            });
+                        }
+                        if cfg.duress_wipe_on_unlock {
+                            if let Some(dir) = self.file_path.parent() {
+                                for name in ["history.json", "recent_files.json", "access_log.json"] {
+                                    let p = dir.join(name);
+                                    if p.exists() {
+                                        let _ = fs::remove_file(p);
+                                    }
+                                }
+                            }
+                        }
+
                         return Ok(VerifyLockResult {
                             unlocked: true,
                             failed_attempts: 0,
@@ -630,6 +697,15 @@ impl BinaryAttemptTracker {
             }
         }
     }
+}
+
+#[tauri::command]
+pub fn set_duress_config(
+    lock: tauri::State<'_, MasterLockState>,
+    webhook_url: Option<String>,
+    wipe_on_unlock: bool,
+) -> Result<LockConfigPublic> {
+    lock.set_duress_config(webhook_url, wipe_on_unlock)
 }
 
 #[cfg(test)]

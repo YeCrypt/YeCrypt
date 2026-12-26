@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileCheck2,
   FileSignature,
@@ -51,6 +52,23 @@ export function SignaturesPage() {
   const [verifyFile, setVerifyFile] = useState("");
   const [verifySigFile, setVerifySigFile] = useState("");
   const [verifyReport, setVerifyReport] = useState<VerifySignatureReport | null>(null);
+
+  // RFC 3161 Timestamping state
+  const [tsaUrl, setTsaUrl] = useState("http://timestamp.digicert.com");
+  const [tsInfo, setTsInfo] = useState<{
+    tsaUrl: string;
+    digestSha256: string;
+    stampedAt: string;
+    responseSizeBytes: number;
+    status: string;
+  } | null>(null);
+  const [tsVerify, setTsVerify] = useState<{
+    validFormat: boolean;
+    tsaUrl: string;
+    stampedAt: string;
+    tsrSizeBytes: number;
+    message: string;
+  } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +263,40 @@ export function SignaturesPage() {
             <p className="mt-1 break-all font-mono text-[11px]">
               Signature: {signResult.signaturePath}
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-emerald-500/20 pt-2.5">
+              <input
+                type="url"
+                value={tsaUrl}
+                onChange={(e) => setTsaUrl(e.target.value)}
+                placeholder="TSA URL (e.g. http://timestamp.digicert.com)"
+                className="min-w-56 flex-1 rounded-lg border border-emerald-500/30 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 focus:border-cyan-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError(null);
+                  try {
+                    const info = await api.timestampYecsigFile(signResult.signaturePath, tsaUrl);
+                    setTsInfo(info);
+                  } catch (e) {
+                    setError(String(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                Attach RFC 3161 Timestamp
+              </button>
+            </div>
+            {tsInfo && (
+              <p className="mt-2 font-mono text-[11px] text-cyan-200">
+                RFC 3161 Token ({tsInfo.status}, {tsInfo.responseSizeBytes} B) stamped at {tsInfo.stampedAt} via {tsInfo.tsaUrl}
+              </p>
+            )}
           </div>
         )}
 
@@ -346,7 +398,28 @@ export function SignaturesPage() {
           </div>
         )}
 
-        <div className="flex justify-end border-t border-zinc-800/60 pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-3">
+          <button
+            type="button"
+            disabled={busy || !verifySigFile}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              setTsVerify(null);
+              try {
+                const res = await api.verifyRfc3161Token(verifySigFile);
+                setTsVerify(res);
+              } catch (e) {
+                setError(String(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-200 hover:border-cyan-500/50 disabled:opacity-40"
+          >
+            <Clock className="h-4 w-4 text-cyan-400" />
+            Verify RFC 3161 Timestamp
+          </button>
           <button
             type="button"
             disabled={busy || !verifyFile || !verifySigFile}
@@ -357,6 +430,20 @@ export function SignaturesPage() {
             Verify Signature
           </button>
         </div>
+        {tsVerify && (
+          <div
+            className={`rounded-xl border p-3 text-xs ${
+              tsVerify.validFormat
+                ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-200"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+            }`}
+          >
+            <p className="font-semibold">{tsVerify.message}</p>
+            <p className="mt-1 font-mono text-[11px] text-zinc-300">
+              TSA: {tsVerify.tsaUrl} &bull; Stamped: {tsVerify.stampedAt}
+            </p>
+          </div>
+        )}
       </section>
 
       {/* 3. Signing Key Vault */}

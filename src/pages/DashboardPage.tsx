@@ -23,6 +23,7 @@ import {
   FileKey,
   FileSearch,
   FileSignature,
+  FileTerminal,
   Flame,
   FolderCheck,
   FolderCog,
@@ -394,6 +395,13 @@ const quickActionGroups = [
         desc: "Wipe recent files & clip",
         icon: BrushCleaning,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/shell-history",
+        title: "Shell History",
+        desc: "PowerShell, Bash & WSL leaks",
+        icon: FileTerminal,
+        accent: "text-rose-400 bg-rose-500/10",
       },
       {
         to: "/travel-mode",

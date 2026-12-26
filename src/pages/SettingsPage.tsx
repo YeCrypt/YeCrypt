@@ -110,6 +110,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
   const [masterPass, setMasterPass] = useState("");
   const [disablePass, setDisablePass] = useState("");
   const [decoyPass, setDecoyPass] = useState("");
+  const [duressWebhookUrl, setDuressWebhookUrl] = useState("");
+  const [duressWipeOnUnlock, setDuressWipeOnUnlock] = useState(false);
   const [timeoutMin, setTimeoutMin] = useState(5);
   const [selfDestroyEnabled, setSelfDestroyEnabled] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(5);
@@ -179,6 +181,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       setTimeoutMin(cfg.timeoutMinutes);
       setSelfDestroyEnabled(cfg.selfDestroyEnabled);
       setMaxAttempts(cfg.maxAttempts);
+      setDuressWebhookUrl(cfg.duressWebhookUrl ?? "");
+      setDuressWipeOnUnlock(Boolean(cfg.duressWipeOnUnlock));
     }).catch(() => {});
     api.getWindowsIntegrationStatus().then(setWinStatus).catch(() => {});
     api.getPortableStatus().then(setPortable).catch(() => {});
@@ -382,6 +386,24 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           ? "Decoy passphrase removed."
           : "Decoy passphrase armed! Entering it on Lock Screen opens the Decoy Vault."
       );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveDuress = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const cfg = await api.setDuressConfig(
+        duressWebhookUrl.trim() ? duressWebhookUrl.trim() : null,
+        duressWipeOnUnlock
+      );
+      setLockCfg(cfg);
+      setMessage("Duress Unlock actions saved.");
     } catch (err) {
       setError(String(err));
     } finally {
@@ -877,6 +899,47 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               </button>
             </div>
             {decoyPass && <PassphraseRuleHint value={decoyPass} />}
+            {lockCfg.hasDecoy && (
+              <div className="space-y-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-rose-200">
+                    Duress Unlock Actions (Silent Emergency Response)
+                  </p>
+                  <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-300">
+                    Runs on Decoy Unlock
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  When the Decoy Passphrase is entered on the Lock Screen, YeCrypt opens the believable Decoy Vault and can silently fire an emergency webhook or wipe local operation/access logs.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="url"
+                    value={duressWebhookUrl}
+                    onChange={(e) => setDuressWebhookUrl(e.target.value)}
+                    placeholder="Optional silent webhook URL (https://...)"
+                    className="min-w-60 flex-1 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-rose-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSaveDuress()}
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
+                  >
+                    Save Duress Rules
+                  </button>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={duressWipeOnUnlock}
+                    onChange={(e) => setDuressWipeOnUnlock(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-700 bg-black accent-rose-500"
+                  />
+                  Silently wipe local operation history, recent files, and access logs on Duress Unlock
+                </label>
+              </div>
+            )}
             {lockCfg.hasDecoy && <DecoyHealthCard reloadKey={String(lockCfg.hasDecoy) + (message ?? "")} />}
           </div>
         )}
