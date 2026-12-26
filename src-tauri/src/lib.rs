@@ -600,6 +600,7 @@ pub fn run() {
             access_log::get_access_report,
             scheduled_backup::get_backup_schedule,
             scheduled_backup::set_backup_schedule,
+            scheduled_backup::verify_cloud_replication,
             scheduled_backup::run_backup_now,
             scheduled_backup::verify_backup_file,
             scheduled_backup::restore_backup_file,

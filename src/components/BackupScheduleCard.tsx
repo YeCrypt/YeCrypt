@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Cloud,
   FolderOpen,
   Loader2,
   Play,
+  RefreshCw,
   RotateCcw,
   Upload,
   ShieldCheck,
@@ -40,9 +43,9 @@ export function BackupScheduleCard() {
   const [hours, setHours] = useState(24);
   const [keep, setKeep] = useState(7);
   const [folder, setFolder] = useState("");
-  const [cloud, setCloud] = useState<CloudProvider | "">("");
+  const [clouds, setClouds] = useState<CloudProvider[]>([]);
   const [pass, setPass] = useState("");
-  const [busy, setBusy] = useState<"save" | "run" | "verify" | "restore" | "restoreFile" | null>(null);
+  const [busy, setBusy] = useState<"save" | "run" | "verify" | "verifyCloud" | "restore" | "restoreFile" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -52,7 +55,17 @@ export function BackupScheduleCard() {
     setHours(s.config.intervalHours);
     setKeep(s.config.keep);
     setFolder(s.config.folder ?? "");
-    setCloud(s.config.cloudProvider ?? "");
+    const list =
+      s.config.cloudProviders && s.config.cloudProviders.length > 0
+        ? s.config.cloudProviders
+        : s.config.cloudProvider
+          ? [s.config.cloudProvider]
+          : [];
+    setClouds(list);
+  };
+
+  const toggleCloud = (p: CloudProvider) => {
+    setClouds((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
   useEffect(() => {
@@ -77,7 +90,8 @@ export function BackupScheduleCard() {
         intervalHours: hours,
         keep,
         folder: folder.trim() || null,
-        cloudProvider: cloud || null,
+        cloudProvider: clouds[0] ?? null,
+        cloudProviders: clouds,
         passphrase: pass || undefined,
       });
       setPass("");
@@ -124,6 +138,27 @@ export function BackupScheduleCard() {
     } finally {
       setBusy(null);
       api.getBackupSchedule().then(apply).catch(() => {});
+    }
+  };
+
+  const verifyCloud = async () => {
+    setBusy("verifyCloud");
+    setError(null);
+    setNotice(null);
+    try {
+      const s = await api.verifyCloudReplication();
+      apply(s);
+      const reps = s.config.cloudReplication ?? [];
+      const diverged = reps.filter((r) => r.diverged || !r.ok);
+      if (diverged.length > 0) {
+        setError(`BLAKE3 divergence or failure detected on ${diverged.length} provider(s).`);
+      } else {
+        setNotice(`All ${reps.length} cloud copies match BLAKE3 hash.`);
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -241,18 +276,39 @@ export function BackupScheduleCard() {
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-400">Also upload to the cloud</label>
-          <Select value={cloud} onChange={(e) => setCloud(e.target.value as CloudProvider | "")}>
-            <option value="">No cloud copy</option>
-            {PROVIDERS.map((p) => (
-              <option key={p.v} value={p.v}>
-                {p.l}
-              </option>
-            ))}
-          </Select>
-          {cloud && (
-            <p className="mt-1 text-[11px] text-zinc-500">
-              The provider must be connected in Cloud Sync. The cloud keeps the latest copy only.
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-medium text-zinc-400">
+              Multi-cloud replication (3-2-1 automatic backup)
+            </label>
+            <span className="text-[11px] text-zinc-500">
+              {clouds.length === 0
+                ? "Local only"
+                : `${clouds.length} provider${clouds.length > 1 ? "s" : ""} selected`}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {PROVIDERS.map((p) => {
+              const active = clouds.includes(p.v);
+              return (
+                <button
+                  key={p.v}
+                  type="button"
+                  onClick={() => toggleCloud(p.v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
+                      : "border-zinc-800 bg-black/50 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  <Cloud className="h-3.5 w-3.5" />
+                  {p.l}
+                </button>
+              );
+            })}
+          </div>
+          {clouds.length > 0 && (
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              Select 2+ providers connected in Cloud Sync for 3-2-1 redundancy. Each copy is verified with BLAKE3.
             </p>
           )}
         </div>
@@ -286,7 +342,11 @@ export function BackupScheduleCard() {
         </button>
         <button
           type="button"
-          disabled={busy !== null || !st?.hasPassphrase || !(cfg?.folder || cfg?.cloudProvider)}
+          disabled={
+            busy !== null ||
+            !st?.hasPassphrase ||
+            !(cfg?.folder || cfg?.cloudProvider || (cfg?.cloudProviders && cfg.cloudProviders.length > 0))
+          }
           onClick={() => void runNow()}
           className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-500/40 disabled:opacity-40"
         >
@@ -303,6 +363,17 @@ export function BackupScheduleCard() {
           {busy === "restore" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
           Test restore now
         </button>
+        {(cfg?.cloudProviders?.length ?? 0) > 0 || cfg?.cloudProvider ? (
+          <button
+            type="button"
+            disabled={busy !== null || !cfg?.lastCloudName}
+            onClick={() => void verifyCloud()}
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-40"
+          >
+            {busy === "verifyCloud" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Verify Cloud Copies (BLAKE3)
+          </button>
+        ) : null}
       </div>
 
       <p className="text-[11px] text-zinc-500">
@@ -310,6 +381,59 @@ export function BackupScheduleCard() {
         run is skipped (no new file, no upload), so an idle vault never pushes older, different
         backups out of the keep limit. &quot;Back up now&quot; always makes a new file.
       </p>
+
+      {cfg?.cloudReplication && cfg.cloudReplication.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border border-zinc-800/80 bg-black/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-zinc-200">3-2-1 Multi-Cloud Replication Status</span>
+            {cfg.lastCloudBlake3 && (
+              <span className="font-mono text-[11px] text-zinc-400">
+                Expected BLAKE3: {cfg.lastCloudBlake3.slice(0, 16)}…
+              </span>
+            )}
+          </div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {cfg.cloudReplication.map((rep) => {
+              const label = PROVIDERS.find((p) => p.v === rep.provider)?.l ?? rep.provider;
+              return (
+                <div
+                  key={rep.provider}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                    rep.diverged
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                      : rep.ok
+                        ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-100"
+                        : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-medium">
+                      {rep.diverged ? (
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      ) : rep.ok ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      )}
+                      <span className="truncate">{label}</span>
+                    </div>
+                    <p className="truncate font-mono text-[10px] text-zinc-400">
+                      {rep.error
+                        ? rep.error
+                        : rep.blake3
+                          ? `BLAKE3 ${rep.blake3.slice(0, 14)}…`
+                          : "Replicated"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded border border-current/25 px-1.5 py-0.5 text-[10px] font-semibold">
+                    {rep.diverged ? "DIVERGED" : rep.ok ? "SYNCED" : "FAILED"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {cfg?.restoreTestAt && (
         <p

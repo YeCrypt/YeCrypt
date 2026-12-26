@@ -347,12 +347,26 @@ export interface BackupComparison {
   identical: boolean;
 }
 
+export interface CloudReplicationStatus {
+  provider: CloudProvider;
+  ok: boolean;
+  blake3: string | null;
+  diverged: boolean;
+  size: number | null;
+  uploadedAt: string | null;
+  error: string | null;
+}
+
 export interface BackupScheduleConfig {
   enabled: boolean;
   intervalHours: number;
   keep: number;
   folder: string | null;
   cloudProvider: CloudProvider | null;
+  cloudProviders?: CloudProvider[];
+  lastCloudBlake3?: string | null;
+  lastCloudName?: string | null;
+  cloudReplication?: CloudReplicationStatus[];
   lastAttemptAt: string | null;
   lastSuccessAt: string | null;
   lastOk: boolean | null;

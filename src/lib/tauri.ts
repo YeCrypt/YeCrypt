@@ -875,8 +875,15 @@ export const api = {
     keep: number;
     folder: string | null;
     cloudProvider: string | null;
+    cloudProviders?: string[] | null;
     passphrase?: string;
   }) => invoke<BackupScheduleStatus>("set_backup_schedule", p),
+  verifyCloudReplication: () =>
+    tracked<BackupScheduleStatus>(
+      "Verifying multi-cloud BLAKE3 hashes",
+      "/settings?tab=vault",
+      "verify_cloud_replication"
+    ),
   runRestoreTestNow: () =>
     tracked<string>("Testing a backup restore", "/settings?tab=vault", "run_restore_test_now"),
   runBackupNow: () => invoke<string>("run_backup_now"),

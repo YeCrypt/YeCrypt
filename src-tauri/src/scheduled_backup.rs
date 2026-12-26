@@ -20,7 +20,9 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::authenticator::AuthenticatorVault;
 use crate::backup::{decrypt_backup_bytes, export_full_backup, BackupExportResult};
-use crate::cloud_sync::{upload_bytes_to_cloud, CloudProvider, CloudSyncStore};
+use crate::cloud_sync::{
+    download_bytes_from_cloud, upload_bytes_to_cloud, CloudProvider, CloudSyncStore,
+};
 use crate::crypto::signatures::SigningVault;
 use crate::env_vault::EnvVault;
 use crate::file_vault::FileVault;
@@ -44,6 +46,18 @@ const RETRY_AFTER_FAILURE_MIN: i64 = 15;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CloudReplicationStatus {
+    pub provider: CloudProvider,
+    pub ok: bool,
+    pub blake3: Option<String>,
+    pub diverged: bool,
+    pub size: u64,
+    pub uploaded_at: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackupSchedule {
     pub enabled: bool,
     pub interval_hours: u32,
@@ -51,6 +65,14 @@ pub struct BackupSchedule {
     pub keep: u32,
     pub folder: Option<String>,
     pub cloud_provider: Option<CloudProvider>,
+    #[serde(default)]
+    pub cloud_providers: Vec<CloudProvider>,
+    #[serde(default)]
+    pub last_cloud_blake3: Option<String>,
+    #[serde(default)]
+    pub last_cloud_name: Option<String>,
+    #[serde(default)]
+    pub cloud_replication: Vec<CloudReplicationStatus>,
     pub last_attempt_at: Option<String>,
     pub last_success_at: Option<String>,
     pub last_ok: Option<bool>,
@@ -80,6 +102,10 @@ impl Default for BackupSchedule {
             keep: 7,
             folder: None,
             cloud_provider: None,
+            cloud_providers: Vec::new(),
+            last_cloud_blake3: None,
+            last_cloud_name: None,
+            cloud_replication: Vec::new(),
             last_attempt_at: None,
             last_success_at: None,
             last_ok: None,
@@ -102,7 +128,11 @@ fn parse(t: &Option<String>) -> Option<DateTime<Utc>> {
 impl BackupSchedule {
     /// Whether a backup should run now.
     pub fn is_due(&self, now: DateTime<Utc>) -> bool {
-        if !self.enabled || (self.folder.is_none() && self.cloud_provider.is_none()) {
+        if !self.enabled
+            || (self.folder.is_none()
+                && self.cloud_provider.is_none()
+                && self.cloud_providers.is_empty())
+        {
             return false;
         }
         if self.last_ok == Some(false) {
@@ -785,11 +815,10 @@ fn run_now_inner(app: &AppHandle, sched: &BackupScheduler, force: bool) -> Resul
             "Locked vault snapshot ({count} encrypted files), verified by reopening it{}",
             if pruned > 0 { format!(", {pruned} old removed") } else { String::new() }
         )];
-        if let (Some(provider), Some(cloud)) = (cfg.cloud_provider, app.try_state::<CloudSyncStore>()) {
-            let store = (*cloud).clone();
-            let item = upload_bytes_to_cloud(&store, provider, CLOUD_LOCKED_NAME, bytes)
-                .map_err(|e| YeCryptError::InvalidKey(format!("Saved locally, but the cloud upload failed: {e}")))?;
-            parts.push(format!("uploaded to {} ({} bytes)", provider.label(), item.size));
+        let providers = effective_providers(&cfg);
+        if !providers.is_empty() {
+            let summary = replicate_to_clouds(app, &sched, &providers, CLOUD_LOCKED_NAME, &bytes)?;
+            parts.push(summary);
         }
         let message = parts.join("; ");
         let _ = sched.update(|c| {
@@ -843,11 +872,10 @@ fn run_now_inner(app: &AppHandle, sched: &BackupScheduler, force: bool) -> Resul
         if have_previous { format!(" ({})", changes.describe()) } else { String::new() },
         if out.pruned > 0 { format!(", {} old removed", out.pruned) } else { String::new() }
     )];
-    if let (Some(provider), Some(cloud)) = (cfg.cloud_provider, app.try_state::<CloudSyncStore>()) {
-        let store = (*cloud).clone();
-        let item = upload_bytes_to_cloud(&store, provider, CLOUD_NAME, out.bytes.clone())
-            .map_err(|e| YeCryptError::InvalidKey(format!("Saved locally, but the cloud upload failed: {e}")))?;
-        parts.push(format!("uploaded to {} ({} bytes)", provider.label(), item.size));
+    let providers = effective_providers(&cfg);
+    if !providers.is_empty() {
+        let summary = replicate_to_clouds(app, &sched, &providers, CLOUD_NAME, &out.bytes)?;
+        parts.push(summary);
     }
     let message = parts.join("; ");
     if let Some(h) = app.try_state::<OperationHistory>() {
@@ -1032,6 +1060,7 @@ pub fn set_backup_schedule(
     keep: u32,
     folder: Option<String>,
     cloud_provider: Option<CloudProvider>,
+    cloud_providers: Option<Vec<CloudProvider>>,
     passphrase: Option<String>,
 ) -> Result<BackupScheduleStatus> {
     if !(1..=720).contains(&interval_hours) {
@@ -1041,8 +1070,20 @@ pub fn set_backup_schedule(
         return Err(YeCryptError::InvalidKey("Keep between 1 and 100 backups.".into()));
     }
     let folder = folder.map(|f| f.trim().to_string()).filter(|f| !f.is_empty());
-    if enabled && folder.is_none() && cloud_provider.is_none() {
-        return Err(YeCryptError::InvalidKey("Choose a folder or a cloud destination.".into()));
+    let mut providers = cloud_providers.unwrap_or_default();
+    if providers.is_empty() {
+        if let Some(p) = cloud_provider {
+            providers.push(p);
+        }
+    }
+    let mut dedup_providers: Vec<CloudProvider> = Vec::new();
+    for p in providers {
+        if !dedup_providers.contains(&p) {
+            dedup_providers.push(p);
+        }
+    }
+    if enabled && folder.is_none() && dedup_providers.is_empty() {
+        return Err(YeCryptError::InvalidKey("Choose a folder or at least one cloud destination.".into()));
     }
     if let Some(f) = &folder {
         fs::create_dir_all(f)?;
@@ -1061,9 +1102,165 @@ pub fn set_backup_schedule(
         c.interval_hours = interval_hours;
         c.keep = keep;
         c.folder = folder;
-        c.cloud_provider = cloud_provider;
+        c.cloud_provider = dedup_providers.first().copied();
+        c.cloud_providers = dedup_providers;
     })?;
     Ok(status_of(&s))
+}
+
+fn effective_providers(cfg: &BackupSchedule) -> Vec<CloudProvider> {
+    if !cfg.cloud_providers.is_empty() {
+        return cfg.cloud_providers.clone();
+    }
+    cfg.cloud_provider.into_iter().collect()
+}
+
+fn replicate_to_clouds(
+    app: &AppHandle,
+    sched: &BackupScheduler,
+    providers: &[CloudProvider],
+    remote_name: &str,
+    bytes: &[u8],
+) -> Result<String> {
+    let store = app
+        .try_state::<CloudSyncStore>()
+        .ok_or_else(|| YeCryptError::InvalidKey("Cloud Sync store is not initialized.".into()))?;
+    let expected_b3 = blake3::hash(bytes).to_hex().to_string();
+    let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let mut statuses = Vec::with_capacity(providers.len());
+    let mut ok_count = 0usize;
+    let mut first_err: Option<String> = None;
+
+    for &provider in providers {
+        match upload_bytes_to_cloud(&store, provider, remote_name, bytes.to_vec()) {
+            Ok(item) => {
+                ok_count += 1;
+                statuses.push(CloudReplicationStatus {
+                    provider,
+                    ok: true,
+                    blake3: Some(expected_b3.clone()),
+                    diverged: false,
+                    size: item.size,
+                    uploaded_at: now_str.clone(),
+                    error: None,
+                });
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                if first_err.is_none() {
+                    first_err = Some(format!("{}: {msg}", provider.label()));
+                }
+                statuses.push(CloudReplicationStatus {
+                    provider,
+                    ok: false,
+                    blake3: None,
+                    diverged: false,
+                    size: 0,
+                    uploaded_at: now_str.clone(),
+                    error: Some(msg),
+                });
+            }
+        }
+    }
+
+    let _ = sched.update(|c| {
+        c.last_cloud_blake3 = Some(expected_b3.clone());
+        c.last_cloud_name = Some(remote_name.to_string());
+        c.cloud_replication = statuses;
+    });
+
+    if let Some(err) = first_err {
+        return Err(YeCryptError::InvalidKey(format!(
+            "Replicated to {ok_count}/{} cloud(s), but failed on {err}",
+            providers.len()
+        )));
+    }
+
+    Ok(format!(
+        "replicated to {ok_count}/{} cloud(s) (BLAKE3: {}…)",
+        providers.len(),
+        &expected_b3[..12]
+    ))
+}
+
+#[tauri::command]
+pub async fn verify_cloud_replication(app: AppHandle) -> Result<BackupScheduleStatus> {
+    tokio::task::spawn_blocking(move || {
+        let sched = app
+            .try_state::<BackupScheduler>()
+            .ok_or_else(|| YeCryptError::InvalidKey("Backup schedule state not loaded.".into()))?;
+        let store = app
+            .try_state::<CloudSyncStore>()
+            .ok_or_else(|| YeCryptError::InvalidKey("Cloud Sync store not loaded.".into()))?;
+
+        let cfg = sched.get();
+        let providers = effective_providers(&cfg);
+        let remote_name = cfg
+            .last_cloud_name
+            .clone()
+            .unwrap_or_else(|| CLOUD_NAME.to_string());
+        let expected_b3 = cfg.last_cloud_blake3.clone();
+        let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+        let mut statuses = Vec::with_capacity(providers.len());
+        let mut any_diverged = false;
+
+        for provider in providers {
+            match download_bytes_from_cloud(&store, provider, &remote_name) {
+                Ok(bytes) => {
+                    let actual_b3 = blake3::hash(&bytes).to_hex().to_string();
+                    let diverged = expected_b3
+                        .as_deref()
+                        .map(|exp| exp != actual_b3)
+                        .unwrap_or(false);
+                    if diverged {
+                        any_diverged = true;
+                    }
+                    statuses.push(CloudReplicationStatus {
+                        provider,
+                        ok: !diverged,
+                        blake3: Some(actual_b3),
+                        diverged,
+                        size: bytes.len() as u64,
+                        uploaded_at: now_str.clone(),
+                        error: if diverged {
+                            Some("BLAKE3 hash differs from latest local backup!".into())
+                        } else {
+                            None
+                        },
+                    });
+                }
+                Err(e) => {
+                    any_diverged = true;
+                    statuses.push(CloudReplicationStatus {
+                        provider,
+                        ok: false,
+                        blake3: None,
+                        diverged: true,
+                        size: 0,
+                        uploaded_at: now_str.clone(),
+                        error: Some(e.to_string()),
+                    });
+                }
+            }
+        }
+
+        if any_diverged {
+            crate::notify::notify(
+                &app,
+                crate::notify::Category::UnusualAccess,
+                &format!("cloud-diverge:{now_str}"),
+                "Multi-Cloud Backup Divergence Detected",
+                "One or more cloud backup copies differ in BLAKE3 hash or could not be verified.",
+            );
+        }
+
+        let _ = sched.update(|c| c.cloud_replication = statuses);
+        Ok(status_of(&sched))
+    })
+    .await
+    .map_err(|e| YeCryptError::PqcError(e.to_string()))?
 }
 
 #[tauri::command]
