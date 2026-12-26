@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
@@ -7,9 +8,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::cloud_sync::{upload_bytes_to_cloud, CloudSyncStore};
+use crate::cloud_sync::{upload_bytes_to_cloud, CloudProvider, CloudSyncStore};
 use crate::crypto::container::encrypt_to_binary;
-use crate::crypto::types::{CipherSuite, EncryptRequest, KdfPreset, KeyMode};
+use crate::crypto::types::{CipherSuite, CompressionAlgo, EncryptRequest, KdfPreset, KeyMode};
 use crate::error::{Result, YeCryptError};
 use crate::history::OperationHistory;
 
@@ -32,6 +33,10 @@ pub struct StartWatchRequest {
     pub profile_name: Option<String>,
     #[serde(default)]
     pub ignore_extensions: Vec<String>,
+    #[serde(default)]
+    pub cloud_provider: Option<CloudProvider>,
+    #[serde(default)]
+    pub cloud_folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +47,9 @@ pub struct WatchEvent {
     pub output_path: String,
     pub encrypted_size: u64,
     pub shredded: bool,
+    pub cloud_provider: Option<CloudProvider>,
+    pub cloud_remote_name: Option<String>,
+    pub blake3: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +76,9 @@ pub struct WatchRuleStatus {
     pub recipient_count: usize,
     pub ignore_extensions: Vec<String>,
     pub shred_original: bool,
+    pub cloud_provider: Option<CloudProvider>,
+    pub cloud_folder: Option<String>,
+    pub skipped_unchanged_count: u64,
     pub processed_count: u64,
     pub last_error: Option<String>,
     pub recent_events: Vec<WatchEvent>,
@@ -79,7 +90,9 @@ struct WatchRuntime {
     config: Option<StartWatchRequest>,
     passphrase_zeroized: Option<Zeroizing<String>>,
     processed: HashSet<String>,
+    blake3_cache: HashMap<String, String>,
     pending_sizes: HashMap<String, u64>,
+    skipped_unchanged_count: u64,
     processed_count: u64,
     last_error: Option<String>,
     recent_events: Vec<WatchEvent>,
@@ -132,6 +145,9 @@ impl WatchFolderState {
                 recipient_count: cfg.recipient_public_keys.len(),
                 ignore_extensions: cfg.ignore_extensions.clone(),
                 shred_original: cfg.shred_original,
+                cloud_provider: cfg.cloud_provider,
+                cloud_folder: cfg.cloud_folder.clone(),
+                skipped_unchanged_count: rt.skipped_unchanged_count,
                 processed_count: rt.processed_count,
                 last_error: rt.last_error.clone(),
                 recent_events: rt.recent_events.clone(),
@@ -303,12 +319,26 @@ fn should_ignore_file(path: &Path, custom_ignore_exts: &[String]) -> bool {
         .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
+fn compute_file_blake3(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = [0u8; 65_536];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
 fn process_watch_cycle(
     runtime: &Arc<Mutex<WatchRuntime>>,
     history: Option<&OperationHistory>,
     cloud: Option<&CloudSyncStore>,
 ) -> Result<()> {
-    let (cfg, pass, processed_snap, prev_sizes) = {
+    let (cfg, pass, processed_snap, b3_cache_snap, prev_sizes) = {
         let guard = runtime
             .lock()
             .map_err(|_| YeCryptError::PqcError("Watch lock poisoned".into()))?;
@@ -322,6 +352,7 @@ fn process_watch_cycle(
             cfg,
             guard.passphrase_zeroized.as_ref().map(|z| z.to_string()),
             guard.processed.clone(),
+            guard.blake3_cache.clone(),
             guard.pending_sizes.clone(),
         )
     };
@@ -371,6 +402,19 @@ fn process_watch_cycle(
             continue;
         }
 
+        // Skip unchanged content via BLAKE3 cache (prevents redundant re-encrypt/re-upload)
+        let source_b3 = match compute_file_blake3(&path) {
+            Ok(h) => h,
+            Err(_) => continue,
+        };
+        if !cfg.shred_original && b3_cache_snap.get(&path_str).map(|s| s == &source_b3).unwrap_or(false) {
+            if let Ok(mut guard) = runtime.lock() {
+                guard.processed.insert(key);
+                guard.skipped_unchanged_count += 1;
+            }
+            continue;
+        }
+
         let file_name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -381,7 +425,7 @@ fn process_watch_cycle(
             ".yec"
         };
         let mut out_path = out_dir.join(format!("{file_name}{ext}"));
-        if out_path.exists() {
+        if out_path.exists() && cfg.cloud_provider.is_none() {
             let stamp = chrono::Utc::now().timestamp_millis();
             out_path = out_dir.join(format!("{file_name}_{stamp}{ext}"));
         }
@@ -401,7 +445,7 @@ fn process_watch_cycle(
             max_failed_attempts: cfg.max_failed_attempts,
             expires_at_unix: 0,
             shred_on_expiry: false,
-            compression_algo: None,
+            compression_algo: if cfg.compress { Some(CompressionAlgo::Zstd) } else { None },
             zstd_level: None,
             anonymize_metadata: false,
         };
@@ -416,39 +460,55 @@ fn process_watch_cycle(
                         &format!("{:?} · {} bytes", cfg.cipher, res.output_size),
                     );
                 }
+                let mut synced_provider: Option<CloudProvider> = None;
+                let mut synced_remote: Option<String> = None;
+
                 if let Some(store) = cloud {
-                    if let Ok(auto_cfg) = store.get_auto_sync_config() {
-                        if auto_cfg.enabled && auto_cfg.sync_watch_folder {
-                            if let Ok(bytes) = fs::read(&res.output_path) {
-                                let remote_name = Path::new(&res.output_path)
-                                    .file_name()
-                                    .and_then(|n| n.to_str())
-                                    .unwrap_or("watched.yec")
-                                    .to_string();
-                                match upload_bytes_to_cloud(
-                                    store,
-                                    auto_cfg.provider,
-                                    &remote_name,
-                                    bytes,
-                                ) {
-                                    Ok(item) => {
-                                        if let Some(hist) = history {
-                                            hist.record(
-                                                "Watch Folder Cloud Sync",
-                                                &item.name,
-                                                None,
-                                                &format!(
-                                                    "{} · {} bytes",
-                                                    auto_cfg.provider.label(),
-                                                    item.size
-                                                ),
-                                            );
-                                        }
+                    let target_provider = cfg.cloud_provider.or_else(|| {
+                        store.get_auto_sync_config().ok().and_then(|auto_cfg| {
+                            if auto_cfg.enabled && auto_cfg.sync_watch_folder {
+                                Some(auto_cfg.provider)
+                            } else {
+                                None
+                            }
+                        })
+                    });
+                    if let Some(provider) = target_provider {
+                        if let Ok(bytes) = fs::read(&res.output_path) {
+                            let base_name = Path::new(&res.output_path)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("watched.yec");
+                            let folder = cfg
+                                .cloud_folder
+                                .as_deref()
+                                .map(|s| s.trim_matches('/').trim())
+                                .filter(|s| !s.is_empty());
+                            let remote_name = match folder {
+                                Some(f) => format!("{f}/{base_name}"),
+                                None => base_name.to_string(),
+                            };
+                            match upload_bytes_to_cloud(store, provider, &remote_name, bytes) {
+                                Ok(item) => {
+                                    synced_provider = Some(provider);
+                                    synced_remote = Some(remote_name.clone());
+                                    if let Some(hist) = history {
+                                        hist.record(
+                                            "Watch Folder Cloud Sync",
+                                            &item.name,
+                                            None,
+                                            &format!(
+                                                "{} · {} bytes (BLAKE3: {}…)",
+                                                provider.label(),
+                                                item.size,
+                                                &source_b3[..12]
+                                            ),
+                                        );
                                     }
-                                    Err(e) => {
-                                        if let Ok(mut guard) = runtime.lock() {
-                                            guard.last_error = Some(format!("Cloud upload failed: {e}"));
-                                        }
+                                }
+                                Err(e) => {
+                                    if let Ok(mut guard) = runtime.lock() {
+                                        guard.last_error = Some(format!("Cloud upload failed: {e}"));
                                     }
                                 }
                             }
@@ -458,6 +518,7 @@ fn process_watch_cycle(
                 if let Ok(mut guard) = runtime.lock() {
                     if !cfg.shred_original {
                         guard.processed.insert(key);
+                        guard.blake3_cache.insert(path_str, source_b3.clone());
                     }
                     guard.processed_count += 1;
                     guard.last_error = None;
@@ -469,6 +530,9 @@ fn process_watch_cycle(
                             output_path: res.output_path,
                             encrypted_size: res.output_size,
                             shredded: cfg.shred_original,
+                            cloud_provider: synced_provider,
+                            cloud_remote_name: synced_remote,
+                            blake3: source_b3,
                         },
                     );
                     if guard.recent_events.len() > 25 {
@@ -525,6 +589,8 @@ mod tests {
                 max_failed_attempts: 0,
                 profile_name: None,
                 ignore_extensions: vec![],
+                cloud_provider: None,
+                cloud_folder: None,
             });
         }
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
+  Cloud,
   FolderOpen,
   Plus,
   ShieldAlert,
@@ -14,6 +15,8 @@ import { api, formatBytes } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
 import type {
   CipherSuite,
+  CloudProvider,
+  CloudProviderStatus,
   Contact,
   KdfPreset,
   KeyMode,
@@ -21,6 +24,15 @@ import type {
   WatchRuleStatus,
   WatchStatus,
 } from "../types/crypto";
+
+const WATCH_CLOUD_PROVIDERS: Array<{ id: CloudProvider; label: string }> = [
+  { id: "r2", label: "Cloudflare R2" },
+  { id: "s3", label: "Amazon S3" },
+  { id: "googleDrive", label: "Google Drive" },
+  { id: "dropbox", label: "Dropbox" },
+  { id: "oneDrive", label: "OneDrive" },
+  { id: "sftp", label: "SFTP" },
+];
 
 export function WatchFolderPage() {
   const [status, setStatus] = useState<WatchStatus>({
@@ -54,6 +66,9 @@ export function WatchFolderPage() {
   const [selfDestroy, setSelfDestroy] = useState(false);
   const [maxFailedAttempts, setMaxFailedAttempts] = useState(3);
   const [passphrase, setPassphrase] = useState("");
+  const [cloudAccounts, setCloudAccounts] = useState<CloudProviderStatus[]>([]);
+  const [cloudProvider, setCloudProvider] = useState<CloudProvider | "">("");
+  const [cloudFolder, setCloudFolder] = useState("watch-sync");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +96,7 @@ export function WatchFolderPage() {
       })
       .catch(() => {});
     api.listContacts().then(setContacts).catch(() => {});
+    api.getCloudStatus().then(setCloudAccounts).catch(() => {});
     void refreshStatus();
     const id = window.setInterval(() => {
       void refreshStatus();
@@ -156,6 +172,8 @@ export function WatchFolderPage() {
         maxFailedAttempts: selfDestroy ? maxFailedAttempts : 0,
         profileName: profileName.trim() || null,
         ignoreExtensions,
+        cloudProvider: cloudProvider || null,
+        cloudFolder: cloudProvider ? cloudFolder.trim() || null : null,
       });
       setRules(nextRules);
       setStatus(await api.getWatchStatus());
@@ -444,6 +462,42 @@ export function WatchFolderPage() {
           </div>
         )}
 
+        <div className="grid gap-3 rounded-xl border border-zinc-800/70 bg-black/50 p-3.5 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+              <Cloud className="h-3.5 w-3.5 text-cyan-400" />
+              Watch → Cloud Sync (optional)
+            </label>
+            <Select
+              value={cloudProvider}
+              onChange={(e) => setCloudProvider(e.target.value as CloudProvider | "")}
+            >
+              <option value="">Local only (or global Cloud Sync toggle)</option>
+              {WATCH_CLOUD_PROVIDERS.map((p) => {
+                const connected = cloudAccounts.some((a) => a.provider === p.id && a.connected);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.label} {connected ? "(Connected)" : "(Not connected)"}
+                  </option>
+                );
+              })}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Remote Folder / Prefix (BLAKE3 dedup cache)
+            </label>
+            <input
+              type="text"
+              disabled={!cloudProvider}
+              value={cloudFolder}
+              onChange={(e) => setCloudFolder(e.target.value)}
+              placeholder="e.g. watch-sync"
+              className="w-full rounded-xl border border-zinc-800/80 bg-black px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400 focus:outline-none disabled:opacity-40"
+            />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-5 pt-1 text-xs text-zinc-300">
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -463,7 +517,7 @@ export function WatchFolderPage() {
               onChange={(e) => setCompress(e.target.checked)}
               className="h-4 w-4 accent-cyan-400"
             />
-            <span>Deflate compression</span>
+            <span>Smart Encrypt (Zstd adaptive compression)</span>
           </label>
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -530,8 +584,18 @@ export function WatchFolderPage() {
                         Auto-Shred
                       </span>
                     )}
+                    {r.cloudProvider && (
+                      <span className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-300">
+                        <Cloud className="h-2.5 w-2.5" />
+                        {WATCH_CLOUD_PROVIDERS.find((p) => p.id === r.cloudProvider)?.label ?? r.cloudProvider}
+                        {r.cloudFolder ? `/${r.cloudFolder}` : ""}
+                      </span>
+                    )}
                     <span className="text-[11px] text-zinc-400">
                       {r.processedCount} processed
+                      {(r.skippedUnchangedCount ?? 0) > 0
+                        ? ` · ${r.skippedUnchangedCount} skipped (BLAKE3)`
+                        : ""}
                     </span>
                   </div>
                   <p className="truncate font-mono text-[11px] text-zinc-500">
@@ -583,6 +647,17 @@ export function WatchFolderPage() {
                   <span className="font-mono text-cyan-300">{ev.outputPath}</span>
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                  {ev.cloudProvider && (
+                    <span className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-1.5 py-0.5 text-cyan-300">
+                      <Cloud className="h-3 w-3" />
+                      {ev.cloudRemoteName || ev.cloudProvider}
+                    </span>
+                  )}
+                  {ev.blake3 && (
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      B3:{ev.blake3.slice(0, 10)}
+                    </span>
+                  )}
                   <span>{formatBytes(ev.encryptedSize)}</span>
                   {ev.shredded && (
                     <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300">

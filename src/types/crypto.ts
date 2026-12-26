@@ -47,6 +47,9 @@ export interface WatchRuleStatus {
   recipientCount: number;
   ignoreExtensions: string[];
   shredOriginal: boolean;
+  cloudProvider?: CloudProvider | null;
+  cloudFolder?: string | null;
+  skippedUnchangedCount?: number;
   processedCount: number;
   lastError: string | null;
   recentEvents: WatchEvent[];
@@ -784,6 +787,8 @@ export interface StartWatchRequest {
   anonymizeMetadata?: boolean;
   profileName?: string | null;
   ignoreExtensions?: string[];
+  cloudProvider?: CloudProvider | null;
+  cloudFolder?: string | null;
 }
 
 export interface WatchRuleStatus {
@@ -797,6 +802,9 @@ export interface WatchRuleStatus {
   recipientCount: number;
   ignoreExtensions: string[];
   shredOriginal: boolean;
+  cloudProvider?: CloudProvider | null;
+  cloudFolder?: string | null;
+  skippedUnchangedCount?: number;
   processedCount: number;
   lastError: string | null;
   recentEvents: WatchEvent[];
@@ -808,6 +816,9 @@ export interface WatchEvent {
   outputPath: string;
   encryptedSize: number;
   shredded: boolean;
+  cloudProvider?: CloudProvider | null;
+  cloudRemoteName?: string | null;
+  blake3?: string;
 }
 
 export interface WatchStatus {
