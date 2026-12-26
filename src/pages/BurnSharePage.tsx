@@ -38,6 +38,7 @@ export function BurnSharePage() {
   const [ttlMinutes, setTtlMinutes] = useState("60");
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [recipientPk, setRecipientPk] = useState("");
+  const [recipientLabel, setRecipientLabel] = useState("");
 
   const [secretText, setSecretText] = useState("");
   const [textResult, setTextResult] = useState<BurnTextResult | null>(null);
@@ -85,6 +86,7 @@ export function BurnSharePage() {
         ttlMinutes: Number(ttlMinutes),
         maxFailedAttempts: maxAttempts,
         recipientPublicKeyB64: recipientPk || undefined,
+        recipientLabel: recipientLabel.trim() || undefined,
       });
       setTextResult(res);
     } catch (e) {
@@ -141,6 +143,7 @@ export function BurnSharePage() {
         maxFailedAttempts: maxAttempts,
         shredOriginal: dropSourceMode === "file" ? shredOriginal : true,
         recipientPublicKeyB64: recipientPk || undefined,
+        recipientLabel: recipientLabel.trim() || undefined,
       });
       setDropResult(res);
     } catch (e) {
@@ -202,7 +205,7 @@ export function BurnSharePage() {
       )}
 
       {/* Shared Ephemeral Policy */}
-      <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 grid gap-3 sm:grid-cols-3">
+      <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label className="mb-1 block text-[11px] text-zinc-400">Expires After (TTL)</label>
           <Select value={ttlMinutes} onChange={(e) => setTtlMinutes(e.target.value)}>
@@ -238,6 +241,19 @@ export function BurnSharePage() {
             onChange={(e) => setRecipientPk(e.target.value)}
             placeholder="Leave empty to generate disposable passphrase"
             className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-[11px] text-zinc-400">
+            Leak Watermark Recipient (optional)
+          </label>
+          <input
+            type="text"
+            value={recipientLabel}
+            onChange={(e) => setRecipientLabel(e.target.value)}
+            placeholder="e.g. Partner Acme / Alice"
+            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
           />
         </div>
       </section>
@@ -299,6 +315,11 @@ export function BurnSharePage() {
                 <div className="text-[11px] text-zinc-400">
                   Expires: <span className="font-mono text-zinc-200">{textResult.expiresAtHuman}</span>{" "}
                   · Max attempts: <span className="font-mono text-zinc-200">{textResult.maxFailedAttempts}</span>
+                  {textResult.watermarkCode && (
+                    <span className="ml-2 rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-cyan-300">
+                      Watermark: {textResult.watermarkCode}
+                    </span>
+                  )}
                 </div>
 
                 <textarea
@@ -615,6 +636,11 @@ export function BurnSharePage() {
                 <span>
                   Expires: <span className="font-mono text-zinc-200">{dropResult.expiresAtHuman}</span>{" "}
                   · Self-Destroys after {dropResult.maxFailedAttempts} failed unlock(s)
+                  {dropResult.watermarkCode && (
+                    <span className="ml-2 rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-cyan-300">
+                      Watermark: {dropResult.watermarkCode}
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono">BLAKE3: {dropResult.blake3.slice(0, 16)}…</span>
               </div>

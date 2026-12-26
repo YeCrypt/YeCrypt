@@ -2393,6 +2393,7 @@ export const api = {
     ttlMinutes: number;
     maxFailedAttempts: number;
     recipientPublicKeyB64?: string;
+    recipientLabel?: string;
   }) =>
     invoke<{
       armoredMessage: string;
@@ -2400,6 +2401,7 @@ export const api = {
       expiresAtUnix: number;
       expiresAtHuman: string;
       maxFailedAttempts: number;
+      watermarkCode: string | null;
     }>("create_burn_text", params),
   createBurnFile: (params: {
     inputPath: string;
@@ -2426,6 +2428,7 @@ export const api = {
     maxFailedAttempts: number;
     shredOriginal: boolean;
     recipientPublicKeyB64?: string;
+    recipientLabel?: string;
   }) =>
     tracked<{
       provider: CloudProvider;
@@ -2439,6 +2442,7 @@ export const api = {
       expiresAtUnix: number;
       expiresAtHuman: string;
       maxFailedAttempts: number;
+      watermarkCode: string | null;
     }>("Uploading Cloud Drop .burn.yec", "/burn-share", "create_cloud_drop", params),
 
   generateReleaseChecksums: (params: {
@@ -3047,6 +3051,57 @@ export const api = {
       "set_governance_policy",
       { policy }
     ),
+
+  // Canary Tokens & Leak Attribution
+  getCanaryOverview: () =>
+    invoke<{
+      canaries: {
+        id: string;
+        label: string;
+        filePath: string;
+        kind: string;
+        canarySecret: string;
+        blake3: string;
+        fimMonitored: boolean;
+        createdAt: string;
+      }[];
+      watermarks: {
+        code: string;
+        recipientLabel: string;
+        channel: string;
+        createdAt: string;
+      }[];
+    }>("get_canary_overview"),
+
+  createCanaryFile: (params: {
+    folderDir: string;
+    fileName?: string;
+    kind: "env" | "json" | "csv" | "txt";
+    label: string;
+    watchWithFim: boolean;
+  }) =>
+    invoke<{
+      id: string;
+      label: string;
+      filePath: string;
+      kind: string;
+      canarySecret: string;
+      blake3: string;
+      fimMonitored: boolean;
+      createdAt: string;
+    }>("create_canary_file", params),
+
+  removeCanaryEntry: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getCanaryOverview>>>("remove_canary_entry", { id }),
+
+  detectLeakWatermark: (leakedText: string) =>
+    invoke<{
+      found: boolean;
+      watermarkCode: string | null;
+      recipientLabel: string | null;
+      channel: string | null;
+      createdAt: string | null;
+    }>("detect_leak_watermark", { leakedText }),
 };
 
 export function formatBytes(bytes: number): string {

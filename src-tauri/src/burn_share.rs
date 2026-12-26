@@ -31,6 +31,7 @@ pub struct BurnTextResult {
     pub expires_at_unix: u64,
     pub expires_at_human: String,
     pub max_failed_attempts: u8,
+    pub watermark_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,10 +70,12 @@ fn compute_expiry(ttl_minutes: u64) -> (u64, String) {
 
 #[tauri::command]
 pub fn create_burn_text(
+    app: AppHandle,
     secret_text: String,
     ttl_minutes: u64,
     max_failed_attempts: u8,
     recipient_public_key_b64: Option<String>,
+    recipient_label: Option<String>,
 ) -> Result<BurnTextResult> {
     if secret_text.trim().is_empty() {
         return Err(YeCryptError::InvalidFormat("Secret text cannot be empty.".into()));
@@ -91,9 +94,26 @@ pub fn create_burn_text(
         (KeyMode::Passphrase, Some(pw.clone()), Vec::new(), Some(pw))
     };
 
+    let (payload_body, watermark_code) = if let Some(lbl) = recipient_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let canary_state = app.try_state::<crate::canary::CanaryState>();
+        let (wm_text, code) = crate::canary::apply_recipient_watermark(
+            canary_state.as_deref(),
+            &secret_text,
+            lbl,
+            "burn_text",
+        );
+        (wm_text, Some(code))
+    } else {
+        (secret_text, None)
+    };
+
     // Embed expiry & burn-after-reading envelope header inside the authenticated plaintext
     let envelope = format!(
-        "[YECRYPT BURN-AFTER-READING | EXPIRES_AT={expires_at_human} | MAX_ATTEMPTS={attempts}]\n\n{secret_text}"
+        "[YECRYPT BURN-AFTER-READING | EXPIRES_AT={expires_at_human} | MAX_ATTEMPTS={attempts}]\n\n{payload_body}"
     );
 
     let armored_message = encrypt_text_impl(&TextEncryptRequest {
@@ -111,6 +131,7 @@ pub fn create_burn_text(
         expires_at_unix,
         expires_at_human,
         max_failed_attempts: attempts,
+        watermark_code,
     })
 }
 
@@ -200,6 +221,7 @@ pub struct CloudDropResult {
     pub expires_at_unix: u64,
     pub expires_at_human: String,
     pub max_failed_attempts: u8,
+    pub watermark_code: Option<String>,
 }
 
 #[tauri::command]
@@ -214,6 +236,7 @@ pub async fn create_cloud_drop(
     max_failed_attempts: u8,
     shred_original: bool,
     recipient_public_key_b64: Option<String>,
+    recipient_label: Option<String>,
 ) -> Result<CloudDropResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = app
@@ -240,15 +263,33 @@ pub async fn create_cloud_drop(
         let temp_dir = std::env::temp_dir().join(format!("yecrypt_drop_{ts}_{nonce:08x}"));
         std::fs::create_dir_all(&temp_dir)?;
 
+        let mut watermark_code: Option<String> = None;
         let (src_path, temp_plain_created, remote_file_name) = if mode == "text" {
             let txt = secret_text.unwrap_or_default();
             if txt.trim().is_empty() {
                 let _ = std::fs::remove_dir_all(&temp_dir);
                 return Err(YeCryptError::InvalidFormat("Secret text cannot be empty.".into()));
             }
+            let body_txt = if let Some(lbl) = recipient_label
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let canary_state = app.try_state::<crate::canary::CanaryState>();
+                let (wm_text, code) = crate::canary::apply_recipient_watermark(
+                    canary_state.as_deref(),
+                    &txt,
+                    lbl,
+                    "cloud_drop",
+                );
+                watermark_code = Some(code);
+                wm_text
+            } else {
+                txt
+            };
             let plain_path = temp_dir.join("secret-drop.txt");
             let envelope = format!(
-                "[YECRYPT CLOUD DROP | EXPIRES_AT={expires_at_human} | MAX_ATTEMPTS={attempts}]\n\n{txt}"
+                "[YECRYPT CLOUD DROP | EXPIRES_AT={expires_at_human} | MAX_ATTEMPTS={attempts}]\n\n{body_txt}"
             );
             std::fs::write(&plain_path, envelope.as_bytes())?;
             (
@@ -342,6 +383,7 @@ pub async fn create_cloud_drop(
             expires_at_unix,
             expires_at_human,
             max_failed_attempts: attempts,
+            watermark_code,
         })
     })
     .await

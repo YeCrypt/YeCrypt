@@ -215,7 +215,7 @@ fn classify_file(
     )
 }
 
-fn analyze_file_internal(path: &Path, block_count: usize) -> Result<FileEntropyReport> {
+pub fn analyze_file_internal(path: &Path, block_count: usize) -> Result<FileEntropyReport> {
     let meta = fs::metadata(path)?;
     if !meta.is_file() {
         return Err(YeCryptError::InvalidPath(format!(

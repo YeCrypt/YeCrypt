@@ -162,6 +162,18 @@ COMMANDS:
     --email <email>           License holder email
     --seats <n>               Number of seats (default: 1)
     --days <n>                Validity in days, 0 = lifetime (default: 0)
+
+  redact                Redact PII & secrets from stdin pipe or --file
+    -f, --file <path>         Read from file instead of stdin
+    --all-ips                 Also redact public IPv4s
+    --no-deterministic        Use static [REDACTED_*] instead of [TAG_xxxxxx]
+    --json                    Machine-readable JSON output
+
+  entropy <file>        Compute Shannon entropy & detect hidden payloads
+    --blocks <n>              Number of heatmap blocks (default: 64)
+    --json                    Machine-readable JSON output
+
+  completion <shell>    Generate shell completion script (powershell|bash|zsh)
 "#
     );
 }
@@ -861,6 +873,150 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         }
         "hash" | "notes" | "passwords" | "env" | "totp" | "git-credential" | "shell" | "kube" => {
             vaults::run(cmd, sub_args, &vault_dir)?;
+        }
+        "redact" => {
+            use std::io::Read;
+            let mut file_path: Option<String> = None;
+            let mut all_ips = false;
+            let mut deterministic = true;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "-f" | "--file" => file_path = Some(take_opt_val(sub_args, &mut j, "--file")?),
+                    "--all-ips" => all_ips = true,
+                    "--no-deterministic" => deterministic = false,
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && file_path.is_none() => {
+                        file_path = Some(other.to_string());
+                    }
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let input = if let Some(fp) = file_path {
+                std::fs::read_to_string(&fp)?
+            } else {
+                let mut buf = String::new();
+                std::io::stdin().read_to_string(&mut buf)?;
+                buf
+            };
+            let rep = yecrypt_lib::pii_redactor::redact_text_internal(
+                &input,
+                &yecrypt_lib::pii_redactor::RedactionOptions {
+                    redact_api_keys: true,
+                    redact_jwt: true,
+                    redact_private_ips: true,
+                    redact_all_ips: all_ips,
+                    redact_emails: true,
+                    redact_cards: true,
+                    deterministic_tokens: deterministic,
+                },
+            );
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                print!("{}", rep.redacted_text);
+                if !rep.redacted_text.ends_with('\n') {
+                    println!();
+                }
+            }
+        }
+        "entropy" => {
+            let mut target: Option<String> = None;
+            let mut blocks = 64usize;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--blocks" => {
+                        let v = take_opt_val(sub_args, &mut j, "--blocks")?;
+                        blocks = v.parse::<usize>().map_err(|_| {
+                            YeCryptError::InvalidFormat("Invalid --blocks count".into())
+                        })?;
+                    }
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && target.is_none() => {
+                        target = Some(other.to_string());
+                    }
+                    other => {
+                        return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}")));
+                    }
+                }
+                j += 1;
+            }
+            let path = target.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec entropy <file>".into()))?;
+            let rep = yecrypt_lib::entropy_analyzer::analyze_file_internal(Path::new(&path), blocks)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!("File: {}", rep.file_name);
+                println!("Global Entropy: {:.3} / 8.000 bits/byte", rep.global_entropy);
+                println!("Head -> Tail:   {:.2} -> {:.2} bits/byte", rep.head_entropy, rep.tail_entropy);
+                println!("Classification: {} ({})", rep.classification, rep.magic_hint);
+                println!("BLAKE3:         {}", rep.blake3);
+                println!("Verdict:        {}", rep.verdict);
+                for a in &rep.anomalies {
+                    println!("  [!] {a}");
+                }
+            }
+        }
+        "completion" => {
+            let shell = sub_args
+                .first()
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_else(|| "powershell".into());
+            let cmds = "encrypt decrypt run inspect inspect-archive vuln sign verify backup shred keys vault-clear disk hash notes passwords env totp git-credential kube shell redact entropy completion license-keygen license-issue";
+            match shell.as_str() {
+                "powershell" | "pwsh" => {
+                    println!(
+                        "Register-ArgumentCompleter -Native -CommandName yec,yec.exe -ScriptBlock {{\n\
+                        \tparam($wordToComplete, $commandAst, $cursorPosition)\n\
+                        \t$cmds = '{cmds}'.Split(' ')\n\
+                        \t$cmds | Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{\n\
+                        \t\t[System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n\
+                        \t}}\n\
+                        }}"
+                    );
+                }
+                "bash" => {
+                    println!(
+                        "_yec_completions() {{\n\
+                        \tlocal cur=\"${{COMP_WORDS[COMP_CWORD]}}\"\n\
+                        \tif [ \"$COMP_CWORD\" -eq 1 ]; then\n\
+                        \t\tCOMPREPLY=( $(compgen -W \"{cmds}\" -- \"$cur\") )\n\
+                        \tfi\n\
+                        }}\n\
+                        complete -F _yec_completions yec"
+                    );
+                }
+                "zsh" => {
+                    println!(
+                        "#compdef yec\n\
+                        _yec() {{\n\
+                        \tlocal -a cmds\n\
+                        \tcmds=({cmds})\n\
+                        \t_describe 'command' cmds\n\
+                        }}\n\
+                        compdef _yec yec"
+                    );
+                }
+                other => {
+                    return Err(YeCryptError::InvalidFormat(format!(
+                        "Unsupported shell '{other}'. Use powershell, bash, or zsh."
+                    )));
+                }
+            }
         }
         other => {
             return Err(YeCryptError::InvalidPath(format!(

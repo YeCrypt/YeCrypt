@@ -341,6 +341,25 @@ pub fn get_default_fim_folders() -> Vec<String> {
     discover_default_folders()
 }
 
+pub(crate) fn add_monitored_folder(state: &FimState, folder: String) {
+    let changed = {
+        let Ok(mut g) = state.inner.lock() else {
+            return;
+        };
+        if g.folders.iter().any(|f| f.eq_ignore_ascii_case(&folder)) {
+            false
+        } else {
+            g.folders.push(folder);
+            g.enabled = true;
+            state.save_locked(&g);
+            true
+        }
+    };
+    if changed {
+        let _ = run_scan_internal(state, None, true);
+    }
+}
+
 #[tauri::command]
 pub async fn set_fim_config(
     app: AppHandle,
