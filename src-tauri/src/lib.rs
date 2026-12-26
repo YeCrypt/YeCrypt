@@ -58,6 +58,8 @@ pub mod automation_hub;
 pub mod cold_storage;
 pub mod compliance;
 pub mod canary;
+pub mod git_history_audit;
+pub mod travel_mode;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -318,6 +320,7 @@ pub fn run() {
             app.manage(automation_hub::AutomationState::load(app_data_dir.clone()));
             app.manage(compliance::GovernanceState::load(app_data_dir.clone()));
             app.manage(canary::CanaryState::load(app_data_dir.clone()));
+            app.manage(travel_mode::TravelModeState::load(app_data_dir.clone()));
             app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
             cert_guard::spawn_monitor(app.handle().clone());
             app.manage(vpn_guard::VpnGuardState::load(app_data_dir.clone()));
@@ -756,6 +759,10 @@ pub fn run() {
             canary::create_canary_file,
             canary::remove_canary_entry,
             canary::detect_leak_watermark,
+            git_history_audit::scan_git_history_secrets,
+            travel_mode::get_travel_mode_status,
+            travel_mode::activate_travel_mode,
+            travel_mode::restore_from_travel_mode,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

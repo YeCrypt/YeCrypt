@@ -3102,6 +3102,62 @@ export const api = {
       channel: string | null;
       createdAt: string | null;
     }>("detect_leak_watermark", { leakedText }),
+
+  // Git History Secret Auditor
+  scanGitHistorySecrets: (repoDir: string, maxCommits?: number) =>
+    tracked<{
+      repoDir: string;
+      commitsScanned: number;
+      totalFindings: number;
+      affectedFiles: string[];
+      findings: {
+        commitHash: string;
+        shortHash: string;
+        author: string;
+        date: string;
+        filePath: string;
+        category: string;
+        maskedPreview: string;
+      }[];
+      filterRepoCommands: string[];
+      rotationChecklist: string[];
+    }>("Scanning Git commit history for secrets", "/git-audit", "scan_git_history_secrets", {
+      repoDir,
+      maxCommits,
+    }),
+
+  // Travel Mode
+  getTravelModeStatus: () =>
+    invoke<{
+      active: boolean;
+      activatedAt: string | null;
+      backupPath: string | null;
+      cleanProfileLabel: string;
+      shreddedVaults: string[];
+    }>("get_travel_mode_status"),
+
+  activateTravelMode: (params: {
+    backupPath: string;
+    passphrase: string;
+    shredPasses?: number;
+    cleanProfileLabel?: string;
+  }) =>
+    tracked<{
+      active: boolean;
+      activatedAt: string | null;
+      backupPath: string | null;
+      cleanProfileLabel: string;
+      shreddedVaults: string[];
+    }>("Activating Travel Mode (backup & shred)", "/travel-mode", "activate_travel_mode", params),
+
+  restoreFromTravelMode: (params: { backupPath: string; passphrase: string }) =>
+    tracked<{
+      active: boolean;
+      activatedAt: string | null;
+      backupPath: string | null;
+      cleanProfileLabel: string;
+      shreddedVaults: string[];
+    }>("Restoring vaults from Travel Mode", "/travel-mode", "restore_from_travel_mode", params),
 };
 
 export function formatBytes(bytes: number): string {

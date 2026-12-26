@@ -69,6 +69,8 @@ const ForensicsHubPage = lazy(() => import("./pages/ForensicsHubPage").then((m) 
 const AutomationPage = lazy(() => import("./pages/AutomationPage").then((m) => ({ default: m.AutomationPage })));
 const ColdStoragePage = lazy(() => import("./pages/ColdStoragePage").then((m) => ({ default: m.ColdStoragePage })));
 const CompliancePage = lazy(() => import("./pages/CompliancePage").then((m) => ({ default: m.CompliancePage })));
+const GitHistoryAuditPage = lazy(() => import("./pages/GitHistoryAuditPage").then((m) => ({ default: m.GitHistoryAuditPage })));
+const TravelModePage = lazy(() => import("./pages/TravelModePage").then((m) => ({ default: m.TravelModePage })));
 const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").then((m) => ({ default: m.DuplicateScannerPage })));
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
@@ -308,6 +310,8 @@ function AppShell() {
           <Route path="automation" element={<AutomationPage />} />
           <Route path="cold-storage" element={<ColdStoragePage />} />
           <Route path="compliance" element={<CompliancePage />} />
+          <Route path="git-audit" element={<GitHistoryAuditPage />} />
+          <Route path="travel-mode" element={<TravelModePage />} />
           <Route path="duplicates" element={<DuplicateScannerPage />} />
           <Route path="jwt" element={<JwtStudioPage />} />
           <Route path="browser-scan" element={<BrowserScannerPage />} />

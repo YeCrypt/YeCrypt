@@ -32,6 +32,8 @@ import {
   Sparkles,
   Workflow,
   QrCode,
+  GitBranch,
+  Plane,
   Gauge,
   Globe,
   HardDrive,
@@ -304,6 +306,13 @@ const quickActionGroups = [
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
+        to: "/git-audit",
+        title: "Git History Audit",
+        desc: "Past commits & filter-repo",
+        icon: GitBranch,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
         to: "/vuln-scan",
         title: "Dependency Scanner",
         desc: "Lockfiles & Docker CVEs",
@@ -370,6 +379,13 @@ const quickActionGroups = [
         desc: "Wipe recent files & clip",
         icon: BrushCleaning,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/travel-mode",
+        title: "Travel Mode",
+        desc: "Backup, shred & clean profile",
+        icon: Plane,
+        accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/shredder",
