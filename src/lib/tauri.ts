@@ -2691,6 +2691,58 @@ export const api = {
       excludedCount: number;
       savedBytes: number;
     }>("Creating sanitized clean archive", "/clean-archive", "create_clean_archive", params),
+
+  redactTextPayload: (params: {
+    text: string;
+    options: {
+      redactApiKeys: boolean;
+      redactJwt: boolean;
+      redactPrivateIps: boolean;
+      redactAllIps: boolean;
+      redactEmails: boolean;
+      redactCards: boolean;
+      deterministicTokens: boolean;
+    };
+  }) =>
+    invoke<{
+      redactedText: string;
+      totalRedactions: number;
+      counts: {
+        apiKeys: number;
+        jwts: number;
+        ips: number;
+        emails: number;
+        cards: number;
+      };
+      findings: { category: string; replacement: string }[];
+    }>("redact_text_payload", params),
+
+  redactFilePayload: (params: {
+    inputPath: string;
+    outputPath?: string;
+    options: {
+      redactApiKeys: boolean;
+      redactJwt: boolean;
+      redactPrivateIps: boolean;
+      redactAllIps: boolean;
+      redactEmails: boolean;
+      redactCards: boolean;
+      deterministicTokens: boolean;
+    };
+  }) =>
+    tracked<{
+      outputPath: string;
+      outputSize: number;
+      blake3: string;
+      totalRedactions: number;
+      counts: {
+        apiKeys: number;
+        jwts: number;
+        ips: number;
+        emails: number;
+        cards: number;
+      };
+    }>("Redacting PII & secrets from file", "/pii-redactor", "redact_file_payload", params),
 };
 
 export function formatBytes(bytes: number): string {

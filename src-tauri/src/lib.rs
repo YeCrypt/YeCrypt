@@ -49,6 +49,7 @@ pub mod benchmark;
 pub mod entropy_analyzer;
 pub mod folder_diff;
 pub mod clean_archive;
+pub mod pii_redactor;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -711,6 +712,8 @@ pub fn run() {
             folder_diff::export_folder_diff_report,
             clean_archive::preview_clean_archive,
             clean_archive::create_clean_archive,
+            pii_redactor::redact_text_payload,
+            pii_redactor::redact_file_payload,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

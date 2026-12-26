@@ -161,6 +161,7 @@ const navSections: NavSection[] = [
       { to: "/entropy", label: "Entropy Analyzer", icon: Activity },
       { to: "/folder-diff", label: "BLAKE3 Folder Diff", icon: GitCompareArrows },
       { to: "/clean-archive", label: "Clean Archive", icon: PackageCheck },
+      { to: "/pii-redactor", label: "PII & Secret Redactor", icon: Eraser },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
     ],
   },

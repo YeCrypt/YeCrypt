@@ -398,6 +398,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/pii-redactor",
+        title: "PII & Secret Redactor",
+        desc: "Mask logs, JSON & CSV",
+        icon: Eraser,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/duplicates",
         title: "Duplicate Shredder",
         desc: "BLAKE3 scan & wipe",
