@@ -70,6 +70,7 @@ const YesRecipesPage = lazy(() => import("./pages/YesRecipesPage").then((m) => (
 const PreExecPage = lazy(() => import("./pages/PreExecPage").then((m) => ({ default: m.PreExecPage })));
 const UsbGuardPage = lazy(() => import("./pages/UsbGuardPage").then((m) => ({ default: m.UsbGuardPage })));
 const SecretRunnerPage = lazy(() => import("./pages/SecretRunnerPage").then((m) => ({ default: m.SecretRunnerPage })));
+const CertInspectorPage = lazy(() => import("./pages/CertInspectorPage").then((m) => ({ default: m.CertInspectorPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -290,6 +291,7 @@ function AppShell() {
           <Route path="pre-exec" element={<PreExecPage />} />
           <Route path="usb-guard" element={<UsbGuardPage />} />
           <Route path="secret-runner" element={<SecretRunnerPage />} />
+          <Route path="certs" element={<CertInspectorPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

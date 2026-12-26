@@ -133,6 +133,7 @@ const navSections: NavSection[] = [
       { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
       { to: "/ssh", label: "SSH Keys", icon: Terminal },
       { to: "/jwt", label: "JWT Studio", icon: BadgeCheck },
+      { to: "/certs", label: "TLS / SSL Inspector", icon: ShieldCheck },
     ],
   },
   {

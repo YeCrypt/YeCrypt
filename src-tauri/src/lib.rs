@@ -65,6 +65,7 @@ pub mod yes_spec;
 pub mod pre_exec;
 pub mod usb_guard;
 pub mod secret_runner;
+pub mod cert_guard;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -296,6 +297,8 @@ pub fn run() {
             app.manage(usb_guard::UsbGuardState::load(app_data_dir.clone()));
             usb_guard::spawn_monitor(app.handle().clone());
             app.manage(secret_runner::SecretRunnerState::default());
+            app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
+            cert_guard::spawn_monitor(app.handle().clone());
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -745,6 +748,12 @@ pub fn run() {
             usb_guard::clear_usb_alerts,
             secret_runner::start_secret_runner,
             secret_runner::stop_secret_runner,
+            cert_guard::inspect_cert_endpoint,
+            cert_guard::inspect_cert_file,
+            cert_guard::get_cert_monitor_status,
+            cert_guard::add_monitored_cert,
+            cert_guard::remove_monitored_cert,
+            cert_guard::check_monitored_certs,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

@@ -273,6 +273,13 @@ const quickActionGroups = [
         icon: BadgeCheck,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
+      {
+        to: "/certs",
+        title: "TLS / SSL Inspector",
+        desc: "Cert chains, SHA-256 & expiry alerts",
+        icon: ShieldCheck,
+        accent: "text-emerald-400 bg-emerald-500/10",
+      },
     ],
   },
   {

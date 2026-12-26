@@ -2302,6 +2302,72 @@ export const api = {
       injectedKeys: string[];
     }>("start_secret_runner", params),
   stopSecretRunner: (runId: string) => invoke<void>("stop_secret_runner", { runId }),
+
+  inspectCertEndpoint: (endpoint: string) =>
+    invoke<{
+      target: string;
+      kind: string;
+      subject: string;
+      issuer: string;
+      serialNumber: string;
+      sha256Fingerprint: string;
+      thumbprintSha1: string;
+      signatureAlgorithm: string;
+      publicKeyAlgo: string;
+      keyBits: number;
+      notBefore: string;
+      notAfter: string;
+      daysRemaining: number;
+      chainTrusted: boolean;
+      chainStatus: string;
+      sans: string[];
+      chain: {
+        subject: string;
+        issuer: string;
+        sha256: string;
+        notAfter: string;
+      }[];
+    }>("inspect_cert_endpoint", { endpoint }),
+  inspectCertFile: (path: string, password?: string) =>
+    invoke<Awaited<ReturnType<typeof api.inspectCertEndpoint>>>("inspect_cert_file", {
+      path,
+      password,
+    }),
+  getCertMonitorStatus: () =>
+    invoke<{
+      enabled: boolean;
+      warnDays: number;
+      lastCheckAt: string | null;
+      certs: {
+        id: string;
+        label: string;
+        target: string;
+        kind: string;
+        lastCheckedAt: string;
+        info: Awaited<ReturnType<typeof api.inspectCertEndpoint>>;
+      }[];
+    }>("get_cert_monitor_status"),
+  addMonitoredCert: (
+    target: string,
+    kind: string,
+    label?: string,
+    password?: string
+  ) =>
+    invoke<Awaited<ReturnType<typeof api.getCertMonitorStatus>>>("add_monitored_cert", {
+      target,
+      kind,
+      label,
+      password,
+    }),
+  removeMonitoredCert: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getCertMonitorStatus>>>("remove_monitored_cert", { id }),
+  checkMonitoredCerts: (warnDays?: number) =>
+    tracked<Awaited<ReturnType<typeof api.getCertMonitorStatus>>>(
+      "Checking monitored TLS certificates",
+      "/certs",
+      "check_monitored_certs",
+      { warnDays }
+    ),
 };
 
 export function formatBytes(bytes: number): string {

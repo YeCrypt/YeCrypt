@@ -284,7 +284,18 @@ fn build_status(
             updated_at: m.updated_at,
         })
         .collect();
-    Ok(evaluate(&policy, &infos, &pw, Utc::now()))
+    let mut report = evaluate(&policy, &infos, &pw, Utc::now());
+    let tls_items = crate::cert_guard::rotation_items(&paths.app_data_dir, &policy);
+    for t in tls_items {
+        if matches!(t.state, RotationState::Overdue) {
+            report.overdue += 1;
+            report.attention += 1;
+        } else if matches!(t.state, RotationState::Soon) {
+            report.attention += 1;
+        }
+        report.keys.push(t);
+    }
+    Ok(report)
 }
 
 #[tauri::command]
