@@ -2640,6 +2640,57 @@ export const api = {
     outputPath: string,
     format: "md" | "json" | "csv"
   ) => invoke<string>("export_folder_diff_report", { report, outputPath, format }),
+
+  previewCleanArchive: (params: {
+    sourceDir: string;
+    options: {
+      excludeSecrets: boolean;
+      excludeVcs: boolean;
+      excludeOsJunk: boolean;
+      excludeDeps: boolean;
+      keepEnvExamples: boolean;
+      customPatterns: string[];
+    };
+  }) =>
+    invoke<{
+      sourceDir: string;
+      includedCount: number;
+      includedBytes: number;
+      excludedCount: number;
+      excludedBytes: number;
+      excludedItems: {
+        relativePath: string;
+        reason: string;
+        sizeBytes: number;
+        isDir: boolean;
+      }[];
+      includedSample: string[];
+    }>("preview_clean_archive", params),
+
+  createCleanArchive: (params: {
+    sourceDir: string;
+    outputPath: string;
+    format: "zip" | "tar.zst" | "yec";
+    options: {
+      excludeSecrets: boolean;
+      excludeVcs: boolean;
+      excludeOsJunk: boolean;
+      excludeDeps: boolean;
+      keepEnvExamples: boolean;
+      customPatterns: string[];
+    };
+    passphrase?: string;
+    recipientPublicKeysB64: string[];
+  }) =>
+    tracked<{
+      outputPath: string;
+      format: string;
+      outputSize: number;
+      blake3: string;
+      includedCount: number;
+      excludedCount: number;
+      savedBytes: number;
+    }>("Creating sanitized clean archive", "/clean-archive", "create_clean_archive", params),
 };
 
 export function formatBytes(bytes: number): string {

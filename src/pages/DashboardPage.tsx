@@ -27,6 +27,7 @@ import {
   FolderCheck,
   FolderCog,
   GitCompareArrows,
+  PackageCheck,
   Gauge,
   Globe,
   HardDrive,
@@ -387,6 +388,13 @@ const quickActionGroups = [
         title: "BLAKE3 Folder Diff",
         desc: "Compare trees & bit-rot",
         icon: GitCompareArrows,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/clean-archive",
+        title: "Clean Archive",
+        desc: "Strip secrets & pack",
+        icon: PackageCheck,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
