@@ -96,6 +96,7 @@ const navSections: NavSection[] = [
       { to: "/watch", label: "Watch Folder", icon: FolderCog },
       { to: "/signatures", label: "Signatures", icon: FileSignature },
       { to: "/manifest", label: "Folder Snapshots", icon: FolderCheck },
+      { to: "/recipes", label: "YeScript Recipes", icon: FileCode2 },
     ],
   },
   {
@@ -156,6 +157,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/ports", label: "Port Monitor", icon: Network },
       { to: "/process-guard", label: "Process & Socket Guard", icon: ShieldAlert },
+      { to: "/pre-exec", label: "Pre-Execution Guard", icon: FileSearch },
       { to: "/sinkhole", label: "Hosts & Firewall Sinkhole", icon: ShieldOff },
       { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
     ],

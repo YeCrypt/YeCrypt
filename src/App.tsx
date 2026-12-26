@@ -66,6 +66,8 @@ const StartupAuditPage = lazy(() => import("./pages/StartupAuditPage").then((m) 
 const ProcessGuardPage = lazy(() => import("./pages/ProcessGuardPage").then((m) => ({ default: m.ProcessGuardPage })));
 const SinkholePage = lazy(() => import("./pages/SinkholePage").then((m) => ({ default: m.SinkholePage })));
 const QuarantinePage = lazy(() => import("./pages/QuarantinePage").then((m) => ({ default: m.QuarantinePage })));
+const YesRecipesPage = lazy(() => import("./pages/YesRecipesPage").then((m) => ({ default: m.YesRecipesPage })));
+const PreExecPage = lazy(() => import("./pages/PreExecPage").then((m) => ({ default: m.PreExecPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -282,6 +284,8 @@ function AppShell() {
           <Route path="process-guard" element={<ProcessGuardPage />} />
           <Route path="sinkhole" element={<SinkholePage />} />
           <Route path="quarantine" element={<QuarantinePage />} />
+          <Route path="recipes" element={<YesRecipesPage />} />
+          <Route path="pre-exec" element={<PreExecPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

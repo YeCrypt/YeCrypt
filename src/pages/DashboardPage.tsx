@@ -116,6 +116,13 @@ const quickActionGroups = [
         icon: FolderCheck,
         accent: "text-emerald-400 bg-emerald-500/10",
       },
+      {
+        to: "/recipes",
+        title: "YeScript Recipes",
+        desc: "Visual builder, --dry-run & yec run",
+        icon: FileCode2,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
     ],
   },
   {
@@ -354,6 +361,13 @@ const quickActionGroups = [
         title: "Process & Socket Guard",
         desc: "Authenticode, BLAKE3 & threat IPs",
         icon: ShieldAlert,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/pre-exec",
+        title: "Pre-Execution Guard",
+        desc: "Downloads, double-ext & threat URLs",
+        icon: FileSearch,
         accent: "text-amber-400 bg-amber-500/10",
       },
       {

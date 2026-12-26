@@ -61,6 +61,8 @@ pub mod startup_audit;
 pub mod process_guard;
 pub mod sinkhole;
 pub mod quarantine;
+pub mod yes_spec;
+pub mod pre_exec;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -725,6 +727,13 @@ pub fn run() {
             quarantine::quarantine_file,
             quarantine::restore_quarantined_file,
             quarantine::delete_quarantined_file,
+            yes_spec::parse_yes_recipe,
+            yes_spec::read_yes_recipe_file,
+            yes_spec::save_yes_recipe_file,
+            yes_spec::validate_yes_recipe,
+            yes_spec::run_yes_recipe,
+            pre_exec::get_pre_exec_default_folders,
+            pre_exec::scan_pre_exec,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

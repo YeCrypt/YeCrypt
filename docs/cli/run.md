@@ -1,6 +1,6 @@
-# `yec run` (Declarative `.yes` Recipes)
+# `yec run` (YeScript `.yes`)
 
-Execute a declarative encryption or decryption pipeline from a `.yes` recipe file. Designed for reproducible backups, automation, and CI/CD without embedding secrets inside the recipe file.
+Execute a declarative **YeScript** encryption or decryption pipeline from a `.yes` file. Designed for reproducible backups, automation, and CI/CD without embedding secrets inside the script.
 
 ## Usage
 

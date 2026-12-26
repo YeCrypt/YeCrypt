@@ -2149,6 +2149,95 @@ export const api = {
       "delete_quarantined_file",
       { id }
     ),
+
+  parseYesRecipe: (raw: string) =>
+    invoke<{
+      version: number;
+      cipher: string;
+      kdf: string;
+      mode: string | null;
+      recipients: string[];
+      keyfile: string | null;
+      smartCompress: boolean;
+      compressAlgo: string;
+      zstdLevel: string;
+      anonymizeMetadata: boolean;
+      shredOriginal: boolean;
+      shredPasses: number;
+      maxFailedAttempts: number;
+      expiresInDays: number;
+      expiresInHours: number;
+      shredOnExpiry: boolean;
+      signWith: string | null;
+      jobs: {
+        action: string;
+        input: string;
+        output: string | null;
+        allowExtremeRatio: boolean;
+      }[];
+    }>("parse_yes_recipe", { raw }),
+  readYesRecipeFile: (path: string) =>
+    invoke<[string, Awaited<ReturnType<typeof api.parseYesRecipe>>]>("read_yes_recipe_file", {
+      path,
+    }),
+  saveYesRecipeFile: (path: string, raw: string) =>
+    invoke<void>("save_yes_recipe_file", { path, raw }),
+  validateYesRecipe: (raw: string, passphrase?: string, keyPassphrase?: string) =>
+    invoke<
+      {
+        index: number;
+        action: string;
+        input: string;
+        output: string;
+        compression: string;
+        signedPath: string | null;
+        dryRun: boolean;
+        outputSize: number | null;
+        durationMs: number | null;
+      }[]
+    >("validate_yes_recipe", { raw, passphrase, keyPassphrase }),
+  runYesRecipe: (raw: string, passphrase?: string, keyPassphrase?: string) =>
+    tracked<Awaited<ReturnType<typeof api.validateYesRecipe>>>(
+      "Running .yes encryption recipe",
+      "/recipes",
+      "run_yes_recipe",
+      { raw, passphrase, keyPassphrase }
+    ),
+
+  getPreExecDefaultFolders: () => invoke<string[]>("get_pre_exec_default_folders"),
+  scanPreExec: (paths?: string[], daysBack?: number) =>
+    tracked<{
+      scannedAt: string;
+      scannedFolders: string[];
+      totalFiles: number;
+      criticalCount: number;
+      highCount: number;
+      threatHitFiles: number;
+      doubleExtCount: number;
+      datasetEntries: number;
+      findings: {
+        path: string;
+        fileName: string;
+        extension: string;
+        sizeBytes: number;
+        modifiedAt: string;
+        blake3: string | null;
+        signatureStatus: "Valid" | "NotSigned" | "Invalid" | "Unknown";
+        signer: string | null;
+        doubleExtension: string | null;
+        rloSpoof: boolean;
+        extractedUrls: string[];
+        extractedIps: string[];
+        threatHits: {
+          indicator: string;
+          feedName: string;
+          threatType: string;
+          matchedOn: string;
+        }[];
+        riskLevel: "Critical" | "High" | "Medium" | "Low";
+        reasons: string[];
+      }[];
+    }>("Inspecting binaries & scripts", "/pre-exec", "scan_pre_exec", { paths, daysBack }),
 };
 
 export function formatBytes(bytes: number): string {
