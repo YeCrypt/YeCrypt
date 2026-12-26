@@ -2821,6 +2821,232 @@ export const api = {
 
   finalizeVerifiedUnlink: (path: string) =>
     invoke<string>("finalize_verified_unlink", { path }),
+
+  sanitizePromptWithMap: (params: {
+    prompt: string;
+    sessionId?: string;
+    options: {
+      maskSecrets: boolean;
+      maskEmails: boolean;
+      maskIps: boolean;
+      maskPaths: boolean;
+    };
+  }) =>
+    invoke<{
+      sessionId: string;
+      sanitizedPrompt: string;
+      replacementCount: number;
+      mappings: {
+        placeholder: string;
+        category: string;
+        maskedPreview: string;
+      }[];
+    }>("sanitize_prompt_with_map", params),
+
+  rehydrateAiResponse: (sessionId: string, responseText: string) =>
+    invoke<{
+      rehydratedText: string;
+      restoredCount: number;
+    }>("rehydrate_ai_response", { sessionId, responseText }),
+
+  clearPromptSession: (sessionId: string) =>
+    invoke<void>("clear_prompt_session", { sessionId }),
+
+  inspectDatasetFields: (params: { inputPath?: string; rawText?: string }) =>
+    invoke<{
+      format: "csv" | "json";
+      fields: string[];
+      suggestedSensitive: string[];
+      rowCount: number;
+    }>("inspect_dataset_fields", params),
+
+  anonymizeDataset: (params: {
+    inputPath?: string;
+    rawText?: string;
+    outputPath?: string;
+    selectedFields: string[];
+    salt?: string;
+  }) =>
+    tracked<{
+      outputPath: string | null;
+      previewText: string;
+      format: "csv" | "json";
+      rowsProcessed: number;
+      cellsAnonymized: number;
+    }>("Anonymizing dataset (format-preserving)", "/dataset-anonymizer", "anonymize_dataset", params),
+
+  // Forensics & Incident Response
+  extractIocsFromPath: (path: string) =>
+    tracked<{
+      path: string;
+      sizeBytes: number;
+      blake3: string;
+      sha256: string;
+      ips: { kind: string; value: string; matchedThreat: string | null }[];
+      urls: { kind: string; value: string; matchedThreat: string | null }[];
+      domains: { kind: string; value: string; matchedThreat: string | null }[];
+      hashes: { kind: string; value: string; matchedThreat: string | null }[];
+      threatMatches: number;
+    }>("Extracting IoCs & matching threat feeds", "/forensics", "extract_iocs_from_path", { path }),
+
+  getIncidentTimeline: () =>
+    invoke<
+      {
+        timestamp: string;
+        source: string;
+        title: string;
+        detail: string;
+        severity: string;
+      }[]
+    >("get_incident_timeline"),
+
+  exportSignedEvidenceBundle: (params: {
+    signingKeyId: string;
+    keyPassphrase?: string;
+    outputPath: string;
+    iocReport?: unknown;
+  }) =>
+    invoke<{
+      bundlePath: string;
+      signaturePath: string;
+      blake3: string;
+      itemCount: number;
+    }>("export_signed_evidence_bundle", params),
+
+  // Automation & Workflows
+  getAutomationOverview: () =>
+    invoke<{
+      schedules: {
+        id: string;
+        name: string;
+        yesPath: string;
+        cadence: string;
+        enabled: boolean;
+        lastRunAt: string | null;
+        lastStatus: string | null;
+      }[];
+      rules: {
+        id: string;
+        name: string;
+        trigger: string;
+        action: string;
+        targetParam: string;
+        enabled: boolean;
+        triggerCount: number;
+      }[];
+    }>("get_automation_overview"),
+
+  addYesSchedule: (params: { name: string; yesPath: string; cadence: string }) =>
+    invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("add_yes_schedule", params),
+  toggleYesSchedule: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("toggle_yes_schedule", { id }),
+  removeYesSchedule: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("remove_yes_schedule", { id }),
+  runYesScheduleNow: (params: { id: string; passphrase?: string }) =>
+    tracked<Awaited<ReturnType<typeof api.getAutomationOverview>>>(
+      "Running scheduled YeScript",
+      "/automation",
+      "run_yes_schedule_now",
+      params
+    ),
+  addAutomationRule: (params: {
+    name: string;
+    trigger: string;
+    action: string;
+    targetParam: string;
+  }) => invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("add_automation_rule", params),
+  toggleAutomationRule: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("toggle_automation_rule", { id }),
+  removeAutomationRule: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.getAutomationOverview>>>("remove_automation_rule", { id }),
+
+  // Hardware & Cold Storage
+  signAirgapQrPayload: (params: {
+    signingKeyId: string;
+    keyPassphrase?: string;
+    payloadText: string;
+  }) =>
+    invoke<{
+      qrJson: string;
+      signerLabel: string;
+      signerFingerprint: string;
+      algorithm: string;
+      payloadBlake3: string;
+    }>("sign_airgap_qr_payload", params),
+
+  verifyAirgapQrPayload: (qrJson: string) =>
+    invoke<{
+      valid: boolean;
+      signerFingerprint: string;
+      algorithm: string;
+      payloadText: string;
+      payloadBlake3: string;
+      reason: string | null;
+    }>("verify_airgap_qr_payload", { qrJson }),
+
+  inspectFidoDevices: () =>
+    invoke<{
+      inspectedAt: string;
+      totalFound: number;
+      devices: {
+        name: string;
+        manufacturer: string;
+        deviceClass: string;
+        instanceId: string;
+        status: string;
+        fidoOrSmartcard: string;
+      }[];
+      notes: string[];
+    }>("inspect_fido_devices"),
+
+  // Compliance & Governance
+  evaluateComplianceScorecards: () =>
+    invoke<{
+      generatedAt: string;
+      policy: {
+        maxAutolockMinutes: number;
+        requireVaultAtRest: boolean;
+        requireScheduledBackup: boolean;
+        requireMultiCloud321: boolean;
+        requireFimArmed: boolean;
+        requireSinkholeOrDns: boolean;
+      };
+      policyCompliant: boolean;
+      policyChecks: {
+        id: string;
+        label: string;
+        passed: boolean;
+        required: boolean;
+        detail: string;
+      }[];
+      frameworks: {
+        id: string;
+        name: string;
+        scorePercent: number;
+        passedControls: number;
+        totalControls: number;
+        controls: {
+          id: string;
+          label: string;
+          passed: boolean;
+          required: boolean;
+          detail: string;
+        }[];
+      }[];
+    }>("evaluate_compliance_scorecards"),
+
+  setGovernancePolicy: (policy: {
+    maxAutolockMinutes: number;
+    requireVaultAtRest: boolean;
+    requireScheduledBackup: boolean;
+    requireMultiCloud321: boolean;
+    requireFimArmed: boolean;
+    requireSinkholeOrDns: boolean;
+  }) =>
+    invoke<Awaited<ReturnType<typeof api.evaluateComplianceScorecards>>>(
+      "set_governance_policy",
+      { policy }
+    ),
 };
 
 export function formatBytes(bytes: number): string {

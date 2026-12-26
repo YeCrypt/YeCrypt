@@ -52,6 +52,11 @@ pub mod clean_archive;
 pub mod pii_redactor;
 pub mod encoding_inspector;
 pub mod wipe_verifier;
+pub mod ai_privacy;
+pub mod forensics;
+pub mod automation_hub;
+pub mod cold_storage;
+pub mod compliance;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -308,6 +313,9 @@ pub fn run() {
             app.manage(usb_guard::UsbGuardState::load(app_data_dir.clone()));
             usb_guard::spawn_monitor(app.handle().clone());
             app.manage(secret_runner::SecretRunnerState::default());
+            app.manage(ai_privacy::PromptMapStore::default());
+            app.manage(automation_hub::AutomationState::load(app_data_dir.clone()));
+            app.manage(compliance::GovernanceState::load(app_data_dir.clone()));
             app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
             cert_guard::spawn_monitor(app.handle().clone());
             app.manage(vpn_guard::VpnGuardState::load(app_data_dir.clone()));
@@ -721,6 +729,27 @@ pub fn run() {
             wipe_verifier::verify_wipe_artifact,
             wipe_verifier::overwrite_file_for_verification,
             wipe_verifier::finalize_verified_unlink,
+            ai_privacy::sanitize_prompt_with_map,
+            ai_privacy::rehydrate_ai_response,
+            ai_privacy::clear_prompt_session,
+            ai_privacy::inspect_dataset_fields,
+            ai_privacy::anonymize_dataset,
+            forensics::extract_iocs_from_path,
+            forensics::get_incident_timeline,
+            forensics::export_signed_evidence_bundle,
+            automation_hub::get_automation_overview,
+            automation_hub::add_yes_schedule,
+            automation_hub::toggle_yes_schedule,
+            automation_hub::remove_yes_schedule,
+            automation_hub::run_yes_schedule_now,
+            automation_hub::add_automation_rule,
+            automation_hub::toggle_automation_rule,
+            automation_hub::remove_automation_rule,
+            cold_storage::sign_airgap_qr_payload,
+            cold_storage::verify_airgap_qr_payload,
+            cold_storage::inspect_fido_devices,
+            compliance::evaluate_compliance_scorecards,
+            compliance::set_governance_policy,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

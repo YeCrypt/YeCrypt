@@ -63,6 +63,12 @@ const CleanArchivePage = lazy(() => import("./pages/CleanArchivePage").then((m) 
 const PiiRedactorPage = lazy(() => import("./pages/PiiRedactorPage").then((m) => ({ default: m.PiiRedactorPage })));
 const EncodingInspectorPage = lazy(() => import("./pages/EncodingInspectorPage").then((m) => ({ default: m.EncodingInspectorPage })));
 const WipeVerifierPage = lazy(() => import("./pages/WipeVerifierPage").then((m) => ({ default: m.WipeVerifierPage })));
+const PromptSanitizerPage = lazy(() => import("./pages/PromptSanitizerPage").then((m) => ({ default: m.PromptSanitizerPage })));
+const DatasetAnonymizerPage = lazy(() => import("./pages/DatasetAnonymizerPage").then((m) => ({ default: m.DatasetAnonymizerPage })));
+const ForensicsHubPage = lazy(() => import("./pages/ForensicsHubPage").then((m) => ({ default: m.ForensicsHubPage })));
+const AutomationPage = lazy(() => import("./pages/AutomationPage").then((m) => ({ default: m.AutomationPage })));
+const ColdStoragePage = lazy(() => import("./pages/ColdStoragePage").then((m) => ({ default: m.ColdStoragePage })));
+const CompliancePage = lazy(() => import("./pages/CompliancePage").then((m) => ({ default: m.CompliancePage })));
 const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").then((m) => ({ default: m.DuplicateScannerPage })));
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
@@ -296,6 +302,12 @@ function AppShell() {
           <Route path="pii-redactor" element={<PiiRedactorPage />} />
           <Route path="encoding" element={<EncodingInspectorPage />} />
           <Route path="wipe-verifier" element={<WipeVerifierPage />} />
+          <Route path="prompt-sanitizer" element={<PromptSanitizerPage />} />
+          <Route path="dataset-anonymizer" element={<DatasetAnonymizerPage />} />
+          <Route path="forensics" element={<ForensicsHubPage />} />
+          <Route path="automation" element={<AutomationPage />} />
+          <Route path="cold-storage" element={<ColdStoragePage />} />
+          <Route path="compliance" element={<CompliancePage />} />
           <Route path="duplicates" element={<DuplicateScannerPage />} />
           <Route path="jwt" element={<JwtStudioPage />} />
           <Route path="browser-scan" element={<BrowserScannerPage />} />

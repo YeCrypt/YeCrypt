@@ -32,6 +32,10 @@ import {
   FolderCog,
   GitCompareArrows,
   PackageCheck,
+  Database,
+  Sparkles,
+  Workflow,
+  QrCode,
   Gauge,
   Globe,
   HardDrive,
@@ -97,10 +101,16 @@ const navSections: NavSection[] = [
       { to: "/encrypt", label: "Encrypt", icon: Lock },
       { to: "/decrypt", label: "Decrypt", icon: Unlock },
       { to: "/text", label: "Text Messages", icon: MessageSquareLock },
-      { to: "/watch", label: "Watch Folder", icon: FolderCog },
       { to: "/signatures", label: "Signatures", icon: FileSignature },
       { to: "/manifest", label: "Folder Snapshots", icon: FolderCheck },
+    ],
+  },
+  {
+    title: "Automation & Workflows",
+    items: [
+      { to: "/automation", label: "Automation & Scheduler", icon: Workflow },
       { to: "/recipes", label: "YeScript Recipes", icon: FileCode2 },
+      { to: "/watch", label: "Watch Folder", icon: FolderCog },
     ],
   },
   {
@@ -110,16 +120,22 @@ const navSections: NavSection[] = [
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/vault-items", label: "Cards & IDs", icon: CreditCard },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
-      { to: "/seeds", label: "Seeds & Hardware Keys", icon: KeyRound },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/files", label: "Encrypted Files", icon: FileKey },
       { to: "/transfer", label: "Import & Export", icon: ArrowLeftRight },
     ],
   },
   {
+    title: "Hardware & Cold Storage",
+    items: [
+      { to: "/cold-storage", label: "Air-Gap QR & FIDO2", icon: QrCode },
+      { to: "/seeds", label: "Seeds & Hardware Keys", icon: KeyRound },
+      { to: "/shamir", label: "Secret Sharing", icon: Split },
+    ],
+  },
+  {
     title: "Sync & Sharing",
     items: [
-      { to: "/shamir", label: "Secret Sharing", icon: Split },
       { to: "/burn-share", label: "Burn-After-Reading", icon: Flame },
       { to: "/contacts", label: "Contacts & Sharing", icon: Users },
       { to: "/cloud", label: "Cloud Sync", icon: Cloud },
@@ -152,19 +168,34 @@ const navSections: NavSection[] = [
     ],
   },
   {
+    title: "AI & Data Privacy",
+    items: [
+      { to: "/prompt-sanitizer", label: "Prompt Sanitizer", icon: Sparkles },
+      { to: "/pii-redactor", label: "PII & Secret Redactor", icon: Eraser },
+      { to: "/dataset-anonymizer", label: "Dataset Anonymizer", icon: Database },
+      { to: "/clean-archive", label: "Clean Archive", icon: PackageCheck },
+    ],
+  },
+  {
     title: "Utilities",
     items: [
       { to: "/hashes", label: "File Hashes", icon: Hash },
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "File Inspector", icon: Binary },
       { to: "/benchmark", label: "Crypto Benchmark", icon: Gauge },
-      { to: "/entropy", label: "Entropy Analyzer", icon: Activity },
       { to: "/folder-diff", label: "BLAKE3 Folder Diff", icon: GitCompareArrows },
-      { to: "/clean-archive", label: "Clean Archive", icon: PackageCheck },
-      { to: "/pii-redactor", label: "PII & Secret Redactor", icon: Eraser },
       { to: "/encoding", label: "Encoding Converter", icon: ArrowLeftRight },
-      { to: "/wipe-verifier", label: "Wipe Verifier", icon: HardDrive },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
+    ],
+  },
+  {
+    title: "Forensics & IR",
+    items: [
+      { to: "/forensics", label: "Forensics & IoCs", icon: FileSearch },
+      { to: "/entropy", label: "Entropy Analyzer", icon: Activity },
+      { to: "/wipe-verifier", label: "Wipe Verifier", icon: HardDrive },
+      { to: "/quarantine", label: "Quarantine Vault", icon: ShieldBan },
+      { to: "/startup-audit", label: "Startup & Persistence", icon: MonitorCheck },
     ],
   },
   {
@@ -182,16 +213,20 @@ const navSections: NavSection[] = [
   {
     title: "Audit",
     items: [
-      { to: "/audit", label: "Security Audit", icon: Activity },
       { to: "/browser-scan", label: "Browser Threat Scan", icon: Globe },
       { to: "/fim", label: "File Integrity Monitor", icon: FileCheck2 },
-      { to: "/startup-audit", label: "Startup & Persistence", icon: MonitorCheck },
-      { to: "/quarantine", label: "Quarantine Vault", icon: ShieldBan },
       { to: "/health", label: "Password Health", icon: HeartPulse },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },
-      { to: "/access", label: "Access Report", icon: ScanEye },
       { to: "/integrity", label: "Vault Integrity", icon: FileSearch },
+    ],
+  },
+  {
+    title: "Compliance & Governance",
+    items: [
+      { to: "/compliance", label: "Compliance & Policies", icon: BadgeCheck },
+      { to: "/audit", label: "Security Audit", icon: Activity },
+      { to: "/access", label: "Access Report", icon: ScanEye },
       { to: "/history", label: "Audit History", icon: History },
     ],
   },
@@ -466,7 +501,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
       {/* Sidebar */}
       <aside
         className={`flex shrink-0 flex-col border-r border-zinc-800/70 bg-[#070709] backdrop-blur-xl transition-[width] duration-200 ${
-          sidebarHidden ? "w-16" : "w-64"
+          sidebarHidden ? "w-16" : "w-72"
         }`}
       >
         <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
@@ -624,7 +659,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                     aria-expanded={!isCollapsed}
                     className="mb-1 flex w-full items-center justify-between rounded-lg px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 transition hover:bg-zinc-900/60 hover:text-zinc-300"
                   >
-                    <span>{section.title}</span>
+                    <span className="truncate whitespace-nowrap">{section.title}</span>
                     <span className="flex items-center gap-1.5">
                       <span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
                         {section.items.length}
