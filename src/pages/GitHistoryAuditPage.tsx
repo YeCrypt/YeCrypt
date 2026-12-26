@@ -8,6 +8,7 @@ import {
   GitBranch,
   Search,
 } from "lucide-react";
+import Select from "../components/Select";
 import { api } from "../lib/tauri";
 
 type AuditReport = Awaited<ReturnType<typeof api.scanGitHistorySecrets>>;
@@ -80,16 +81,17 @@ export function GitHistoryAuditPage() {
         >
           <FolderOpen className="h-3.5 w-3.5 text-cyan-400" /> Repo Folder
         </button>
-        <select
-          value={maxCommits}
-          onChange={(e) => setMaxCommits(Number(e.target.value))}
-          className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
-        >
-          <option value={50}>Last 50 commits</option>
-          <option value={200}>Last 200 commits</option>
-          <option value={500}>Last 500 commits</option>
-          <option value={2000}>Last 2000 commits</option>
-        </select>
+        <div className="w-44">
+          <Select
+            value={String(maxCommits)}
+            onChange={(e) => setMaxCommits(Number(e.target.value))}
+          >
+            <option value="50">Last 50 commits</option>
+            <option value="200">Last 200 commits</option>
+            <option value="500">Last 500 commits</option>
+            <option value="2000">Last 2000 commits</option>
+          </Select>
+        </div>
         <button
           type="button"
           disabled={busy}

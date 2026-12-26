@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Search,
 } from "lucide-react";
+import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
 
 type FileEntropyReport = Awaited<ReturnType<typeof api.analyzeFileEntropy>>;
@@ -170,16 +171,17 @@ export function EntropyAnalyzerPage() {
               >
                 <FolderOpen className="h-3.5 w-3.5 text-cyan-400" /> Browse
               </button>
-              <select
-                value={blockCount}
-                onChange={(e) => setBlockCount(Number(e.target.value))}
-                className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200 focus:border-cyan-500/50 focus:outline-none"
-              >
-                <option value={32}>32 blocks</option>
-                <option value={64}>64 blocks</option>
-                <option value={96}>96 blocks</option>
-                <option value={128}>128 blocks</option>
-              </select>
+              <div className="w-32">
+                <Select
+                  value={String(blockCount)}
+                  onChange={(e) => setBlockCount(Number(e.target.value))}
+                >
+                  <option value="32">32 blocks</option>
+                  <option value="64">64 blocks</option>
+                  <option value="96">96 blocks</option>
+                  <option value="128">128 blocks</option>
+                </Select>
+              </div>
               <button
                 type="button"
                 disabled={busy}

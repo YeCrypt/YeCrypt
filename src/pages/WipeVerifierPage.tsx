@@ -9,6 +9,7 @@ import {
   HardDrive,
   Trash2,
 } from "lucide-react";
+import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
 
 type MediaInfo = Awaited<ReturnType<typeof api.detectStorageMedia>>;
@@ -208,15 +209,16 @@ export function WipeVerifierPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/70 pt-3">
             <div className="flex items-center gap-2 text-xs text-zinc-300">
               <span>Audited overwrite passes (keeps file for byte verification):</span>
-              <select
-                value={passes}
-                onChange={(e) => setPasses(Number(e.target.value))}
-                className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100"
-              >
-                <option value={1}>1 pass (Random)</option>
-                <option value={3}>3 passes (Random + Zeros)</option>
-                <option value={7}>7 passes (DoD)</option>
-              </select>
+              <div className="w-52">
+                <Select
+                  value={String(passes)}
+                  onChange={(e) => setPasses(Number(e.target.value))}
+                >
+                  <option value="1">1 pass (Random)</option>
+                  <option value="3">3 passes (Random + Zeros)</option>
+                  <option value="7">7 passes (DoD)</option>
+                </Select>
+              </div>
             </div>
             <button
               type="button"

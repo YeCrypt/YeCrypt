@@ -7,6 +7,7 @@ import {
   Plane,
   RotateCcw,
 } from "lucide-react";
+import Select from "../components/Select";
 import { api } from "../lib/tauri";
 
 type TravelStatus = Awaited<ReturnType<typeof api.getTravelModeStatus>>;
@@ -199,14 +200,13 @@ export function TravelModePage() {
             </div>
             <div>
               <label className="mb-1 block text-[11px] text-zinc-400">Shred Passes</label>
-              <select
-                value={shredPasses}
+              <Select
+                value={String(shredPasses)}
                 onChange={(e) => setShredPasses(Number(e.target.value))}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
               >
-                <option value={1}>1 pass (SSD / NVMe)</option>
-                <option value={3}>3 passes (Standard)</option>
-              </select>
+                <option value="1">1 pass (SSD / NVMe)</option>
+                <option value="3">3 passes (Standard)</option>
+              </Select>
             </div>
           </div>
         )}
