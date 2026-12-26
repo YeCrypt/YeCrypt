@@ -24,6 +24,8 @@ use yecrypt_lib::vault::KeyVault;
 
 #[path = "yec/vaults.rs"]
 mod vaults;
+#[path = "yec/spec_runner.rs"]
+mod spec_runner;
 
 fn default_app_data_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
@@ -74,6 +76,12 @@ COMMANDS:
     --key-pass <pass>         Private key unlock passphrase
     --keyfile <path>          Optional 3FA physical keyfile
     --allow-extreme-ratio     Skip the decompression-bomb check (trusted files only)
+
+  run <file.yes>        Execute a declarative encryption/decryption recipe (.yes)
+    --dry-run                 Validate spec, keys, paths & smart compression without writing
+    -p, --pass <passphrase>   Passphrase (or set YEC_PASSPHRASE)
+    --key-pass <pass>         Private/signing key passphrase (or set YEC_KEY_PASSPHRASE)
+    --json                    Machine-readable output
 
   inspect <input.yec>   Inspect unencrypted YECR header & recipients
   inspect-archive <file>  Check a ZIP/TAR/gz/zst/xz/bz2/lz4/br file for decompression bombs
@@ -403,7 +411,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                         "YEC_VAULT_PASSPHRASE does not open this vault.".into(),
                     )
                 })?,
-            Err(_) if matches!(cmd, "keys" | "sign" | "backup" | "vault-clear" | "notes" | "passwords" | "env" | "totp" | "encrypt" | "decrypt") => {
+            Err(_) if matches!(cmd, "keys" | "sign" | "backup" | "vault-clear" | "notes" | "passwords" | "env" | "totp" | "encrypt" | "decrypt" | "run") => {
                 eprintln!("note: this vault is encrypted at rest; set YEC_VAULT_PASSPHRASE to the Master Lock passphrase to use vault data.");
             }
             Err(_) => {}
@@ -434,6 +442,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 );
             }
         }
+        "run" => spec_runner::run_spec_command(sub_args, &vault_dir)?,
         "encrypt" => {
             let mut input_path: Option<String> = None;
             let mut output_path: Option<String> = None;
