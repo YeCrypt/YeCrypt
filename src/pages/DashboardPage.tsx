@@ -1344,10 +1344,10 @@ export function DashboardPage() {
                           <Icon className="h-4.5 w-4.5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold leading-snug text-white">
+                          <p className="text-sm font-semibold leading-snug text-white">
                             {item.title}
                           </p>
-                          <p className="truncate text-xs leading-snug text-zinc-400">
+                          <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-zinc-400">
                             {item.desc}
                           </p>
                         </div>
