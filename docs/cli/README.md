@@ -32,6 +32,7 @@ yec [--vault-dir <dir>] <COMMAND> [OPTIONS]
 | --- | --- | --- |
 | [`encrypt`](encrypt.md) | Core Crypto | Encrypt a file or folder into a `.yec` container |
 | [`decrypt`](decrypt.md) | Core Crypto | Decrypt and authenticate a `.yec` container |
+| [`run`](run.md) | Core Crypto | Execute declarative `.yes` encryption/decryption recipes |
 | [`inspect`](inspect.md) | Core Crypto | Inspect unencrypted `YECR` header metadata |
 | [`inspect-archive`](inspect-archive.md) | Security | Scan archives for decompression bombs |
 | [`sign`](sign.md) | Signatures | Sign a file with `ML-DSA-87 + Ed25519` |

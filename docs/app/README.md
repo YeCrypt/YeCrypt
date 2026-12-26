@@ -41,4 +41,4 @@ Key material lives in `Zeroizing` memory buffers.
 - [Sync & Sharing](sync-and-sharing.md) — Shamir & Paper QR Kits, Contacts, Heir, Cloud Sync, LAN Direct Sync
 - [Developer Tools](developer-tools.md) — Env Vault, Kube/Docker, Code & Dependency Scanners, Port Monitor, SSH Agent, JWT Studio
 - [Privacy & Utilities](privacy-and-utilities.md) — Steganography, Virtual Drives, Metadata Stripper, Shredder, Benchmark, Duplicate Shredder
-- [Security & Audit](security-and-audit.md) — Master Lock, Biometrics, Clipboard Guard, Dead Man's Switch, Audit & Integrity
+- [Security & Audit](security-and-audit.md) — Master Lock, Biometrics, Firewall & Sinkhole, Watchdogs (FIM, Startup, Process Guard), Quarantine Vault, Browser Threat Scan & Integrity
