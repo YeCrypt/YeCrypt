@@ -38,6 +38,7 @@ import {
   QrCode,
   GitBranch,
   Plane,
+  Rocket,
   Gauge,
   Globe,
   HardDrive,
@@ -150,6 +151,7 @@ const navSections: NavSection[] = [
     items: [
       { to: "/env", label: "Env Variables", icon: FileCode2 },
       { to: "/secret-runner", label: "Secret Runner", icon: Play },
+      { to: "/cicd-sync", label: "CI/CD Secret Sync", icon: Rocket },
       { to: "/api-keys", label: "API Keys", icon: Key },
       { to: "/kube", label: "Kube & Docker", icon: Container },
       { to: "/code-scan", label: "Code Scanner", icon: Code2 },

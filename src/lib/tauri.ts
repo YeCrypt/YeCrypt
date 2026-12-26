@@ -3259,6 +3259,62 @@ export const api = {
       rawInput,
       expandRedirects,
     }),
+
+  // Direct CI/CD Secret Sync
+  listCicdTargets: () =>
+    invoke<
+      {
+        id: string;
+        name: string;
+        provider: "github" | "gitlab" | "cloudflare";
+        targetRef: string;
+        baseUrl: string | null;
+        lastSyncedAt: string | null;
+      }[]
+    >("list_cicd_targets"),
+
+  addCicdTarget: (params: {
+    name: string;
+    provider: "github" | "gitlab" | "cloudflare";
+    targetRef: string;
+    baseUrl?: string;
+  }) => invoke<Awaited<ReturnType<typeof api.listCicdTargets>>>("add_cicd_target", params),
+
+  removeCicdTarget: (id: string) =>
+    invoke<Awaited<ReturnType<typeof api.listCicdTargets>>>("remove_cicd_target", { id }),
+
+  syncEnvEntryToCicd: (params: {
+    targetId: string;
+    apiToken: string;
+    envEntryId: string;
+    keyId: string;
+    keyPassphrase?: string;
+    entryPassphrase: string;
+  }) =>
+    tracked<{
+      provider: string;
+      targetRef: string;
+      pushedCount: number;
+      failedCount: number;
+      results: { key: string; ok: boolean; message: string }[];
+    }>("Syncing Env Vault to CI/CD", "/cicd-sync", "sync_env_entry_to_cicd", params),
+
+  syncApiKeyToCicd: (params: {
+    targetId: string;
+    apiToken: string;
+    itemId: string;
+    secretName: string;
+    keyId: string;
+    keyPassphrase?: string;
+    itemPassphrase: string;
+  }) =>
+    tracked<{
+      provider: string;
+      targetRef: string;
+      pushedCount: number;
+      failedCount: number;
+      results: { key: string; ok: boolean; message: string }[];
+    }>("Syncing API Key to CI/CD", "/cicd-sync", "sync_api_key_to_cicd", params),
 };
 
 export function formatBytes(bytes: number): string {

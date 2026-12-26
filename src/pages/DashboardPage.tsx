@@ -34,6 +34,7 @@ import {
   QrCode,
   GitBranch,
   Plane,
+  Rocket,
   Gauge,
   Globe,
   HardDrive,
@@ -290,6 +291,13 @@ const quickActionGroups = [
         desc: "Run commands w/ memory-only env",
         icon: Play,
         accent: "text-emerald-400 bg-emerald-500/10",
+      },
+      {
+        to: "/cicd-sync",
+        title: "CI/CD Secret Sync",
+        desc: "Push to GitHub, GitLab & Workers",
+        icon: Rocket,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/api-keys",
