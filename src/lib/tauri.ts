@@ -2743,6 +2743,29 @@ export const api = {
         cards: number;
       };
     }>("Redacting PII & secrets from file", "/pii-redactor", "redact_file_payload", params),
+
+  inspectEncodingPayload: (params: {
+    input: string;
+    inputFormat?: string;
+    bech32Hrp?: string;
+  }) =>
+    invoke<{
+      detectedFormat: string;
+      byteLength: number;
+      bitLength: number;
+      utf8Valid: boolean;
+      utf8Text: string;
+      hex: string;
+      hexUpper: string;
+      base64: string;
+      base64Url: string;
+      bech32: string;
+      bech32Hrp: string;
+      blake3: string;
+      sha256: string;
+      sha3256: string;
+      hexDump: string;
+    }>("inspect_encoding_payload", params),
 };
 
 export function formatBytes(bytes: number): string {

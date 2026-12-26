@@ -162,6 +162,7 @@ const navSections: NavSection[] = [
       { to: "/folder-diff", label: "BLAKE3 Folder Diff", icon: GitCompareArrows },
       { to: "/clean-archive", label: "Clean Archive", icon: PackageCheck },
       { to: "/pii-redactor", label: "PII & Secret Redactor", icon: Eraser },
+      { to: "/encoding", label: "Encoding Converter", icon: ArrowLeftRight },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
     ],
   },

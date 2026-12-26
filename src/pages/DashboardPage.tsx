@@ -405,6 +405,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/encoding",
+        title: "Encoding Converter",
+        desc: "Hex, Base64, Bech32 & UTF-8",
+        icon: ArrowLeftRight,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/duplicates",
         title: "Duplicate Shredder",
         desc: "BLAKE3 scan & wipe",
