@@ -2513,6 +2513,76 @@ export const api = {
     }>("validate_bip39_phrase", { phrase }),
   generateBip39Phrase: (wordCount: number) =>
     invoke<string>("generate_bip39_phrase", { wordCount }),
+
+  analyzeFileEntropy: (path: string, blockCount?: number) =>
+    tracked<{
+      path: string;
+      fileName: string;
+      sizeBytes: number;
+      blake3: string;
+      magicHint: string;
+      globalEntropy: number;
+      minBlockEntropy: number;
+      maxBlockEntropy: number;
+      headEntropy: number;
+      tailEntropy: number;
+      uniqueBytes: number;
+      zeroRatio: number;
+      asciiRatio: number;
+      classification:
+        | "zeroed"
+        | "plaintext"
+        | "structured"
+        | "compressed_or_encrypted"
+        | "mixed_anomalous";
+      verdict: string;
+      hasAnomaly: boolean;
+      anomalies: string[];
+      blocks: {
+        index: number;
+        offsetStart: number;
+        offsetEnd: number;
+        size: number;
+        entropy: number;
+        zeroRatio: number;
+        asciiRatio: number;
+        anomalous: boolean;
+      }[];
+    }>("Analyzing file Shannon entropy", "/entropy", "analyze_file_entropy", {
+      path,
+      blockCount,
+    }),
+
+  analyzeFolderEntropy: (folderPath: string, recursive?: boolean) =>
+    tracked<{
+      folderPath: string;
+      totalFiles: number;
+      truncated: boolean;
+      encryptedOrRandomCount: number;
+      anomalousCount: number;
+      zeroedCount: number;
+      plaintextCount: number;
+      items: {
+        path: string;
+        fileName: string;
+        sizeBytes: number;
+        magicHint: string;
+        globalEntropy: number;
+        headEntropy: number;
+        tailEntropy: number;
+        zeroRatio: number;
+        classification:
+          | "zeroed"
+          | "plaintext"
+          | "structured"
+          | "compressed_or_encrypted"
+          | "mixed_anomalous";
+        hasAnomaly: boolean;
+      }[];
+    }>("Scanning folder entropy", "/entropy", "analyze_folder_entropy", {
+      folderPath,
+      recursive,
+    }),
 };
 
 export function formatBytes(bytes: number): string {

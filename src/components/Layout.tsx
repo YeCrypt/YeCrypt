@@ -156,6 +156,7 @@ const navSections: NavSection[] = [
       { to: "/split", label: "Split / Merge", icon: Scissors },
       { to: "/inspect", label: "File Inspector", icon: Binary },
       { to: "/benchmark", label: "Crypto Benchmark", icon: Gauge },
+      { to: "/entropy", label: "Entropy Analyzer", icon: Activity },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
     ],
   },

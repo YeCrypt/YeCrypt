@@ -375,6 +375,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/entropy",
+        title: "Entropy Analyzer",
+        desc: "Shannon blocks & stego detect",
+        icon: Activity,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/duplicates",
         title: "Duplicate Shredder",
         desc: "BLAKE3 scan & wipe",
