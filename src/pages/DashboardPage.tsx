@@ -43,6 +43,8 @@ import {
   MonitorCheck,
   Network,
   PackageSearch,
+  Play,
+  Plug,
   ScanEye,
   Scissors,
   Settings,
@@ -223,6 +225,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/secret-runner",
+        title: "Secret Runner",
+        desc: "Run commands w/ memory-only env",
+        icon: Play,
+        accent: "text-emerald-400 bg-emerald-500/10",
+      },
+      {
         to: "/api-keys",
         title: "API Keys",
         desc: "Tokens, secrets & licenses",
@@ -368,6 +377,13 @@ const quickActionGroups = [
         title: "Pre-Execution Guard",
         desc: "Downloads, double-ext & threat URLs",
         icon: FileSearch,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/usb-guard",
+        title: "USB & Media Guard",
+        desc: "Autorun, .lnk & removable drives",
+        icon: Plug,
         accent: "text-amber-400 bg-amber-500/10",
       },
       {

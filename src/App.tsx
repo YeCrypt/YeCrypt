@@ -68,6 +68,8 @@ const SinkholePage = lazy(() => import("./pages/SinkholePage").then((m) => ({ de
 const QuarantinePage = lazy(() => import("./pages/QuarantinePage").then((m) => ({ default: m.QuarantinePage })));
 const YesRecipesPage = lazy(() => import("./pages/YesRecipesPage").then((m) => ({ default: m.YesRecipesPage })));
 const PreExecPage = lazy(() => import("./pages/PreExecPage").then((m) => ({ default: m.PreExecPage })));
+const UsbGuardPage = lazy(() => import("./pages/UsbGuardPage").then((m) => ({ default: m.UsbGuardPage })));
+const SecretRunnerPage = lazy(() => import("./pages/SecretRunnerPage").then((m) => ({ default: m.SecretRunnerPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -286,6 +288,8 @@ function AppShell() {
           <Route path="quarantine" element={<QuarantinePage />} />
           <Route path="recipes" element={<YesRecipesPage />} />
           <Route path="pre-exec" element={<PreExecPage />} />
+          <Route path="usb-guard" element={<UsbGuardPage />} />
+          <Route path="secret-runner" element={<SecretRunnerPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

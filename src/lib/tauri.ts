@@ -2238,6 +2238,70 @@ export const api = {
         reasons: string[];
       }[];
     }>("Inspecting binaries & scripts", "/pre-exec", "scan_pre_exec", { paths, daysBack }),
+
+  scanUsbDrives: () =>
+    tracked<{
+      scannedAt: string;
+      drives: {
+        driveLetter: string;
+        label: string;
+        fileSystem: string;
+        totalBytes: number;
+        freeBytes: number;
+        findingCount: number;
+      }[];
+      findings: {
+        driveLetter: string;
+        path: string;
+        fileName: string;
+        category: string;
+        sizeBytes: number;
+        signatureStatus: string;
+        signer: string | null;
+        blake3: string | null;
+        riskLevel: "Critical" | "High" | "Medium" | "Low";
+        reason: string;
+      }[];
+      criticalOrHigh: number;
+      status: {
+        enabled: boolean;
+        intervalSeconds: number;
+        lastScanAt: string | null;
+        alerts: {
+          id: string;
+          detectedAt: string;
+          driveLetter: string;
+          label: string;
+          message: string;
+        }[];
+      };
+    }>("Scanning USB & removable drives", "/usb-guard", "scan_usb_drives"),
+  getUsbGuardStatus: () =>
+    invoke<Awaited<ReturnType<typeof api.scanUsbDrives>>["status"]>("get_usb_guard_status"),
+  setUsbGuardConfig: (enabled: boolean, intervalSeconds: number) =>
+    invoke<Awaited<ReturnType<typeof api.scanUsbDrives>>["status"]>("set_usb_guard_config", {
+      enabled,
+      intervalSeconds,
+    }),
+  clearUsbAlerts: () =>
+    invoke<Awaited<ReturnType<typeof api.scanUsbDrives>>["status"]>("clear_usb_alerts"),
+
+  startSecretRunner: (params: {
+    workingDir: string;
+    command: string;
+    envEntryIds: string[];
+    apiKeyIds: string[];
+    entryPassphrase: string;
+    keyPassphrase?: string;
+    cleanEnv: boolean;
+  }) =>
+    invoke<{
+      runId: string;
+      pid: number;
+      injectedCount: number;
+      injectedKeys: string[];
+    }>("start_secret_runner", params),
+  stopSecretRunner: (runId: string) => invoke<void>("stop_secret_runner", { runId }),
 };
 
 export function formatBytes(bytes: number): string {

@@ -63,6 +63,8 @@ pub mod sinkhole;
 pub mod quarantine;
 pub mod yes_spec;
 pub mod pre_exec;
+pub mod usb_guard;
+pub mod secret_runner;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -291,6 +293,9 @@ pub fn run() {
             process_guard::spawn_monitor(app.handle().clone());
             app.manage(sinkhole::SinkholeState::load(app_data_dir.clone()));
             app.manage(quarantine::QuarantineState::load(app_data_dir.clone()));
+            app.manage(usb_guard::UsbGuardState::load(app_data_dir.clone()));
+            usb_guard::spawn_monitor(app.handle().clone());
+            app.manage(secret_runner::SecretRunnerState::default());
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -734,6 +739,12 @@ pub fn run() {
             yes_spec::run_yes_recipe,
             pre_exec::get_pre_exec_default_folders,
             pre_exec::scan_pre_exec,
+            usb_guard::scan_usb_drives,
+            usb_guard::get_usb_guard_status,
+            usb_guard::set_usb_guard_config,
+            usb_guard::clear_usb_alerts,
+            secret_runner::start_secret_runner,
+            secret_runner::stop_secret_runner,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,
