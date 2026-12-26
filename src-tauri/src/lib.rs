@@ -51,6 +51,7 @@ pub mod folder_diff;
 pub mod clean_archive;
 pub mod pii_redactor;
 pub mod encoding_inspector;
+pub mod wipe_verifier;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -716,6 +717,10 @@ pub fn run() {
             pii_redactor::redact_text_payload,
             pii_redactor::redact_file_payload,
             encoding_inspector::inspect_encoding_payload,
+            wipe_verifier::detect_storage_media,
+            wipe_verifier::verify_wipe_artifact,
+            wipe_verifier::overwrite_file_for_verification,
+            wipe_verifier::finalize_verified_unlink,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

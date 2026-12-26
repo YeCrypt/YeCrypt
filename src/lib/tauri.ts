@@ -2766,6 +2766,61 @@ export const api = {
       sha3256: string;
       hexDump: string;
     }>("inspect_encoding_payload", params),
+
+  detectStorageMedia: (targetPath: string) =>
+    invoke<{
+      targetPath: string;
+      driveLetter: string | null;
+      mediaType: string;
+      busType: string;
+      friendlyName: string;
+      isSsd: boolean;
+      isRemovable: boolean;
+      trimEnabled: boolean | null;
+      recommendedPasses: number;
+      recommendedMethod: string;
+      notes: string[];
+    }>("detect_storage_media", { targetPath }),
+
+  verifyWipeArtifact: (path: string) =>
+    tracked<{
+      path: string;
+      sizeBytes: number;
+      zeroRatio: number;
+      ffRatio: number;
+      asciiRatio: number;
+      entropy: number;
+      longestPrintableRun: number;
+      sampleStrings: string[];
+      wipeVerified: boolean;
+      status: string;
+      verdict: string;
+    }>("Verifying file bytes for residual plaintext", "/wipe-verifier", "verify_wipe_artifact", {
+      path,
+    }),
+
+  overwriteFileForVerification: (path: string, passes: number) =>
+    tracked<{
+      path: string;
+      sizeBytes: number;
+      zeroRatio: number;
+      ffRatio: number;
+      asciiRatio: number;
+      entropy: number;
+      longestPrintableRun: number;
+      sampleStrings: string[];
+      wipeVerified: boolean;
+      status: string;
+      verdict: string;
+    }>(
+      "Overwriting file for wipe verification",
+      "/wipe-verifier",
+      "overwrite_file_for_verification",
+      { path, passes }
+    ),
+
+  finalizeVerifiedUnlink: (path: string) =>
+    invoke<string>("finalize_verified_unlink", { path }),
 };
 
 export function formatBytes(bytes: number): string {

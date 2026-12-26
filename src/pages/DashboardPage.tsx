@@ -412,6 +412,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/wipe-verifier",
+        title: "Wipe Verifier",
+        desc: "SSD/TRIM & post-shred check",
+        icon: HardDrive,
+        accent: "text-rose-400 bg-rose-500/10",
+      },
+      {
         to: "/duplicates",
         title: "Duplicate Shredder",
         desc: "BLAKE3 scan & wipe",

@@ -62,6 +62,7 @@ const FolderDiffPage = lazy(() => import("./pages/FolderDiffPage").then((m) => (
 const CleanArchivePage = lazy(() => import("./pages/CleanArchivePage").then((m) => ({ default: m.CleanArchivePage })));
 const PiiRedactorPage = lazy(() => import("./pages/PiiRedactorPage").then((m) => ({ default: m.PiiRedactorPage })));
 const EncodingInspectorPage = lazy(() => import("./pages/EncodingInspectorPage").then((m) => ({ default: m.EncodingInspectorPage })));
+const WipeVerifierPage = lazy(() => import("./pages/WipeVerifierPage").then((m) => ({ default: m.WipeVerifierPage })));
 const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").then((m) => ({ default: m.DuplicateScannerPage })));
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
@@ -294,6 +295,7 @@ function AppShell() {
           <Route path="clean-archive" element={<CleanArchivePage />} />
           <Route path="pii-redactor" element={<PiiRedactorPage />} />
           <Route path="encoding" element={<EncodingInspectorPage />} />
+          <Route path="wipe-verifier" element={<WipeVerifierPage />} />
           <Route path="duplicates" element={<DuplicateScannerPage />} />
           <Route path="jwt" element={<JwtStudioPage />} />
           <Route path="browser-scan" element={<BrowserScannerPage />} />

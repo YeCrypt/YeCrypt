@@ -163,6 +163,7 @@ const navSections: NavSection[] = [
       { to: "/clean-archive", label: "Clean Archive", icon: PackageCheck },
       { to: "/pii-redactor", label: "PII & Secret Redactor", icon: Eraser },
       { to: "/encoding", label: "Encoding Converter", icon: ArrowLeftRight },
+      { to: "/wipe-verifier", label: "Wipe Verifier", icon: HardDrive },
       { to: "/duplicates", label: "Duplicate Shredder", icon: CopyCheck },
     ],
   },
@@ -624,11 +625,16 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
                     className="mb-1 flex w-full items-center justify-between rounded-lg px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 transition hover:bg-zinc-900/60 hover:text-zinc-300"
                   >
                     <span>{section.title}</span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                        isCollapsed ? "-rotate-90" : ""
-                      }`}
-                    />
+                    <span className="flex items-center gap-1.5">
+                      <span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+                        {section.items.length}
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                          isCollapsed ? "-rotate-90" : ""
+                        }`}
+                      />
+                    </span>
                   </button>
                 )}
                 {!isCollapsed && (
