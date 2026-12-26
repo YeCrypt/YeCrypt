@@ -74,6 +74,7 @@ const CertInspectorPage = lazy(() => import("./pages/CertInspectorPage").then((m
 const VpnGuardPage = lazy(() => import("./pages/VpnGuardPage").then((m) => ({ default: m.VpnGuardPage })));
 const BurnSharePage = lazy(() => import("./pages/BurnSharePage").then((m) => ({ default: m.BurnSharePage })));
 const ReleaseChecksumsPage = lazy(() => import("./pages/ReleaseChecksumsPage").then((m) => ({ default: m.ReleaseChecksumsPage })));
+const SeedsAndHardwarePage = lazy(() => import("./pages/SeedsAndHardwarePage").then((m) => ({ default: m.SeedsAndHardwarePage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -298,6 +299,7 @@ function AppShell() {
           <Route path="vpn-guard" element={<VpnGuardPage />} />
           <Route path="burn-share" element={<BurnSharePage />} />
           <Route path="release-checksums" element={<ReleaseChecksumsPage />} />
+          <Route path="seeds" element={<SeedsAndHardwarePage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

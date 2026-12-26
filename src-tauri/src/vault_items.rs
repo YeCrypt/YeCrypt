@@ -34,6 +34,8 @@ pub enum VaultItemKind {
     ApiKey,
     Identity,
     CryptoAddress,
+    SeedPhrase,
+    HardwareKey,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +125,34 @@ pub enum VaultItemFields {
         #[serde(default, rename = "explorerUrl")]
         explorer_url: String,
     },
+    SeedPhrase {
+        #[serde(default, rename = "walletName")]
+        wallet_name: String,
+        #[serde(default)]
+        chain: String,
+        #[serde(default, rename = "wordCount")]
+        word_count: u8,
+        #[serde(default)]
+        phrase: String,
+        #[serde(default, rename = "passphrase25")]
+        passphrase25: String,
+        #[serde(default, rename = "derivationPath")]
+        derivation_path: String,
+    },
+    HardwareKey {
+        #[serde(default, rename = "deviceName")]
+        device_name: String,
+        #[serde(default, rename = "serialNumber")]
+        serial_number: String,
+        #[serde(default)]
+        pin: String,
+        #[serde(default)]
+        puk: String,
+        #[serde(default, rename = "managementKey")]
+        management_key: String,
+        #[serde(default, rename = "recoveryCodes")]
+        recovery_codes: String,
+    },
 }
 
 impl VaultItemFields {
@@ -133,6 +163,8 @@ impl VaultItemFields {
             VaultItemFields::ApiKey { .. } => VaultItemKind::ApiKey,
             VaultItemFields::Identity { .. } => VaultItemKind::Identity,
             VaultItemFields::CryptoAddress { .. } => VaultItemKind::CryptoAddress,
+            VaultItemFields::SeedPhrase { .. } => VaultItemKind::SeedPhrase,
+            VaultItemFields::HardwareKey { .. } => VaultItemKind::HardwareKey,
         }
     }
 }

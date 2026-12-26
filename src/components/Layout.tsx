@@ -108,6 +108,7 @@ const navSections: NavSection[] = [
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/vault-items", label: "Cards & IDs", icon: CreditCard },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },
+      { to: "/seeds", label: "Seeds & Hardware Keys", icon: KeyRound },
       { to: "/notes", label: "Secure Notes", icon: StickyNote },
       { to: "/files", label: "Encrypted Files", icon: FileKey },
       { to: "/transfer", label: "Import & Export", icon: ArrowLeftRight },

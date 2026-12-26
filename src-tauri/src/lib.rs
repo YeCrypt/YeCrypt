@@ -69,6 +69,7 @@ pub mod cert_guard;
 pub mod vpn_guard;
 pub mod burn_share;
 pub mod release_checksums;
+pub mod bip39_validator;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -768,6 +769,8 @@ pub fn run() {
             burn_share::create_burn_file,
             release_checksums::generate_release_checksums,
             release_checksums::verify_release_checksums,
+            bip39_validator::validate_bip39_phrase,
+            bip39_validator::generate_bip39_phrase,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,

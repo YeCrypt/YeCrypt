@@ -159,6 +159,13 @@ const quickActionGroups = [
         accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
+        to: "/seeds",
+        title: "Seeds & Hardware Keys",
+        desc: "BIP-39 validator, PIN/PUK & codes",
+        icon: KeyRound,
+        accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
         to: "/notes",
         title: "Secure Notes",
         desc: "Seeds, voice memos & secrets",

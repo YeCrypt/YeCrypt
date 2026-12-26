@@ -2470,6 +2470,19 @@ export const api = {
       "verify_release_checksums",
       params
     ),
+
+  validateBip39Phrase: (phrase: string) =>
+    invoke<{
+      valid: boolean;
+      wordCount: number;
+      validWordCount: boolean;
+      invalidWords: string[];
+      checksumValid: boolean;
+      entropyBits: number;
+      message: string;
+    }>("validate_bip39_phrase", { phrase }),
+  generateBip39Phrase: (wordCount: number) =>
+    invoke<string>("generate_bip39_phrase", { wordCount }),
 };
 
 export function formatBytes(bytes: number): string {

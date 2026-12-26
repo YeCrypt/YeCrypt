@@ -39,6 +39,8 @@ const KIND_META: Record<
   api_key: { label: "API Keys & Licenses", short: "API Key", icon: Key, color: "text-purple-400 bg-purple-500/10" },
   identity: { label: "Identities", short: "Identity", icon: UserCheck, color: "text-emerald-400 bg-emerald-500/10" },
   crypto_address: { label: "Crypto Addresses", short: "Crypto", icon: Wallet, color: "text-amber-400 bg-amber-500/10" },
+  seed_phrase: { label: "Seed Phrases", short: "Seed", icon: Key, color: "text-cyan-400 bg-cyan-500/10" },
+  hardware_key: { label: "Hardware Keys", short: "HW Key", icon: Key, color: "text-indigo-400 bg-indigo-500/10" },
 };
 
 function defaultFields(kind: VaultItemKind): VaultItemFields {
@@ -99,6 +101,26 @@ function defaultFields(kind: VaultItemKind): VaultItemFields {
         memoTag: "",
         walletLabel: "",
         explorerUrl: "",
+      };
+    case "seed_phrase":
+      return {
+        kind: "seed_phrase",
+        walletName: "",
+        chain: "",
+        wordCount: 12,
+        phrase: "",
+        passphrase25: "",
+        derivationPath: "",
+      };
+    case "hardware_key":
+      return {
+        kind: "hardware_key",
+        deviceName: "",
+        serialNumber: "",
+        pin: "",
+        puk: "",
+        managementKey: "",
+        recoveryCodes: "",
       };
   }
 }
