@@ -2417,6 +2417,29 @@ export const api = {
       expiresAtHuman: string;
       maxFailedAttempts: number;
     }>("Creating Burn-After-Reading .yec", "/burn-share", "create_burn_file", params),
+  createCloudDrop: (params: {
+    provider: CloudProvider;
+    mode: "text" | "file";
+    secretText?: string;
+    inputPath?: string;
+    ttlMinutes: number;
+    maxFailedAttempts: number;
+    shredOriginal: boolean;
+    recipientPublicKeyB64?: string;
+  }) =>
+    tracked<{
+      provider: CloudProvider;
+      shareUrl: string;
+      linkKind: string;
+      remotePath: string;
+      fileName: string;
+      outputSize: number;
+      blake3: string;
+      disposablePassphrase: string | null;
+      expiresAtUnix: number;
+      expiresAtHuman: string;
+      maxFailedAttempts: number;
+    }>("Uploading Cloud Drop .burn.yec", "/burn-share", "create_cloud_drop", params),
 
   generateReleaseChecksums: (params: {
     folderPath: string;

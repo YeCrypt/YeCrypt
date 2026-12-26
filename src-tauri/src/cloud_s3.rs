@@ -244,8 +244,53 @@ impl S3Config {
 
     pub fn put(&self, name: &str, data: Vec<u8>) -> Result<()> {
         let key = format!("{}{}", self.prefix, name);
-        let resp = self.send(&Self::client()?, reqwest::Method::PUT, Some(&key), &[], data)?;
+        self.put_at_key(&key, data)
+    }
+
+    pub fn put_at_key(&self, key: &str, data: Vec<u8>) -> Result<()> {
+        let resp = self.send(&Self::client()?, reqwest::Method::PUT, Some(key), &[], data)?;
         Self::check(resp, "upload").map(|_| ())
+    }
+
+    /// Generates an AWS Signature Version 4 pre-signed GET URL valid for `expires_secs` (60..=604800).
+    pub fn presigned_get_url(&self, key: &str, expires_secs: u64) -> String {
+        let expires = expires_secs.clamp(60, 604_800);
+        let path = format!("/{}/{}", self.bucket, key.trim_start_matches('/'));
+        let now = chrono::Utc::now();
+        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let date = amz_date[..8].to_string();
+        let scope = format!("{date}/{}/s3/aws4_request", self.region);
+        let credential = format!("{}/{scope}", self.access_key);
+
+        let mut query = vec![
+            ("X-Amz-Algorithm".to_string(), "AWS4-HMAC-SHA256".to_string()),
+            ("X-Amz-Credential".to_string(), credential),
+            ("X-Amz-Date".to_string(), amz_date),
+            ("X-Amz-Expires".to_string(), expires.to_string()),
+            ("X-Amz-SignedHeaders".to_string(), "host".to_string()),
+        ];
+
+        let host = self.host();
+        let canonical_headers = format!("host:{host}\n");
+        let uri = uri_encode(&path, true);
+        let canon_q = canonical_query(&query);
+        let canonical = format!(
+            "GET\n{uri}\n{canon_q}\n{canonical_headers}\nhost\nUNSIGNED-PAYLOAD"
+        );
+
+        let to_sign = format!(
+            "AWS4-HMAC-SHA256\n{}\n{scope}\n{}",
+            query[2].1,
+            sha256_hex(canonical.as_bytes())
+        );
+        let k_date = hmac_sha256(format!("AWS4{}", self.secret_key).as_bytes(), date.as_bytes());
+        let k_region = hmac_sha256(&k_date, self.region.as_bytes());
+        let k_service = hmac_sha256(&k_region, b"s3");
+        let k_signing = hmac_sha256(&k_service, b"aws4_request");
+        let signature = hex::encode(hmac_sha256(&k_signing, to_sign.as_bytes()));
+
+        query.push(("X-Amz-Signature".to_string(), signature));
+        format!("{}{uri}?{}", self.endpoint, canonical_query(&query))
     }
 
     pub fn get(&self, key: &str) -> Result<Vec<u8>> {

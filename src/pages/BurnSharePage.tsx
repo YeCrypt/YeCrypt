@@ -1,19 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
+  Cloud,
   Copy,
   FileLock2,
   Flame,
   FolderOpen,
   KeyRound,
+  Link2,
   MessageSquareLock,
 } from "lucide-react";
 import Select from "../components/Select";
 import { api, formatBytes } from "../lib/tauri";
+import type { CloudProvider, CloudProviderStatus } from "../types/crypto";
 
 type BurnTextResult = Awaited<ReturnType<typeof api.createBurnText>>;
 type BurnFileResult = Awaited<ReturnType<typeof api.createBurnFile>>;
+type CloudDropResult = Awaited<ReturnType<typeof api.createCloudDrop>>;
+
+const DROP_PROVIDERS: Array<{ id: CloudProvider; label: string; hint: string }> = [
+  { id: "r2", label: "Cloudflare R2", hint: "SigV4 Presigned URL" },
+  { id: "s3", label: "Amazon S3", hint: "SigV4 Presigned URL" },
+  { id: "googleDrive", label: "Google Drive", hint: "CloudDrops Share Link" },
+];
 
 const TTL_OPTIONS = [
   { value: "15", label: "15 minutes" },
@@ -24,7 +34,7 @@ const TTL_OPTIONS = [
 ];
 
 export function BurnSharePage() {
-  const [mode, setMode] = useState<"text" | "file">("text");
+  const [mode, setMode] = useState<"text" | "file" | "cloud">("text");
   const [ttlMinutes, setTtlMinutes] = useState("60");
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [recipientPk, setRecipientPk] = useState("");
@@ -37,9 +47,27 @@ export function BurnSharePage() {
   const [shredOriginal, setShredOriginal] = useState(false);
   const [fileResult, setFileResult] = useState<BurnFileResult | null>(null);
 
+  const [cloudAccounts, setCloudAccounts] = useState<CloudProviderStatus[]>([]);
+  const [dropProvider, setDropProvider] = useState<CloudProvider>("r2");
+  const [dropSourceMode, setDropSourceMode] = useState<"text" | "file">("file");
+  const [dropResult, setDropResult] = useState<CloudDropResult | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getCloudStatus()
+      .then((accounts) => {
+        setCloudAccounts(accounts);
+        const firstConnected = DROP_PROVIDERS.find((p) =>
+          accounts.some((a) => a.provider === p.id && a.connected)
+        );
+        if (firstConnected) setDropProvider(firstConnected.id);
+      })
+      .catch(() => {});
+  }, []);
 
   const copy = async (label: string, value: string) => {
     await navigator.clipboard.writeText(value);
@@ -91,6 +119,37 @@ export function BurnSharePage() {
     }
   };
 
+  const handleCloudDrop = async () => {
+    if (dropSourceMode === "file" && !inputPath.trim()) {
+      setError("Select a file or folder first.");
+      return;
+    }
+    if (dropSourceMode === "text" && !secretText.trim()) {
+      setError("Enter secret text first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setDropResult(null);
+    try {
+      const res = await api.createCloudDrop({
+        provider: dropProvider,
+        mode: dropSourceMode,
+        secretText: dropSourceMode === "text" ? secretText : undefined,
+        inputPath: dropSourceMode === "file" ? inputPath : undefined,
+        ttlMinutes: Number(ttlMinutes),
+        maxFailedAttempts: maxAttempts,
+        shredOriginal: dropSourceMode === "file" ? shredOriginal : true,
+        recipientPublicKeyB64: recipientPk || undefined,
+      });
+      setDropResult(res);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -123,6 +182,15 @@ export function BurnSharePage() {
             }`}
           >
             <FileLock2 className="h-3.5 w-3.5" /> Ephemeral .yec File
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("cloud")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              mode === "cloud" ? "bg-cyan-500/20 text-cyan-300" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Cloud className="h-3.5 w-3.5" /> Cloud Drop (URL)
           </button>
         </div>
       </div>
@@ -353,6 +421,203 @@ export function BurnSharePage() {
                   </button>
                 </div>
               )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {mode === "cloud" && (
+        <section className="rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Cloud Drop &amp; Share (S3 / R2 / Google Drive)
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Encrypts locally as <code className="text-zinc-300">.burn.yec</code>, uploads to a dedicated{" "}
+                <code className="text-zinc-300">cloud-drops/</code> folder, and generates a temporary share URL.
+              </p>
+            </div>
+            <span className="text-xs text-zinc-400">
+              Configure in <span className="font-medium text-cyan-400">Sync &amp; Sharing → Cloud Sync</span>
+            </span>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {DROP_PROVIDERS.map((p) => {
+              const acc = cloudAccounts.find((a) => a.provider === p.id);
+              const connected = Boolean(acc?.connected);
+              const active = dropProvider === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setDropProvider(p.id)}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition cursor-pointer ${
+                    active
+                      ? "border-cyan-500/50 bg-cyan-500/10"
+                      : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100">{p.label}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        connected
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-zinc-800 text-zinc-400"
+                      }`}
+                    >
+                      {connected ? "Connected" : "Not connected"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-zinc-400">{p.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDropSourceMode("file")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                dropSourceMode === "file"
+                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                  : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <FileLock2 className="h-3.5 w-3.5" /> File / Folder
+            </button>
+            <button
+              type="button"
+              onClick={() => setDropSourceMode("text")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                dropSourceMode === "text"
+                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                  : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <MessageSquareLock className="h-3.5 w-3.5" /> Secret Text
+            </button>
+          </div>
+
+          {dropSourceMode === "file" ? (
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={inputPath}
+                  onChange={(e) => setInputPath(e.target.value)}
+                  placeholder="Select file or folder to seal & drop..."
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-cyan-500/50 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const p = await open({ multiple: false });
+                    if (p && !Array.isArray(p)) setInputPath(p);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-cyan-400" /> File
+                </button>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shredOriginal}
+                  onChange={(e) => setShredOriginal(e.target.checked)}
+                  className="rounded border-zinc-700 bg-zinc-900 accent-cyan-500"
+                />
+                Shred original source after uploading Cloud Drop (3-pass)
+              </label>
+            </div>
+          ) : (
+            <textarea
+              value={secretText}
+              onChange={(e) => setSecretText(e.target.value)}
+              rows={6}
+              placeholder="Paste secret text, credentials, or recovery codes to seal into a .burn.yec Cloud Drop..."
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/50 focus:outline-none"
+            />
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleCloudDrop()}
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-400 disabled:opacity-50 cursor-pointer"
+            >
+              <Link2 className="h-4 w-4" />
+              {busy ? "Encrypting & Uploading..." : "Seal & Generate Ephemeral Link"}
+            </button>
+          </div>
+
+          {dropResult && (
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 font-semibold text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  {dropResult.linkKind} Ready ({formatBytes(dropResult.outputSize)})
+                </span>
+                <span className="font-mono text-[11px] text-zinc-400">
+                  {dropResult.remotePath}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-cyan-500/30 bg-zinc-950/80 p-2.5">
+                <input
+                  readOnly
+                  value={dropResult.shareUrl}
+                  className="flex-1 bg-transparent font-mono text-[11px] text-cyan-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void copy("drop-url", dropResult.shareUrl)}
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+                >
+                  <Copy className="h-3 w-3" /> {copiedKey === "drop-url" ? "Copied" : "Copy Link"}
+                </button>
+              </div>
+
+              {dropResult.disposablePassphrase && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-zinc-950/80 px-3 py-2">
+                  <span className="font-mono text-amber-200">
+                    Passphrase: {dropResult.disposablePassphrase}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void copy("drop-pw", dropResult.disposablePassphrase!)}
+                      className="inline-flex items-center gap-1 text-amber-300 hover:underline cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedKey === "drop-pw" ? "Copied" : "Copy Passphrase"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copy(
+                          "drop-both",
+                          `YeCrypt Cloud Drop (${dropResult.fileName})\nURL: ${dropResult.shareUrl}\nPassphrase: ${dropResult.disposablePassphrase}\nExpires: ${dropResult.expiresAtHuman}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-cyan-300 hover:underline cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedKey === "drop-both" ? "Copied" : "Copy Both"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                <span>
+                  Expires: <span className="font-mono text-zinc-200">{dropResult.expiresAtHuman}</span>{" "}
+                  · Self-Destroys after {dropResult.maxFailedAttempts} failed unlock(s)
+                </span>
+                <span className="font-mono">BLAKE3: {dropResult.blake3.slice(0, 16)}…</span>
+              </div>
             </div>
           )}
         </section>

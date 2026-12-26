@@ -768,6 +768,7 @@ pub fn run() {
             vpn_guard::clear_vpn_alerts,
             burn_share::create_burn_text,
             burn_share::create_burn_file,
+            burn_share::create_cloud_drop,
             release_checksums::generate_release_checksums,
             release_checksums::verify_release_checksums,
             bip39_validator::validate_bip39_phrase,

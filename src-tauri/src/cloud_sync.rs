@@ -1153,6 +1153,175 @@ fn ensure_drive_yecrypt_folder(client: &Client, token: &str) -> Result<String> {
         .ok_or_else(|| YeCryptError::PqcError("Drive did not return folder ID".into()))
 }
 
+fn ensure_drive_subfolder(client: &Client, token: &str, parent_id: &str, name: &str) -> Result<String> {
+    let query_str = format!(
+        "name='{}' and '{}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",
+        name.replace('\'', "\\'"),
+        parent_id.replace('\'', "\\'")
+    );
+    let resp = client
+        .get("https://www.googleapis.com/drive/v3/files")
+        .bearer_auth(token)
+        .query(&[
+            ("spaces", "drive"),
+            ("q", query_str.as_str()),
+            ("fields", "files(id,name)"),
+            ("pageSize", "1"),
+        ])
+        .send()
+        .map_err(|e| YeCryptError::PqcError(format!("Drive subfolder lookup failed: {e}")))?;
+    if resp.status().is_success() {
+        let v: serde_json::Value = resp
+            .json()
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        if let Some(id) = v["files"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|f| f["id"].as_str())
+        {
+            return Ok(id.to_string());
+        }
+    }
+
+    let create_resp = client
+        .post("https://www.googleapis.com/drive/v3/files?fields=id")
+        .bearer_auth(token)
+        .json(&serde_json::json!({
+            "name": name,
+            "parents": [parent_id],
+            "mimeType": "application/vnd.google-apps.folder"
+        }))
+        .send()
+        .map_err(|e| YeCryptError::PqcError(format!("Drive subfolder create failed: {e}")))?;
+    if !create_resp.status().is_success() {
+        let txt = create_resp.text().unwrap_or_default();
+        return Err(YeCryptError::PqcError(format!("Drive subfolder create error: {txt}")));
+    }
+    let created: serde_json::Value = create_resp
+        .json()
+        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+    created["id"]
+        .as_str()
+        .map(|s| s.to_string())
+        .ok_or_else(|| YeCryptError::PqcError("Drive did not return subfolder ID".into()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDropLink {
+    pub provider: CloudProvider,
+    pub remote_path: String,
+    pub share_url: String,
+    pub link_kind: String,
+    pub expires_secs: u64,
+}
+
+/// Uploads an ephemeral `.burn.yec` payload to a dedicated folder on S3, R2, or Google Drive
+/// and returns a pre-signed GET URL (S3/R2) or a shareable link (Google Drive).
+pub fn cloud_drop_upload_and_link(
+    store: &CloudSyncStore,
+    provider: CloudProvider,
+    file_name: &str,
+    data: Vec<u8>,
+    ttl_secs: u64,
+) -> Result<CloudDropLink> {
+    match provider {
+        CloudProvider::S3 | CloudProvider::R2 => {
+            let cfg = s3_config(store, provider)?;
+            let full_key = format!("{}cloud-drops/{file_name}", cfg.prefix);
+            cfg.put_at_key(&full_key, data)?;
+            let clamped = ttl_secs.clamp(60, 604_800);
+            let share_url = cfg.presigned_get_url(&full_key, clamped);
+            store.mark_synced(provider)?;
+            Ok(CloudDropLink {
+                provider,
+                remote_path: full_key,
+                share_url,
+                link_kind: "Presigned GET URL (SigV4)".into(),
+                expires_secs: clamped,
+            })
+        }
+        CloudProvider::GoogleDrive => {
+            let token = ensure_access_token(store, provider)?;
+            let client = http_client()?;
+            let root_id = ensure_drive_yecrypt_folder(&client, &token)?;
+            let drop_folder_id = ensure_drive_subfolder(&client, &token, &root_id, "CloudDrops")?;
+
+            let boundary = format!("yecrypt_drop_{}", now_unix());
+            let metadata = serde_json::json!({
+                "name": file_name,
+                "parents": [drop_folder_id]
+            })
+            .to_string();
+
+            let mut body = Vec::new();
+            body.extend_from_slice(
+                format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n")
+                    .as_bytes(),
+            );
+            body.extend_from_slice(
+                format!("--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes(),
+            );
+            body.extend_from_slice(&data);
+            body.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
+
+            let resp = client
+                .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink,webContentLink")
+                .bearer_auth(&token)
+                .header("Content-Type", format!("multipart/related; boundary={boundary}"))
+                .body(crate::jobs::tracked_body(body))
+                .send()
+                .map_err(|e| YeCryptError::PqcError(format!("Drive Cloud Drop upload failed: {e}")))?;
+
+            if !resp.status().is_success() {
+                let txt = resp.text().unwrap_or_default();
+                return Err(YeCryptError::PqcError(format!("Drive upload error: {txt}")));
+            }
+            let f: serde_json::Value = resp
+                .json()
+                .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+            let file_id = f["id"]
+                .as_str()
+                .ok_or_else(|| YeCryptError::PqcError("Drive did not return file ID".into()))?
+                .to_string();
+
+            // Grant anyone-with-link reader permission (non-discoverable)
+            let perm_resp = client
+                .post(format!("https://www.googleapis.com/drive/v3/files/{file_id}/permissions"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({
+                    "role": "reader",
+                    "type": "anyone",
+                    "allowFileDiscovery": false
+                }))
+                .send()
+                .map_err(|e| YeCryptError::PqcError(format!("Drive permission failed: {e}")))?;
+            if !perm_resp.status().is_success() {
+                let txt = perm_resp.text().unwrap_or_default();
+                return Err(YeCryptError::PqcError(format!("Drive share permission error: {txt}")));
+            }
+
+            let share_url = f["webContentLink"]
+                .as_str()
+                .or_else(|| f["webViewLink"].as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("https://drive.google.com/uc?id={file_id}&export=download"));
+            store.mark_synced(provider)?;
+            Ok(CloudDropLink {
+                provider,
+                remote_path: format!("YeCrypt/CloudDrops/{file_name}"),
+                share_url,
+                link_kind: "Google Drive Share Link".into(),
+                expires_secs: ttl_secs,
+            })
+        }
+        other => Err(YeCryptError::InvalidKey(format!(
+            "Cloud Drop supports Amazon S3, Cloudflare R2, and Google Drive (got {}).",
+            other.label()
+        ))),
+    }
+}
+
 fn is_yecrypt_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".yec")

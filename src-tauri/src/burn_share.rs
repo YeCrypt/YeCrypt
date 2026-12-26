@@ -10,6 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rand::RngExt;
 use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+use crate::cloud_sync::{cloud_drop_upload_and_link, CloudProvider, CloudSyncStore};
 
 use crate::crypto::container::encrypt_to_binary;
 use crate::crypto::text_armor::{encrypt_text_impl, TextEncryptRequest};
@@ -173,6 +176,168 @@ pub async fn create_burn_file(
         Ok(BurnFileResult {
             output_path: res.output_path,
             output_size: res.output_size,
+            disposable_passphrase,
+            expires_at_unix,
+            expires_at_human,
+            max_failed_attempts: attempts,
+        })
+    })
+    .await
+    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDropResult {
+    pub provider: CloudProvider,
+    pub share_url: String,
+    pub link_kind: String,
+    pub remote_path: String,
+    pub file_name: String,
+    pub output_size: u64,
+    pub blake3: String,
+    pub disposable_passphrase: Option<String>,
+    pub expires_at_unix: u64,
+    pub expires_at_human: String,
+    pub max_failed_attempts: u8,
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn create_cloud_drop(
+    app: AppHandle,
+    provider: CloudProvider,
+    mode: String,
+    secret_text: Option<String>,
+    input_path: Option<String>,
+    ttl_minutes: u64,
+    max_failed_attempts: u8,
+    shred_original: bool,
+    recipient_public_key_b64: Option<String>,
+) -> Result<CloudDropResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app
+            .try_state::<CloudSyncStore>()
+            .ok_or_else(|| YeCryptError::InvalidKey("Cloud Sync store not loaded.".into()))?;
+
+        let (expires_at_unix, expires_at_human) = compute_expiry(ttl_minutes);
+        let ttl_secs = ttl_minutes.clamp(1, 7 * 24 * 60) * 60;
+        let attempts = max_failed_attempts.clamp(1, 10);
+
+        let pk_opt = recipient_public_key_b64
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let (key_mode, passphrase, recipients, disposable_passphrase) = if let Some(pk) = pk_opt {
+            (KeyMode::PqcHybrid, None, vec![pk], None)
+        } else {
+            let pw = generate_disposable_passphrase(24);
+            (KeyMode::Passphrase, Some(pw.clone()), Vec::new(), Some(pw))
+        };
+
+        let nonce: u32 = rand::rng().random();
+        let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+        let temp_dir = std::env::temp_dir().join(format!("yecrypt_drop_{ts}_{nonce:08x}"));
+        std::fs::create_dir_all(&temp_dir)?;
+
+        let (src_path, temp_plain_created, remote_file_name) = if mode == "text" {
+            let txt = secret_text.unwrap_or_default();
+            if txt.trim().is_empty() {
+                let _ = std::fs::remove_dir_all(&temp_dir);
+                return Err(YeCryptError::InvalidFormat("Secret text cannot be empty.".into()));
+            }
+            let plain_path = temp_dir.join("secret-drop.txt");
+            let envelope = format!(
+                "[YECRYPT CLOUD DROP | EXPIRES_AT={expires_at_human} | MAX_ATTEMPTS={attempts}]\n\n{txt}"
+            );
+            std::fs::write(&plain_path, envelope.as_bytes())?;
+            (
+                plain_path.to_string_lossy().to_string(),
+                true,
+                format!("drop-{ts}-{nonce:06x}.burn.yec"),
+            )
+        } else {
+            let inp_str = input_path
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| YeCryptError::InvalidPath("Select a file or folder first.".into()))?;
+            let inp = Path::new(&inp_str);
+            if !inp.exists() {
+                let _ = std::fs::remove_dir_all(&temp_dir);
+                return Err(YeCryptError::InvalidPath(format!("Input not found: {inp_str}")));
+            }
+            let stem = inp
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("payload")
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .collect::<String>();
+            (
+                inp_str,
+                false,
+                format!("{stem}-{ts}-{nonce:06x}.burn.yec"),
+            )
+        };
+
+        let out_path = temp_dir.join(&remote_file_name);
+        let out_str = out_path.to_string_lossy().to_string();
+
+        let enc_res = encrypt_to_binary(
+            &EncryptRequest {
+                input_path: src_path,
+                output_path: out_str.clone(),
+                cipher: CipherSuite::XChaCha20Poly1305,
+                key_mode,
+                kdf_preset: KdfPreset::Standard,
+                compress: true,
+                compression_algo: Some(CompressionAlgo::Zstd),
+                zstd_level: Some(ZstdLevel::Fast),
+                passphrase,
+                recipient_public_keys_b64: recipients,
+                keyfile_path: None,
+                shred_original: temp_plain_created || shred_original,
+                shred_passes: 3,
+                max_failed_attempts: attempts,
+                expires_at_unix,
+                shred_on_expiry: true,
+                anonymize_metadata: true,
+            },
+            |_| {},
+        );
+
+        if let Err(e) = enc_res {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return Err(e);
+        }
+
+        let bytes = std::fs::read(&out_path)?;
+        let blake3_hex = blake3::hash(&bytes).to_hex().to_string();
+        let output_size = bytes.len() as u64;
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        let link = cloud_drop_upload_and_link(&store, provider, &remote_file_name, bytes, ttl_secs)?;
+
+        crate::notify::notify(
+            &app,
+            crate::notify::Category::JobsFinished,
+            &format!("cloud-drop:{remote_file_name}"),
+            "Cloud Drop Ephemeral Link Ready",
+            &format!(
+                "Uploaded {remote_file_name} to {} ({}). Expires {expires_at_human}.",
+                provider.label(),
+                link.remote_path
+            ),
+        );
+
+        Ok(CloudDropResult {
+            provider: link.provider,
+            share_url: link.share_url,
+            link_kind: link.link_kind,
+            remote_path: link.remote_path,
+            file_name: remote_file_name,
+            output_size,
+            blake3: blake3_hex,
             disposable_passphrase,
             expires_at_unix,
             expires_at_human,
