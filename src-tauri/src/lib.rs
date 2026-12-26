@@ -47,6 +47,7 @@ pub mod context_lock;
 pub mod archive_guard;
 pub mod benchmark;
 pub mod entropy_analyzer;
+pub mod folder_diff;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -705,6 +706,8 @@ pub fn run() {
             benchmark::run_crypto_benchmark,
             entropy_analyzer::analyze_file_entropy,
             entropy_analyzer::analyze_folder_entropy,
+            folder_diff::compare_folders_blake3,
+            folder_diff::export_folder_diff_report,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

@@ -2583,6 +2583,63 @@ export const api = {
       folderPath,
       recursive,
     }),
+
+  compareFoldersBlake3: (leftDir: string, rightDir: string, recursive?: boolean) =>
+    tracked<{
+      leftDir: string;
+      rightDir: string;
+      generatedAt: string;
+      totalEntries: number;
+      identicalCount: number;
+      modifiedCount: number;
+      bitRotCount: number;
+      onlyLeftCount: number;
+      onlyRightCount: number;
+      totalBytesHashed: number;
+      entries: {
+        relativePath: string;
+        status: "identical" | "modified" | "bit_rot_suspect" | "only_left" | "only_right";
+        leftSize: number | null;
+        rightSize: number | null;
+        leftBlake3: string | null;
+        rightBlake3: string | null;
+        leftModified: string | null;
+        rightModified: string | null;
+        sameSizeAndMtime: boolean;
+      }[];
+    }>("Comparing folders with BLAKE3", "/folder-diff", "compare_folders_blake3", {
+      leftDir,
+      rightDir,
+      recursive,
+    }),
+
+  exportFolderDiffReport: (
+    report: {
+      leftDir: string;
+      rightDir: string;
+      generatedAt: string;
+      totalEntries: number;
+      identicalCount: number;
+      modifiedCount: number;
+      bitRotCount: number;
+      onlyLeftCount: number;
+      onlyRightCount: number;
+      totalBytesHashed: number;
+      entries: {
+        relativePath: string;
+        status: "identical" | "modified" | "bit_rot_suspect" | "only_left" | "only_right";
+        leftSize: number | null;
+        rightSize: number | null;
+        leftBlake3: string | null;
+        rightBlake3: string | null;
+        leftModified: string | null;
+        rightModified: string | null;
+        sameSizeAndMtime: boolean;
+      }[];
+    },
+    outputPath: string,
+    format: "md" | "json" | "csv"
+  ) => invoke<string>("export_folder_diff_report", { report, outputPath, format }),
 };
 
 export function formatBytes(bytes: number): string {

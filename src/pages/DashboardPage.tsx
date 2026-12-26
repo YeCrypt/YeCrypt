@@ -26,6 +26,7 @@ import {
   Flame,
   FolderCheck,
   FolderCog,
+  GitCompareArrows,
   Gauge,
   Globe,
   HardDrive,
@@ -379,6 +380,13 @@ const quickActionGroups = [
         title: "Entropy Analyzer",
         desc: "Shannon blocks & stego detect",
         icon: Activity,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/folder-diff",
+        title: "BLAKE3 Folder Diff",
+        desc: "Compare trees & bit-rot",
+        icon: GitCompareArrows,
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
