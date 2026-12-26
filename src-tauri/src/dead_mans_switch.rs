@@ -38,6 +38,8 @@ pub struct DeadMansSwitchConfig {
     pub last_checkin_unix: u64,
     pub last_checkin_at: String,
     pub upload_heir_package_to_cloud: bool,
+    #[serde(default)]
+    pub export_folder: Option<String>,
     pub dismount_virtual_disks: bool,
     pub invalidate_extension_sessions: bool,
     pub lock_vault: bool,
@@ -54,6 +56,7 @@ impl Default for DeadMansSwitchConfig {
             last_checkin_unix: now_unix(),
             last_checkin_at: chrono::Utc::now().to_rfc3339(),
             upload_heir_package_to_cloud: true,
+            export_folder: None,
             dismount_virtual_disks: true,
             invalidate_extension_sessions: true,
             lock_vault: true,
@@ -75,6 +78,8 @@ pub struct DeadMansSwitchStatus {
     pub days_remaining: u64,
     pub overdue: bool,
     pub upload_heir_package_to_cloud: bool,
+    #[serde(default)]
+    pub export_folder: Option<String>,
     pub dismount_virtual_disks: bool,
     pub invalidate_extension_sessions: bool,
     pub lock_vault: bool,
@@ -134,6 +139,7 @@ impl DeadMansSwitchState {
             days_remaining,
             overdue,
             upload_heir_package_to_cloud: cfg.upload_heir_package_to_cloud,
+            export_folder: cfg.export_folder.clone(),
             dismount_virtual_disks: cfg.dismount_virtual_disks,
             invalidate_extension_sessions: cfg.invalidate_extension_sessions,
             lock_vault: cfg.lock_vault,
@@ -156,6 +162,7 @@ impl DeadMansSwitchState {
         enabled: bool,
         check_in_days: u32,
         upload_heir_package_to_cloud: bool,
+        export_folder: Option<String>,
         dismount_virtual_disks: bool,
         invalidate_extension_sessions: bool,
         lock_vault: bool,
@@ -167,6 +174,9 @@ impl DeadMansSwitchState {
         guard.enabled = enabled;
         guard.check_in_days = check_in_days.clamp(1, 365);
         guard.upload_heir_package_to_cloud = upload_heir_package_to_cloud;
+        guard.export_folder = export_folder
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         guard.dismount_virtual_disks = dismount_virtual_disks;
         guard.invalidate_extension_sessions = invalidate_extension_sessions;
         guard.lock_vault = lock_vault;
@@ -257,6 +267,34 @@ impl DeadMansSwitchState {
             }
         }
 
+        if let Some(ref folder) = cfg.export_folder {
+            if let Some(heir_store) = app.try_state::<HeirStore>() {
+                if let Ok(Some(plan)) = heir_store.get() {
+                    let dest_dir = PathBuf::from(folder);
+                    if fs::create_dir_all(&dest_dir).is_ok() {
+                        let mut copied = 0usize;
+                        if let Some(pkg_path) = plan.package_path.as_deref() {
+                            if let Ok(bytes) = fs::read(pkg_path) {
+                                if fs::write(dest_dir.join("heir-emergency-package.yec-share"), bytes).is_ok() {
+                                    copied += 1;
+                                }
+                            }
+                        }
+                        if let Some(hb_path) = plan.heartbeat_path.as_deref() {
+                            if let Ok(bytes) = fs::read(hb_path) {
+                                if fs::write(dest_dir.join("heir-heartbeat.json"), bytes).is_ok() {
+                                    copied += 1;
+                                }
+                            }
+                        }
+                        if copied > 0 {
+                            actions.push(format!("exported Heir inheritance package to {folder}"));
+                        }
+                    }
+                }
+            }
+        }
+
         if cfg.lock_vault {
             if let Some(paths) = app.try_state::<crate::ActiveVaultPaths>() {
                 crate::at_rest::lock_memory(&paths.active_dir);
@@ -320,6 +358,7 @@ pub fn configure_dead_mans_switch(
     enabled: bool,
     check_in_days: u32,
     upload_heir_package_to_cloud: bool,
+    export_folder: Option<String>,
     dismount_virtual_disks: bool,
     invalidate_extension_sessions: bool,
     lock_vault: bool,
@@ -328,6 +367,7 @@ pub fn configure_dead_mans_switch(
         enabled,
         check_in_days,
         upload_heir_package_to_cloud,
+        export_folder,
         dismount_virtual_disks,
         invalidate_extension_sessions,
         lock_vault,
@@ -359,7 +399,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let state = DeadMansSwitchState::load(dir.clone());
         let st = state
-            .configure(true, 7, true, true, true, true)
+            .configure(true, 7, true, None, true, true, true)
             .unwrap();
         assert!(!st.overdue);
         assert_eq!(st.days_remaining, 7);

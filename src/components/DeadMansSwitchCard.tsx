@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, HeartHandshake, RefreshCw, ShieldAlert } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { AlertTriangle, FolderOpen, HeartHandshake, RefreshCw, ShieldAlert } from "lucide-react";
 import { api } from "../lib/tauri";
 import Select from "./Select";
 
@@ -23,6 +24,8 @@ export function DeadMansSwitchCard() {
         checkInDays: patch.checkInDays ?? status.checkInDays,
         uploadHeirPackageToCloud:
           patch.uploadHeirPackageToCloud ?? status.uploadHeirPackageToCloud,
+        exportFolder:
+          patch.exportFolder !== undefined ? patch.exportFolder : status.exportFolder,
         dismountVirtualDisks:
           patch.dismountVirtualDisks ?? status.dismountVirtualDisks,
         invalidateExtensionSessions:
@@ -138,6 +141,40 @@ export function DeadMansSwitchCard() {
           />
           Dismount all virtual drives
         </label>
+
+        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/60">
+          <div className="min-w-0 flex-1">
+            <span className="text-zinc-400">Local inheritance export folder: </span>
+            <span className="font-mono text-[11px] text-zinc-200">
+              {status.exportFolder ?? "Not set (Cloud Sync only)"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const picked = await open({ directory: true, multiple: false });
+                if (picked && !Array.isArray(picked)) {
+                  await save({ exportFolder: picked });
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            >
+              <FolderOpen className="h-3 w-3 text-cyan-400" /> Choose Folder
+            </button>
+            {status.exportFolder && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void save({ exportFolder: null })}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
         <label className="flex items-center gap-2 text-zinc-300">
           <input
             type="checkbox"

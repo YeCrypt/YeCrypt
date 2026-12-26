@@ -117,6 +117,7 @@ const navSections: NavSection[] = [
     title: "Sync & Sharing",
     items: [
       { to: "/shamir", label: "Secret Sharing", icon: Split },
+      { to: "/burn-share", label: "Burn-After-Reading", icon: Flame },
       { to: "/contacts", label: "Contacts & Sharing", icon: Users },
       { to: "/cloud", label: "Cloud Sync", icon: Cloud },
       { to: "/lan-sync", label: "Direct Sync", icon: Wifi },
@@ -134,6 +135,7 @@ const navSections: NavSection[] = [
       { to: "/ssh", label: "SSH Keys", icon: Terminal },
       { to: "/jwt", label: "JWT Studio", icon: BadgeCheck },
       { to: "/certs", label: "TLS / SSL Inspector", icon: ShieldCheck },
+      { to: "/release-checksums", label: "Release Checksums", icon: FileCheck2 },
     ],
   },
   {
@@ -165,6 +167,7 @@ const navSections: NavSection[] = [
       { to: "/usb-guard", label: "USB & Media Guard", icon: Plug },
       { to: "/sinkhole", label: "Hosts & Firewall Sinkhole", icon: ShieldOff },
       { to: "/network-audit", label: "Wi-Fi & Network Audit", icon: Wifi },
+      { to: "/vpn-guard", label: "VPN & DNS Leak Guard", icon: ShieldAlert },
     ],
   },
   {

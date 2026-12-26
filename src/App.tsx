@@ -71,6 +71,9 @@ const PreExecPage = lazy(() => import("./pages/PreExecPage").then((m) => ({ defa
 const UsbGuardPage = lazy(() => import("./pages/UsbGuardPage").then((m) => ({ default: m.UsbGuardPage })));
 const SecretRunnerPage = lazy(() => import("./pages/SecretRunnerPage").then((m) => ({ default: m.SecretRunnerPage })));
 const CertInspectorPage = lazy(() => import("./pages/CertInspectorPage").then((m) => ({ default: m.CertInspectorPage })));
+const VpnGuardPage = lazy(() => import("./pages/VpnGuardPage").then((m) => ({ default: m.VpnGuardPage })));
+const BurnSharePage = lazy(() => import("./pages/BurnSharePage").then((m) => ({ default: m.BurnSharePage })));
+const ReleaseChecksumsPage = lazy(() => import("./pages/ReleaseChecksumsPage").then((m) => ({ default: m.ReleaseChecksumsPage })));
 
 function AppShell() {
   const navigate = useNavigate();
@@ -292,6 +295,9 @@ function AppShell() {
           <Route path="usb-guard" element={<UsbGuardPage />} />
           <Route path="secret-runner" element={<SecretRunnerPage />} />
           <Route path="certs" element={<CertInspectorPage />} />
+          <Route path="vpn-guard" element={<VpnGuardPage />} />
+          <Route path="burn-share" element={<BurnSharePage />} />
+          <Route path="release-checksums" element={<ReleaseChecksumsPage />} />
           <Route path="split" element={<SplitPage />} />
           <Route path="hashes" element={<HashesPage />} />
           <Route path="history" element={<HistoryPage />} />

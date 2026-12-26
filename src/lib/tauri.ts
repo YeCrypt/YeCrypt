@@ -817,6 +817,7 @@ export const api = {
       daysRemaining: number;
       overdue: boolean;
       uploadHeirPackageToCloud: boolean;
+      exportFolder: string | null;
       dismountVirtualDisks: boolean;
       invalidateExtensionSessions: boolean;
       lockVault: boolean;
@@ -828,60 +829,23 @@ export const api = {
     enabled: boolean;
     checkInDays: number;
     uploadHeirPackageToCloud: boolean;
+    exportFolder: string | null;
     dismountVirtualDisks: boolean;
     invalidateExtensionSessions: boolean;
     lockVault: boolean;
   }) =>
-    invoke<{
-      enabled: boolean;
-      checkInDays: number;
-      lastCheckinUnix: number;
-      lastCheckinAt: string;
-      daysElapsed: number;
-      daysRemaining: number;
-      overdue: boolean;
-      uploadHeirPackageToCloud: boolean;
-      dismountVirtualDisks: boolean;
-      invalidateExtensionSessions: boolean;
-      lockVault: boolean;
-      triggered: boolean;
-      triggeredAt: string | null;
-      lastActionSummary: string | null;
-    }>("configure_dead_mans_switch", params),
+    invoke<Awaited<ReturnType<typeof api.getDeadMansSwitchStatus>>>(
+      "configure_dead_mans_switch",
+      params
+    ),
   checkinDeadMansSwitch: () =>
-    invoke<{
-      enabled: boolean;
-      checkInDays: number;
-      lastCheckinUnix: number;
-      lastCheckinAt: string;
-      daysElapsed: number;
-      daysRemaining: number;
-      overdue: boolean;
-      uploadHeirPackageToCloud: boolean;
-      dismountVirtualDisks: boolean;
-      invalidateExtensionSessions: boolean;
-      lockVault: boolean;
-      triggered: boolean;
-      triggeredAt: string | null;
-      lastActionSummary: string | null;
-    }>("checkin_dead_mans_switch"),
+    invoke<Awaited<ReturnType<typeof api.getDeadMansSwitchStatus>>>(
+      "checkin_dead_mans_switch"
+    ),
   triggerLostDeviceLockdown: () =>
-    invoke<{
-      enabled: boolean;
-      checkInDays: number;
-      lastCheckinUnix: number;
-      lastCheckinAt: string;
-      daysElapsed: number;
-      daysRemaining: number;
-      overdue: boolean;
-      uploadHeirPackageToCloud: boolean;
-      dismountVirtualDisks: boolean;
-      invalidateExtensionSessions: boolean;
-      lockVault: boolean;
-      triggered: boolean;
-      triggeredAt: string | null;
-      lastActionSummary: string | null;
-    }>("trigger_lost_device_lockdown"),
+    invoke<Awaited<ReturnType<typeof api.getDeadMansSwitchStatus>>>(
+      "trigger_lost_device_lockdown"
+    ),
   getNotifyConfig: () => invoke<NotifyConfig>("get_notify_config"),
   setNotifyConfig: (config: NotifyConfig) => invoke<NotifyConfig>("set_notify_config", { config }),
   sendTestNotification: () => invoke<void>("send_test_notification"),
@@ -2367,6 +2331,144 @@ export const api = {
       "/certs",
       "check_monitored_certs",
       { warnDays }
+    ),
+
+  auditVpnGuard: () =>
+    tracked<{
+      auditedAt: string;
+      vpnConnected: boolean;
+      activeVpnNames: string[];
+      dnsLeakDetected: boolean;
+      dnsLeakReasons: string[];
+      interfaces: {
+        name: string;
+        description: string;
+        status: string;
+        isVpn: boolean;
+        dnsServers: string[];
+        hasDefaultRoute: boolean;
+      }[];
+      status: {
+        killSwitchArmed: boolean;
+        killSwitchRuleActive: boolean;
+        monitorEnabled: boolean;
+        intervalSeconds: number;
+        lastAuditAt: string | null;
+        alerts: {
+          id: string;
+          detectedAt: string;
+          kind: string;
+          message: string;
+        }[];
+      };
+    }>("Auditing VPN tunnels & DNS leaks", "/vpn-guard", "audit_vpn_guard"),
+  getVpnGuardStatus: () =>
+    invoke<Awaited<ReturnType<typeof api.auditVpnGuard>>["status"]>("get_vpn_guard_status"),
+  setVpnGuardConfig: (
+    killSwitchArmed: boolean,
+    monitorEnabled: boolean,
+    intervalSeconds: number
+  ) =>
+    invoke<Awaited<ReturnType<typeof api.auditVpnGuard>>["status"]>("set_vpn_guard_config", {
+      killSwitchArmed,
+      monitorEnabled,
+      intervalSeconds,
+    }),
+  toggleVpnKillswitchRule: (enable: boolean) =>
+    invoke<Awaited<ReturnType<typeof api.auditVpnGuard>>["status"]>("toggle_vpn_killswitch_rule", {
+      enable,
+    }),
+  clearVpnAlerts: () =>
+    invoke<Awaited<ReturnType<typeof api.auditVpnGuard>>["status"]>("clear_vpn_alerts"),
+
+  createBurnText: (params: {
+    secretText: string;
+    ttlMinutes: number;
+    maxFailedAttempts: number;
+    recipientPublicKeyB64?: string;
+  }) =>
+    invoke<{
+      armoredMessage: string;
+      disposablePassphrase: string | null;
+      expiresAtUnix: number;
+      expiresAtHuman: string;
+      maxFailedAttempts: number;
+    }>("create_burn_text", params),
+  createBurnFile: (params: {
+    inputPath: string;
+    outputPath?: string;
+    ttlMinutes: number;
+    maxFailedAttempts: number;
+    shredOriginal: boolean;
+    recipientPublicKeyB64?: string;
+  }) =>
+    tracked<{
+      outputPath: string;
+      outputSize: number;
+      disposablePassphrase: string | null;
+      expiresAtUnix: number;
+      expiresAtHuman: string;
+      maxFailedAttempts: number;
+    }>("Creating Burn-After-Reading .yec", "/burn-share", "create_burn_file", params),
+
+  generateReleaseChecksums: (params: {
+    folderPath: string;
+    signingKeyId: string;
+    keyPassphrase?: string;
+    recursive: boolean;
+  }) =>
+    tracked<{
+      manifestPath: string;
+      signaturePath: string;
+      signerLabel: string;
+      fileCount: number;
+      totalBytes: number;
+      files: {
+        relativePath: string;
+        sizeBytes: number;
+        sha256: string;
+        blake3: string;
+      }[];
+    }>(
+      "Generating signed release checksums",
+      "/release-checksums",
+      "generate_release_checksums",
+      params
+    ),
+  verifyReleaseChecksums: (params: {
+    folderPath: string;
+    manifestPath?: string;
+    signaturePath?: string;
+  }) =>
+    tracked<{
+      verifiedAt: string;
+      manifestPath: string;
+      signaturePath: string;
+      signatureValid: boolean;
+      signatureError: string | null;
+      signerLabel: string | null;
+      signerFingerprint: string | null;
+      algorithm: string | null;
+      totalFiles: number;
+      okCount: number;
+      modifiedCount: number;
+      missingCount: number;
+      extraFiles: string[];
+      allPassed: boolean;
+      files: {
+        relativePath: string;
+        status: "ok" | "modified" | "missing";
+        expectedSha256: string;
+        actualSha256: string | null;
+        expectedBlake3: string;
+        actualBlake3: string | null;
+        sizeBytes: number;
+      }[];
+    }>(
+      "Verifying signed release checksums",
+      "/release-checksums",
+      "verify_release_checksums",
+      params
     ),
 };
 

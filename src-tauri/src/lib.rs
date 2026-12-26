@@ -66,6 +66,9 @@ pub mod pre_exec;
 pub mod usb_guard;
 pub mod secret_runner;
 pub mod cert_guard;
+pub mod vpn_guard;
+pub mod burn_share;
+pub mod release_checksums;
 pub mod updater;
 pub mod hello;
 pub mod jwt_studio;
@@ -299,6 +302,8 @@ pub fn run() {
             app.manage(secret_runner::SecretRunnerState::default());
             app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
             cert_guard::spawn_monitor(app.handle().clone());
+            app.manage(vpn_guard::VpnGuardState::load(app_data_dir.clone()));
+            vpn_guard::spawn_monitor(app.handle().clone());
             app.manage(browser_scanner::BrowserScanScheduler::load());
             browser_scanner::spawn_scheduler(app.handle().clone());
             let bridge_state = browser_bridge::BridgeState::load(app_data_dir.clone());
@@ -754,6 +759,15 @@ pub fn run() {
             cert_guard::add_monitored_cert,
             cert_guard::remove_monitored_cert,
             cert_guard::check_monitored_certs,
+            vpn_guard::audit_vpn_guard,
+            vpn_guard::get_vpn_guard_status,
+            vpn_guard::set_vpn_guard_config,
+            vpn_guard::toggle_vpn_killswitch_rule,
+            vpn_guard::clear_vpn_alerts,
+            burn_share::create_burn_text,
+            burn_share::create_burn_file,
+            release_checksums::generate_release_checksums,
+            release_checksums::verify_release_checksums,
             jwt_studio::inspect_jwt,
             jwt_studio::sign_jwt,
             trash::restore_trash_item,
