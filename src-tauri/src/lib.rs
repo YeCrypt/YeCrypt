@@ -60,6 +60,7 @@ pub mod compliance;
 pub mod canary;
 pub mod git_history_audit;
 pub mod travel_mode;
+pub mod team_vault;
 pub mod browser_scanner;
 pub mod clipboard_guard;
 pub mod dead_mans_switch;
@@ -321,6 +322,7 @@ pub fn run() {
             app.manage(compliance::GovernanceState::load(app_data_dir.clone()));
             app.manage(canary::CanaryState::load(app_data_dir.clone()));
             app.manage(travel_mode::TravelModeState::load(app_data_dir.clone()));
+            app.manage(team_vault::TeamVaultState::load(app_data_dir.clone()));
             app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
             cert_guard::spawn_monitor(app.handle().clone());
             app.manage(vpn_guard::VpnGuardState::load(app_data_dir.clone()));
@@ -763,6 +765,14 @@ pub fn run() {
             travel_mode::get_travel_mode_status,
             travel_mode::activate_travel_mode,
             travel_mode::restore_from_travel_mode,
+            team_vault::list_team_vaults,
+            team_vault::create_team_vault,
+            team_vault::add_team_member,
+            team_vault::add_team_secret,
+            team_vault::decrypt_team_secret,
+            team_vault::revoke_team_member_and_rotate,
+            team_vault::sync_team_vault_to_cloud,
+            team_vault::pull_team_vault_from_cloud,
             duplicate_scanner::get_default_duplicate_folders,
             duplicate_scanner::scan_sensitive_duplicates,
             browser_scanner::scan_browser_history_threats,

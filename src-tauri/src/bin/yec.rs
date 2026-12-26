@@ -174,6 +174,30 @@ COMMANDS:
     --json                    Machine-readable JSON output
 
   completion <shell>    Generate shell completion script (powershell|bash|zsh)
+
+  git-audit <repo>      Scan Git commit history for leaked secrets & generate filter-repo plan
+    --max-commits <n>         Max commits to inspect (default: 200)
+    --json                    Machine-readable JSON output
+
+  diff <left> <right>   Compare two folders via BLAKE3 digests (detects bit-rot)
+    --no-recursive            Top-level files only
+    --json                    Machine-readable JSON output
+
+  iocs <file>           Extract IPs, URLs, domains & hashes and check local threat feeds
+    --json                    Machine-readable JSON output
+
+  clean-archive <dir>   Sanitize project (.env, .git, keys, node_modules) & pack archive
+    -o, --output <path>       Destination archive path (required)
+    --format <zip|tar.zst|yec>  Archive format (default: zip)
+    -p, --pass <passphrase>   Passphrase when --format yec
+
+  encoding <input>      Convert & inspect UTF-8 / Hex / Base64 / Base64URL / Bech32
+    --format <auto|utf8|hex|base64|base64url|bech32>  Input encoding (default: auto)
+    --hrp <prefix>            Bech32 HRP prefix (default: yec)
+    --json                    Machine-readable JSON output
+
+  wipe-verify <file>    Inspect file bytes for residual plaintext / post-shred verification
+    --json                    Machine-readable JSON output
 "#
     );
 }
@@ -976,7 +1000,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 .first()
                 .map(|s| s.to_ascii_lowercase())
                 .unwrap_or_else(|| "powershell".into());
-            let cmds = "encrypt decrypt run inspect inspect-archive vuln sign verify backup shred keys vault-clear disk hash notes passwords env totp git-credential kube shell redact entropy completion license-keygen license-issue";
+            let cmds = "encrypt decrypt run inspect inspect-archive vuln sign verify backup shred keys vault-clear disk hash notes passwords env totp git-credential kube shell redact entropy completion git-audit diff iocs clean-archive encoding wipe-verify license-keygen license-issue";
             match shell.as_str() {
                 "powershell" | "pwsh" => {
                     println!(
@@ -1016,6 +1040,222 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                         "Unsupported shell '{other}'. Use powershell, bash, or zsh."
                     )));
                 }
+            }
+        }
+        "git-audit" => {
+            let mut repo: Option<String> = None;
+            let mut max_commits = 200usize;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--max-commits" => {
+                        let v = take_opt_val(sub_args, &mut j, "--max-commits")?;
+                        max_commits = v.parse::<usize>().map_err(|_| {
+                            YeCryptError::InvalidFormat("Invalid --max-commits value".into())
+                        })?;
+                    }
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && repo.is_none() => repo = Some(other.to_string()),
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let dir = repo.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec git-audit <repo_dir>".into()))?;
+            let rep = yecrypt_lib::git_history_audit::scan_git_history_internal(&dir, max_commits)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!(
+                    "Scanned {} commit(s) in {}: {} finding(s) across {} file(s)",
+                    rep.commits_scanned, rep.repo_dir, rep.total_findings, rep.affected_files.len()
+                );
+                for f in &rep.findings {
+                    println!("  [{}] {} | {} | {} ({})", f.short_hash, f.file_path, f.category, f.masked_preview, f.author);
+                }
+                if !rep.filter_repo_commands.is_empty() {
+                    println!("\nRemediation (git filter-repo):");
+                    for c in &rep.filter_repo_commands {
+                        println!("  {c}");
+                    }
+                }
+            }
+        }
+        "diff" => {
+            let mut left: Option<String> = None;
+            let mut right: Option<String> = None;
+            let mut recursive = true;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--no-recursive" => recursive = false,
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') => {
+                        if left.is_none() {
+                            left = Some(other.to_string());
+                        } else if right.is_none() {
+                            right = Some(other.to_string());
+                        } else {
+                            return Err(YeCryptError::InvalidPath(format!("Unexpected argument: {other}")));
+                        }
+                    }
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let l = left.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec diff <left_dir> <right_dir>".into()))?;
+            let r = right.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec diff <left_dir> <right_dir>".into()))?;
+            let rep = yecrypt_lib::folder_diff::compare_folders_internal(Path::new(&l), Path::new(&r), recursive)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!(
+                    "Identical: {} | Modified: {} | Bit-Rot Suspects: {} | Only Left: {} | Only Right: {}",
+                    rep.identical_count, rep.modified_count, rep.bit_rot_count, rep.only_left_count, rep.only_right_count
+                );
+                for e in rep.entries.iter().filter(|x| x.status != "identical") {
+                    println!("  [{}] {}", e.status, e.relative_path);
+                }
+            }
+        }
+        "iocs" => {
+            let mut target: Option<String> = None;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && target.is_none() => target = Some(other.to_string()),
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let p = target.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec iocs <file>".into()))?;
+            let rep = yecrypt_lib::forensics::extract_iocs_internal(&p)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!(
+                    "IoCs in {} (BLAKE3: {}): {} URL(s), {} domain(s), {} IP(s), {} hash(es), {} threat match(es)",
+                    rep.path, &rep.blake3[..16], rep.urls.len(), rep.domains.len(), rep.ips.len(), rep.hashes.len(), rep.threat_matches
+                );
+                for h in rep.urls.iter().chain(rep.domains.iter()).chain(rep.ips.iter()) {
+                    if let Some(ref m) = h.matched_threat {
+                        println!("  [MATCH: {m}] {}: {}", h.kind, h.value);
+                    }
+                }
+            }
+        }
+        "clean-archive" => {
+            let mut src: Option<String> = None;
+            let mut out: Option<String> = None;
+            let mut fmt = "zip".to_string();
+            let mut pass: Option<String> = None;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "-o" | "--output" => out = Some(take_opt_val(sub_args, &mut j, "--output")?),
+                    "--format" => fmt = take_opt_val(sub_args, &mut j, "--format")?,
+                    "-p" | "--pass" => pass = Some(take_opt_val(sub_args, &mut j, "--pass")?),
+                    other if !other.starts_with('-') && src.is_none() => src = Some(other.to_string()),
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let s = src.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec clean-archive <dir> -o <out>".into()))?;
+            let o = out.ok_or_else(|| YeCryptError::InvalidPath("Missing required -o <output_path>".into()))?;
+            let res = yecrypt_lib::clean_archive::create_clean_archive_internal(
+                &s,
+                &o,
+                &fmt,
+                &yecrypt_lib::clean_archive::SanitizeOptions {
+                    exclude_secrets: true,
+                    exclude_vcs: true,
+                    exclude_os_junk: true,
+                    exclude_deps: true,
+                    keep_env_examples: true,
+                    custom_patterns: Vec::new(),
+                },
+                pass,
+                Vec::new(),
+            )?;
+            println!(
+                "Created {} ({} bytes, BLAKE3: {}): {} kept, {} stripped",
+                res.output_path, res.output_size, &res.blake3[..16], res.included_count, res.excluded_count
+            );
+        }
+        "encoding" => {
+            let mut input: Option<String> = None;
+            let mut fmt = "auto".to_string();
+            let mut hrp = "yec".to_string();
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--format" => fmt = take_opt_val(sub_args, &mut j, "--format")?,
+                    "--hrp" => hrp = take_opt_val(sub_args, &mut j, "--hrp")?,
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && input.is_none() => input = Some(other.to_string()),
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let val = input.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec encoding <input>".into()))?;
+            let rep = yecrypt_lib::encoding_inspector::inspect_encoding_internal(&val, &fmt, &hrp)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!("Detected:  {} ({} bytes)", rep.detected_format, rep.byte_length);
+                println!("UTF-8:     {}", rep.utf8_text);
+                println!("Hex:       {}", rep.hex);
+                println!("Base64:    {}", rep.base64);
+                println!("Base64URL: {}", rep.base64_url);
+                println!("Bech32:    {}", rep.bech32);
+                println!("BLAKE3:    {}", rep.blake3);
+            }
+        }
+        "wipe-verify" => {
+            let mut target: Option<String> = None;
+            let mut json_out = false;
+            let mut j = 0;
+            while j < sub_args.len() {
+                match sub_args[j].as_str() {
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') && target.is_none() => target = Some(other.to_string()),
+                    other => return Err(YeCryptError::InvalidPath(format!("Unknown argument: {other}"))),
+                }
+                j += 1;
+            }
+            let p = target.ok_or_else(|| YeCryptError::InvalidPath("Usage: yec wipe-verify <file>".into()))?;
+            let rep = yecrypt_lib::wipe_verifier::verify_wipe_internal(Path::new(&p))?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rep)
+                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+                );
+            } else {
+                println!("Status:   {} (verified={})", rep.status, rep.wipe_verified);
+                println!("Entropy:  {:.3} b/B | Zeros: {:.1}% | ASCII: {:.1}% | Max ASCII run: {}",
+                    rep.entropy, rep.zero_ratio * 100.0, rep.ascii_ratio * 100.0, rep.longest_printable_run);
+                println!("Verdict:  {}", rep.verdict);
             }
         }
         other => {

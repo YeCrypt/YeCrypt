@@ -288,6 +288,128 @@ fn write_tar_to_path(tar_path: &Path, included: &[(PathBuf, String, u64)]) -> Re
     Ok(())
 }
 
+pub fn create_clean_archive_internal(
+    source_dir: &str,
+    output_path: &str,
+    format: &str,
+    options: &SanitizeOptions,
+    passphrase: Option<String>,
+    recipient_public_keys_b64: Vec<String>,
+) -> Result<CleanArchiveResult> {
+    let root = Path::new(source_dir.trim());
+    let walk = scan_directory(root, options)?;
+    if walk.included.is_empty() {
+        return Err(YeCryptError::InvalidFormat(
+            "No files left to archive after applying sanitization rules.".into(),
+        ));
+    }
+
+    let fmt = format.trim().to_ascii_lowercase();
+    let out = Path::new(output_path.trim());
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+
+    match fmt.as_str() {
+        "zip" => {
+            let f = File::create(out)?;
+            let mut zw = zip::ZipWriter::new(f);
+            let zip_opts =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            let mut buf = [0u8; 65_536];
+            for (abs, rel, _) in &walk.included {
+                zw.start_file(rel, zip_opts)
+                    .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+                let mut r = BufReader::new(File::open(abs)?);
+                loop {
+                    let n = r.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    zw.write_all(&buf[..n])?;
+                }
+            }
+            zw.finish()
+                .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        }
+        "tar.zst" => {
+            let f = File::create(out)?;
+            let enc = zstd::stream::Encoder::new(f, 6)
+                .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+            let mut builder = tar::Builder::new(enc);
+            for (abs, rel, _) in &walk.included {
+                builder.append_path_with_name(abs, rel)?;
+            }
+            let enc = builder.into_inner()?;
+            enc.finish()?;
+        }
+        "yec" => {
+            let stamp = chrono::Utc::now().timestamp_millis();
+            let temp_tar = std::env::temp_dir().join(format!("yecrypt_clean_{stamp}.tar"));
+            write_tar_to_path(&temp_tar, &walk.included)?;
+
+            let has_pqc = !recipient_public_keys_b64.is_empty();
+            let key_mode = if has_pqc {
+                KeyMode::PqcHybrid
+            } else {
+                KeyMode::Passphrase
+            };
+            if !has_pqc && passphrase.as_deref().map(|s| s.is_empty()).unwrap_or(true) {
+                let _ = fs::remove_file(&temp_tar);
+                return Err(YeCryptError::InvalidKey(
+                    "Enter a passphrase or select a PQC recipient for .yec output.".into(),
+                ));
+            }
+
+            let enc_res = encrypt_to_binary(
+                &EncryptRequest {
+                    input_path: temp_tar.display().to_string(),
+                    output_path: out.display().to_string(),
+                    cipher: CipherSuite::XChaCha20Poly1305,
+                    key_mode,
+                    kdf_preset: KdfPreset::Standard,
+                    compress: true,
+                    compression_algo: Some(CompressionAlgo::Zstd),
+                    zstd_level: Some(ZstdLevel::Balanced),
+                    passphrase,
+                    recipient_public_keys_b64,
+                    keyfile_path: None,
+                    shred_original: true,
+                    shred_passes: 1,
+                    max_failed_attempts: 0,
+                    expires_at_unix: 0,
+                    shred_on_expiry: false,
+                    anonymize_metadata: true,
+                },
+                |_| {},
+            );
+            let _ = fs::remove_file(&temp_tar);
+            enc_res?;
+        }
+        other => {
+            return Err(YeCryptError::InvalidFormat(format!(
+                "Unsupported archive format: {other}"
+            )));
+        }
+    }
+
+    let out_bytes = fs::read(out)?;
+    let blake3 = blake3::hash(&out_bytes).to_hex().to_string();
+    let output_size = out_bytes.len() as u64;
+
+    Ok(CleanArchiveResult {
+        output_path: out.display().to_string(),
+        format: fmt,
+        output_size,
+        blake3,
+        included_count: walk.included.len(),
+        excluded_count: walk.excluded.len(),
+        saved_bytes: walk.excluded_bytes,
+    })
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_clean_archive(
@@ -301,130 +423,27 @@ pub async fn create_clean_archive(
 ) -> Result<CleanArchiveResult> {
     let hist = history.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = Path::new(source_dir.trim());
-        let walk = scan_directory(root, &options)?;
-        if walk.included.is_empty() {
-            return Err(YeCryptError::InvalidFormat(
-                "No files left to archive after applying sanitization rules.".into(),
-            ));
-        }
-
-        let fmt = format.trim().to_ascii_lowercase();
-        let out = Path::new(output_path.trim());
-        if let Some(parent) = out.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-
-        match fmt.as_str() {
-            "zip" => {
-                let f = File::create(out)?;
-                let mut zw = zip::ZipWriter::new(f);
-                let zip_opts = SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated);
-                let mut buf = [0u8; 65_536];
-                for (abs, rel, _) in &walk.included {
-                    zw.start_file(rel, zip_opts)
-                        .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-                    let mut r = BufReader::new(File::open(abs)?);
-                    loop {
-                        let n = r.read(&mut buf)?;
-                        if n == 0 {
-                            break;
-                        }
-                        zw.write_all(&buf[..n])?;
-                    }
-                }
-                zw.finish()
-                    .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-            }
-            "tar.zst" => {
-                let f = File::create(out)?;
-                let enc = zstd::stream::Encoder::new(f, 6)
-                    .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
-                let mut builder = tar::Builder::new(enc);
-                for (abs, rel, _) in &walk.included {
-                    builder.append_path_with_name(abs, rel)?;
-                }
-                let enc = builder.into_inner()?;
-                enc.finish()?;
-            }
-            "yec" => {
-                let stamp = chrono::Utc::now().timestamp_millis();
-                let temp_tar = std::env::temp_dir().join(format!("yecrypt_clean_{stamp}.tar"));
-                write_tar_to_path(&temp_tar, &walk.included)?;
-
-                let has_pqc = !recipient_public_keys_b64.is_empty();
-                let key_mode = if has_pqc {
-                    KeyMode::PqcHybrid
-                } else {
-                    KeyMode::Passphrase
-                };
-                if !has_pqc && passphrase.as_deref().map(|s| s.is_empty()).unwrap_or(true) {
-                    let _ = fs::remove_file(&temp_tar);
-                    return Err(YeCryptError::InvalidKey(
-                        "Enter a passphrase or select a PQC recipient for .yec output.".into(),
-                    ));
-                }
-
-                let enc_res = encrypt_to_binary(
-                    &EncryptRequest {
-                        input_path: temp_tar.display().to_string(),
-                        output_path: out.display().to_string(),
-                        cipher: CipherSuite::XChaCha20Poly1305,
-                        key_mode,
-                        kdf_preset: KdfPreset::Standard,
-                        compress: true,
-                        compression_algo: Some(CompressionAlgo::Zstd),
-                        zstd_level: Some(ZstdLevel::Balanced),
-                        passphrase,
-                        recipient_public_keys_b64,
-                        keyfile_path: None,
-                        shred_original: true,
-                        shred_passes: 1,
-                        max_failed_attempts: 0,
-                        expires_at_unix: 0,
-                        shred_on_expiry: false,
-                        anonymize_metadata: true,
-                    },
-                    |_| {},
-                );
-                let _ = fs::remove_file(&temp_tar);
-                enc_res?;
-            }
-            other => {
-                return Err(YeCryptError::InvalidFormat(format!(
-                    "Unsupported archive format: {other}"
-                )));
-            }
-        }
-
-        let out_bytes = fs::read(out)?;
-        let blake3 = blake3::hash(&out_bytes).to_hex().to_string();
-        let output_size = out_bytes.len() as u64;
-
+        let res = create_clean_archive_internal(
+            &source_dir,
+            &output_path,
+            &format,
+            &options,
+            passphrase,
+            recipient_public_keys_b64,
+        )?;
         hist.record(
             "Clean Archive",
-            out.file_name().and_then(|n| n.to_str()).unwrap_or("archive"),
-            Some(&out.display().to_string()),
+            Path::new(&res.output_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("archive"),
+            Some(&res.output_path),
             &format!(
-                "{fmt} · {} kept, {} stripped ({} bytes)",
-                walk.included.len(),
-                walk.excluded.len(),
-                output_size
+                "{} · {} kept, {} stripped ({} bytes)",
+                res.format, res.included_count, res.excluded_count, res.output_size
             ),
         );
-
-        Ok(CleanArchiveResult {
-            output_path: out.display().to_string(),
-            format: fmt,
-            output_size,
-            blake3,
-            included_count: walk.included.len(),
-            excluded_count: walk.excluded.len(),
-            saved_bytes: walk.excluded_bytes,
-        })
+        Ok(res)
     })
     .await
     .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?

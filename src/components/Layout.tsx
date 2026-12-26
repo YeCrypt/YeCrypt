@@ -119,6 +119,7 @@ const navSections: NavSection[] = [
     title: "Vault & Secrets",
     items: [
       { to: "/keys", label: "PQC Key Vault", icon: KeyRound },
+      { to: "/team-vault", label: "Team Vault (PQC)", icon: Users },
       { to: "/passwords", label: "Password Vault", icon: LockKeyhole },
       { to: "/vault-items", label: "Cards & IDs", icon: CreditCard },
       { to: "/authenticator", label: "Authenticator (2FA)", icon: ShieldCheck },

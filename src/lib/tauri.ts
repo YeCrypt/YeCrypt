@@ -3158,6 +3158,83 @@ export const api = {
       cleanProfileLabel: string;
       shreddedVaults: string[];
     }>("Restoring vaults from Travel Mode", "/travel-mode", "restore_from_travel_mode", params),
+
+  // Multi-Member PQC Team Vault
+  listTeamVaults: () =>
+    invoke<
+      {
+        id: string;
+        name: string;
+        cloudProvider: CloudProvider | null;
+        remoteName: string;
+        epoch: number;
+        members: { id: string; name: string; publicKeyB64: string; addedAt: string }[];
+        secrets: {
+          id: string;
+          title: string;
+          username: string;
+          category: string;
+          armoredPayload: string;
+          epoch: number;
+          updatedAt: string;
+          blake3: string;
+        }[];
+        lastSyncedAt: string | null;
+      }[]
+    >("list_team_vaults"),
+
+  createTeamVault: (params: {
+    name: string;
+    cloudProvider?: CloudProvider | null;
+    initialMembers: [string, string][];
+  }) =>
+    invoke<Awaited<ReturnType<typeof api.listTeamVaults>>[number]>("create_team_vault", params),
+
+  addTeamMember: (params: { vaultId: string; memberName: string; publicKeyB64: string }) =>
+    invoke<Awaited<ReturnType<typeof api.listTeamVaults>>[number]>("add_team_member", params),
+
+  addTeamSecret: (params: {
+    vaultId: string;
+    title: string;
+    username: string;
+    category: string;
+    secretValue: string;
+  }) => invoke<Awaited<ReturnType<typeof api.listTeamVaults>>[number]>("add_team_secret", params),
+
+  decryptTeamSecret: (params: {
+    vaultId: string;
+    secretId: string;
+    myKeyId: string;
+    myKeyPassphrase?: string;
+  }) => invoke<string>("decrypt_team_secret", params),
+
+  revokeTeamMemberAndRotate: (params: {
+    vaultId: string;
+    memberId: string;
+    myKeyId: string;
+    myKeyPassphrase?: string;
+  }) =>
+    tracked<{
+      vault: Awaited<ReturnType<typeof api.listTeamVaults>>[number];
+      rotatedSecrets: number;
+      cloudSynced: boolean;
+    }>("Revoking member & rotating PQC secrets", "/team-vault", "revoke_team_member_and_rotate", params),
+
+  syncTeamVaultToCloud: (vaultId: string) =>
+    tracked<Awaited<ReturnType<typeof api.listTeamVaults>>[number]>(
+      "Syncing Team Vault to Cloud",
+      "/team-vault",
+      "sync_team_vault_to_cloud",
+      { vaultId }
+    ),
+
+  pullTeamVaultFromCloud: (provider: CloudProvider, remoteName: string) =>
+    tracked<Awaited<ReturnType<typeof api.listTeamVaults>>[number]>(
+      "Pulling Team Vault from Cloud",
+      "/team-vault",
+      "pull_team_vault_from_cloud",
+      { provider, remoteName }
+    ),
 };
 
 export function formatBytes(bytes: number): string {

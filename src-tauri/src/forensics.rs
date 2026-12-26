@@ -82,126 +82,128 @@ fn hash_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b(?:[a-fA-F0-9]{64}|[a-fA-F0-9]{32})\b").unwrap())
 }
 
+pub fn extract_iocs_internal(path: &str) -> Result<IocExtractReport> {
+    let p = Path::new(path.trim());
+    if !p.is_file() {
+        return Err(YeCryptError::InvalidPath(format!("File not found: {path}")));
+    }
+    let bytes = fs::read(p)?;
+    let size_bytes = bytes.len() as u64;
+    let blake3 = blake3::hash(&bytes).to_hex().to_string();
+    use sha2::{Digest, Sha256};
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+
+    let text = String::from_utf8_lossy(&bytes);
+    let datasets = LoadedDatasets::load_enabled();
+
+    let mut ips_set = BTreeSet::new();
+    for m in ip_re().find_iter(&text) {
+        ips_set.insert(m.as_str().to_string());
+    }
+    let mut urls_set = BTreeSet::new();
+    for m in url_re().find_iter(&text) {
+        urls_set.insert(m.as_str().to_string());
+    }
+    let mut dom_set = BTreeSet::new();
+    for m in domain_re().find_iter(&text) {
+        dom_set.insert(m.as_str().to_ascii_lowercase());
+    }
+    let mut hash_set = BTreeSet::new();
+    for m in hash_re().find_iter(&text) {
+        hash_set.insert(m.as_str().to_ascii_lowercase());
+    }
+
+    let mut threat_matches = 0usize;
+    let mut check_threat = |val: &str, is_url: bool| -> Option<String> {
+        let low = val.to_ascii_lowercase();
+        let hit = if is_url {
+            let host = low
+                .split("://")
+                .nth(1)
+                .unwrap_or(&low)
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .split(':')
+                .next()
+                .unwrap_or("");
+            datasets.match_entry(&low, host)
+        } else {
+            datasets.match_entry("", &low)
+        };
+        hit.map(|(matched_on, feed, cat)| {
+            threat_matches += 1;
+            format!("{feed} ({cat} · {matched_on})")
+        })
+    };
+
+    let ips = ips_set
+        .into_iter()
+        .take(150)
+        .map(|v| {
+            let matched = check_threat(&v, false);
+            IocHit {
+                kind: "IP".into(),
+                value: v,
+                matched_threat: matched,
+            }
+        })
+        .collect();
+
+    let urls = urls_set
+        .into_iter()
+        .take(150)
+        .map(|v| {
+            let matched = check_threat(&v, true);
+            IocHit {
+                kind: "URL".into(),
+                value: v,
+                matched_threat: matched,
+            }
+        })
+        .collect();
+
+    let domains = dom_set
+        .into_iter()
+        .take(150)
+        .map(|v| {
+            let matched = check_threat(&v, false);
+            IocHit {
+                kind: "Domain".into(),
+                value: v,
+                matched_threat: matched,
+            }
+        })
+        .collect();
+
+    let hashes = hash_set
+        .into_iter()
+        .take(100)
+        .map(|v| IocHit {
+            kind: if v.len() == 64 { "SHA-256".into() } else { "MD5".into() },
+            value: v,
+            matched_threat: None,
+        })
+        .collect();
+
+    Ok(IocExtractReport {
+        path: path.to_string(),
+        size_bytes,
+        blake3,
+        sha256,
+        ips,
+        urls,
+        domains,
+        hashes,
+        threat_matches,
+    })
+}
+
 #[tauri::command]
 pub async fn extract_iocs_from_path(path: String) -> Result<IocExtractReport> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let p = Path::new(path.trim());
-        if !p.is_file() {
-            return Err(YeCryptError::InvalidPath(format!("File not found: {path}")));
-        }
-        let bytes = fs::read(p)?;
-        let size_bytes = bytes.len() as u64;
-        let blake3 = blake3::hash(&bytes).to_hex().to_string();
-        use sha2::{Digest, Sha256};
-        let sha256 = hex::encode(Sha256::digest(&bytes));
-
-        let text = String::from_utf8_lossy(&bytes);
-        let datasets = LoadedDatasets::load_enabled();
-
-        let mut ips_set = BTreeSet::new();
-        for m in ip_re().find_iter(&text) {
-            ips_set.insert(m.as_str().to_string());
-        }
-        let mut urls_set = BTreeSet::new();
-        for m in url_re().find_iter(&text) {
-            urls_set.insert(m.as_str().to_string());
-        }
-        let mut dom_set = BTreeSet::new();
-        for m in domain_re().find_iter(&text) {
-            dom_set.insert(m.as_str().to_ascii_lowercase());
-        }
-        let mut hash_set = BTreeSet::new();
-        for m in hash_re().find_iter(&text) {
-            hash_set.insert(m.as_str().to_ascii_lowercase());
-        }
-
-        let mut threat_matches = 0usize;
-        let mut check_threat = |val: &str, is_url: bool| -> Option<String> {
-            let low = val.to_ascii_lowercase();
-            let hit = if is_url {
-                let host = low
-                    .split("://")
-                    .nth(1)
-                    .unwrap_or(&low)
-                    .split('/')
-                    .next()
-                    .unwrap_or("")
-                    .split(':')
-                    .next()
-                    .unwrap_or("");
-                datasets.match_entry(&low, host)
-            } else {
-                datasets.match_entry("", &low)
-            };
-            hit.map(|(matched_on, feed, cat)| {
-                threat_matches += 1;
-                format!("{feed} ({cat} · {matched_on})")
-            })
-        };
-
-        let ips = ips_set
-            .into_iter()
-            .take(150)
-            .map(|v| {
-                let matched = check_threat(&v, false);
-                IocHit {
-                    kind: "IP".into(),
-                    value: v,
-                    matched_threat: matched,
-                }
-            })
-            .collect();
-
-        let urls = urls_set
-            .into_iter()
-            .take(150)
-            .map(|v| {
-                let matched = check_threat(&v, true);
-                IocHit {
-                    kind: "URL".into(),
-                    value: v,
-                    matched_threat: matched,
-                }
-            })
-            .collect();
-
-        let domains = dom_set
-            .into_iter()
-            .take(150)
-            .map(|v| {
-                let matched = check_threat(&v, false);
-                IocHit {
-                    kind: "Domain".into(),
-                    value: v,
-                    matched_threat: matched,
-                }
-            })
-            .collect();
-
-        let hashes = hash_set
-            .into_iter()
-            .take(100)
-            .map(|v| IocHit {
-                kind: if v.len() == 64 { "SHA-256".into() } else { "MD5".into() },
-                value: v,
-                matched_threat: None,
-            })
-            .collect();
-
-        Ok(IocExtractReport {
-            path,
-            size_bytes,
-            blake3,
-            sha256,
-            ips,
-            urls,
-            domains,
-            hashes,
-            threat_matches,
-        })
-    })
-    .await
-    .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
+    tauri::async_runtime::spawn_blocking(move || extract_iocs_internal(&path))
+        .await
+        .map_err(|e| YeCryptError::InvalidPath(e.to_string()))?
 }
 
 #[tauri::command]

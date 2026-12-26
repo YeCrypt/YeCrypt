@@ -158,6 +158,13 @@ const quickActionGroups = [
         accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
+        to: "/team-vault",
+        title: "Team Vault (PQC)",
+        desc: "Multi-member sync & key rotation",
+        icon: Users,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/passwords",
         title: "Password Vault",
         desc: "Logins, voice memos & gen",
