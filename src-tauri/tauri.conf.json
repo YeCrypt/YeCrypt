@@ -91,6 +91,22 @@
         "name": "YeCrypt Split Shard",
         "description": "YeCrypt Split Binary First Shard",
         "mimeType": "application/x-yecrypt-part"
+      },
+      {
+        "ext": [
+          "yec-snapshot"
+        ],
+        "name": "YeCrypt Locked Snapshot",
+        "description": "YeCrypt Locked Vault Backup Snapshot",
+        "mimeType": "application/x-yecrypt-snapshot"
+      },
+      {
+        "ext": [
+          "yes"
+        ],
+        "name": "YeScript Recipe",
+        "description": "YeCrypt Declarative Encryption Recipe",
+        "mimeType": "application/x-yecrypt-yescript"
       }
     ],
     "createUpdaterArtifacts": false

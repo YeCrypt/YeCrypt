@@ -1172,6 +1172,21 @@ const YECRYPT_FILE_ASSOCS: &[(&str, &str, &str)] = &[
         "YeCrypt.SplitShard",
         "YeCrypt Split Binary Shard",
     ),
+    (
+        ".yec-snapshot",
+        "YeCrypt.LockedSnapshot",
+        "YeCrypt Locked Vault Snapshot",
+    ),
+    (
+        ".yec-share",
+        "YeCrypt.SharedItem",
+        "YeCrypt Shared Encrypted Item",
+    ),
+    (
+        ".yes",
+        "YeCrypt.YeScript",
+        "YeScript Declarative Encryption Recipe",
+    ),
 ];
 
 #[tauri::command]

@@ -147,11 +147,12 @@ fn parse_launch_action() -> Option<LaunchAction> {
                 .unwrap_or_default();
             let action = match ext.as_str() {
                 "yec" | "part001" => "decrypt",
-                "yec-backup" => "backup",
+                "yec-backup" | "yec-snapshot" => "backup",
                 "yec-share" => "share",
                 "yec-manifest" => "manifest",
                 "yecrypt-key" => "keyvault",
                 "yecsig" | "yesig" => "signatures",
+                "yes" => "yescript",
                 _ => "encrypt",
             };
             return Some(LaunchAction {

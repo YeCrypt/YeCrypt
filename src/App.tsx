@@ -153,6 +153,8 @@ function AppShell() {
           navigate("/keys");
         } else if (launch.action === "signatures") {
           navigate("/signatures");
+        } else if (launch.action === "yescript") {
+          navigate(`/yes-recipes?file=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "sign") {
           navigate(`/signatures?target=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "metadata") {

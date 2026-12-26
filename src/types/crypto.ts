@@ -180,7 +180,7 @@ export interface GeneratedSecret {
 }
 
 export interface LaunchAction {
-  action: "encrypt" | "decrypt" | "backup" | "share" | "manifest" | "keyvault" | "signatures" | "sign" | "metadata" | "shred";
+  action: "encrypt" | "decrypt" | "backup" | "share" | "manifest" | "keyvault" | "signatures" | "yescript" | "sign" | "metadata" | "shred";
   path: string;
 }
 
