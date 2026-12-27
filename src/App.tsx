@@ -86,6 +86,7 @@ const SinkholePage = lazy(() => import("./pages/SinkholePage").then((m) => ({ de
 const QuarantinePage = lazy(() => import("./pages/QuarantinePage").then((m) => ({ default: m.QuarantinePage })));
 const YesRecipesPage = lazy(() => import("./pages/YesRecipesPage").then((m) => ({ default: m.YesRecipesPage })));
 const PreExecPage = lazy(() => import("./pages/PreExecPage").then((m) => ({ default: m.PreExecPage })));
+const DownloadShieldPage = lazy(() => import("./pages/DownloadShieldPage").then((m) => ({ default: m.DownloadShieldPage })));
 const UsbGuardPage = lazy(() => import("./pages/UsbGuardPage").then((m) => ({ default: m.UsbGuardPage })));
 const SecretRunnerPage = lazy(() => import("./pages/SecretRunnerPage").then((m) => ({ default: m.SecretRunnerPage })));
 const CertInspectorPage = lazy(() => import("./pages/CertInspectorPage").then((m) => ({ default: m.CertInspectorPage })));
@@ -330,6 +331,7 @@ function AppShell() {
           <Route path="quarantine" element={<QuarantinePage />} />
           <Route path="recipes" element={<YesRecipesPage />} />
           <Route path="pre-exec" element={<PreExecPage />} />
+          <Route path="download-shield" element={<DownloadShieldPage />} />
           <Route path="usb-guard" element={<UsbGuardPage />} />
           <Route path="secret-runner" element={<SecretRunnerPage />} />
           <Route path="certs" element={<CertInspectorPage />} />

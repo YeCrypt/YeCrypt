@@ -3375,6 +3375,97 @@ export const api = {
   // Duress Unlock Config
   setDuressConfig: (webhookUrl: string | null, wipeOnUnlock: boolean) =>
     invoke<LockConfigPublic>("set_duress_config", { webhookUrl, wipeOnUnlock }),
+
+  // Real-Time Download Shield
+  getDownloadShieldStatus: () =>
+    invoke<{
+      enabled: boolean;
+      watchedFolders: string[];
+      lastEventAt: string | null;
+      events: {
+        id: string;
+        fileName: string;
+        path: string;
+        extension: string;
+        sizeBytes: number;
+        detectedAt: string;
+        sha256: string;
+        blake3: string;
+        signatureStatus: string;
+        signer: string | null;
+        doubleExtension: string | null;
+        rloSpoof: boolean;
+        riskLevel: string;
+        expectedChecksum: string | null;
+        checksumMatch: boolean | null;
+      }[];
+    }>("get_download_shield_status"),
+
+  setDownloadShieldConfig: (enabled: boolean, watchedFolders?: string[] | null) =>
+    invoke<{
+      enabled: boolean;
+      watchedFolders: string[];
+      lastEventAt: string | null;
+      events: {
+        id: string;
+        fileName: string;
+        path: string;
+        extension: string;
+        sizeBytes: number;
+        detectedAt: string;
+        sha256: string;
+        blake3: string;
+        signatureStatus: string;
+        signer: string | null;
+        doubleExtension: string | null;
+        rloSpoof: boolean;
+        riskLevel: string;
+        expectedChecksum: string | null;
+        checksumMatch: boolean | null;
+      }[];
+    }>("set_download_shield_config", { enabled, watchedFolders: watchedFolders ?? null }),
+
+  scanDownloadsNow: () =>
+    invoke<
+      {
+        id: string;
+        fileName: string;
+        path: string;
+        extension: string;
+        sizeBytes: number;
+        detectedAt: string;
+        sha256: string;
+        blake3: string;
+        signatureStatus: string;
+        signer: string | null;
+        doubleExtension: string | null;
+        rloSpoof: boolean;
+        riskLevel: string;
+        expectedChecksum: string | null;
+        checksumMatch: boolean | null;
+      }[]
+    >("scan_downloads_now"),
+
+  verifyDownloadChecksum: (eventId: string, expectedChecksum: string) =>
+    invoke<{
+      id: string;
+      fileName: string;
+      path: string;
+      extension: string;
+      sizeBytes: number;
+      detectedAt: string;
+      sha256: string;
+      blake3: string;
+      signatureStatus: string;
+      signer: string | null;
+      doubleExtension: string | null;
+      rloSpoof: boolean;
+      riskLevel: string;
+      expectedChecksum: string | null;
+      checksumMatch: boolean | null;
+    }>("verify_download_checksum", { eventId, expectedChecksum }),
+
+  clearDownloadShieldEvents: () => invoke<void>("clear_download_shield_events"),
 };
 
 export function formatBytes(bytes: number): string {

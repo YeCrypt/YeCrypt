@@ -99,6 +99,7 @@ pub mod watcher;
 pub mod webdav_mount;
 pub mod shell_history;
 pub mod rfc3161;
+pub mod download_shield;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -319,6 +320,9 @@ pub fn run() {
             app.manage(sinkhole::SinkholeState::load(app_data_dir.clone()));
             app.manage(quarantine::QuarantineState::load(app_data_dir.clone()));
             app.manage(usb_guard::UsbGuardState::load(app_data_dir.clone()));
+            let dl_shield = download_shield::DownloadShieldState::load(app_data_dir.clone());
+            dl_shield.start_watcher(app.handle().clone());
+            app.manage(dl_shield);
             usb_guard::spawn_monitor(app.handle().clone());
             app.manage(secret_runner::SecretRunnerState::default());
             app.manage(ai_privacy::PromptMapStore::default());
@@ -960,6 +964,11 @@ pub fn run() {
             rfc3161::timestamp_yecsig_file,
             rfc3161::verify_rfc3161_token,
             lock::set_duress_config,
+            download_shield::get_download_shield_status,
+            download_shield::set_download_shield_config,
+            download_shield::scan_downloads_now,
+            download_shield::verify_download_checksum,
+            download_shield::clear_download_shield_events,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

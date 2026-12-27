@@ -571,6 +571,13 @@ const quickActionGroups = [
         accent: "text-amber-400 bg-amber-500/10",
       },
       {
+        to: "/download-shield",
+        title: "Download Shield",
+        desc: "Live Downloads BLAKE3 & sig guard",
+        icon: HardDriveDownload,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/usb-guard",
         title: "USB & Media Guard",
         desc: "Autorun, .lnk & removable drives",
