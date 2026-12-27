@@ -33,6 +33,7 @@ import {
   Sparkles,
   Workflow,
   QrCode,
+  Radar,
   GitBranch,
   Plane,
   Rocket,
@@ -597,6 +598,13 @@ const quickActionGroups = [
         desc: "WPA2/3, DoH DNS & ARP guard",
         icon: Wifi,
         accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
+        to: "/lan-scanner",
+        title: "LAN Device & Port Scan",
+        desc: "Rogue MACs, vendors & open ports",
+        icon: Radar,
+        accent: "text-amber-400 bg-amber-500/10",
       },
       {
         to: "/vpn-guard",

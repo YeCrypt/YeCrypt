@@ -79,6 +79,7 @@ const DuplicateScannerPage = lazy(() => import("./pages/DuplicateScannerPage").t
 const JwtStudioPage = lazy(() => import("./pages/JwtStudioPage").then((m) => ({ default: m.JwtStudioPage })));
 const BrowserScannerPage = lazy(() => import("./pages/BrowserScannerPage").then((m) => ({ default: m.BrowserScannerPage })));
 const NetworkAuditPage = lazy(() => import("./pages/NetworkAuditPage").then((m) => ({ default: m.NetworkAuditPage })));
+const LanScannerPage = lazy(() => import("./pages/LanScannerPage").then((m) => ({ default: m.LanScannerPage })));
 const FimPage = lazy(() => import("./pages/FimPage").then((m) => ({ default: m.FimPage })));
 const StartupAuditPage = lazy(() => import("./pages/StartupAuditPage").then((m) => ({ default: m.StartupAuditPage })));
 const ProcessGuardPage = lazy(() => import("./pages/ProcessGuardPage").then((m) => ({ default: m.ProcessGuardPage })));
@@ -324,6 +325,7 @@ function AppShell() {
           <Route path="jwt" element={<JwtStudioPage />} />
           <Route path="browser-scan" element={<BrowserScannerPage />} />
           <Route path="network-audit" element={<NetworkAuditPage />} />
+          <Route path="lan-scanner" element={<LanScannerPage />} />
           <Route path="fim" element={<FimPage />} />
           <Route path="startup-audit" element={<StartupAuditPage />} />
           <Route path="process-guard" element={<ProcessGuardPage />} />

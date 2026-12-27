@@ -3318,7 +3318,7 @@ export const api = {
 
   // Shell History Inspector
   scanShellHistories: () =>
-    invoke<{
+    tracked<{
       scannedFiles: {
         source: string;
         path: string;
@@ -3336,32 +3336,39 @@ export const api = {
         preview: string;
         matchedPattern: string;
       }[];
-    }>("scan_shell_histories"),
+    }>("Scanning shell histories", "/shell-history", "scan_shell_histories"),
 
   redactShellHistoryLines: (
     filePath: string,
     lineNumbers: number[],
     mode: "redact" | "remove"
   ) =>
-    invoke<{
+    tracked<{
       filePath: string;
       modifiedLines: number;
       mode: string;
-    }>("redact_shell_history_lines", { filePath, lineNumbers, mode }),
+    }>("Redacting shell history", "/shell-history", "redact_shell_history_lines", {
+      filePath,
+      lineNumbers,
+      mode,
+    }),
 
   // RFC 3161 Timestamping
   timestampYecsigFile: (sigPath: string, tsaUrl?: string | null) =>
-    invoke<{
+    tracked<{
       tsaUrl: string;
       digestSha256: string;
       tsrBase64: string;
       stampedAt: string;
       responseSizeBytes: number;
       status: string;
-    }>("timestamp_yecsig_file", { sigPath, tsaUrl: tsaUrl || null }),
+    }>("Requesting RFC 3161 timestamp", "/signatures", "timestamp_yecsig_file", {
+      sigPath,
+      tsaUrl: tsaUrl || null,
+    }),
 
   verifyRfc3161Token: (sigPath: string) =>
-    invoke<{
+    tracked<{
       validFormat: boolean;
       tsaUrl: string;
       digestSha256: string;
@@ -3370,7 +3377,7 @@ export const api = {
       tsrSizeBytes: number;
       pkiStatus: number | null;
       message: string;
-    }>("verify_rfc3161_token", { sigPath }),
+    }>("Verifying RFC 3161 timestamp", "/signatures", "verify_rfc3161_token", { sigPath }),
 
   // Duress Unlock Config
   setDuressConfig: (webhookUrl: string | null, wipeOnUnlock: boolean) =>
@@ -3426,7 +3433,7 @@ export const api = {
     }>("set_download_shield_config", { enabled, watchedFolders: watchedFolders ?? null }),
 
   scanDownloadsNow: () =>
-    invoke<
+    tracked<
       {
         id: string;
         fileName: string;
@@ -3444,7 +3451,7 @@ export const api = {
         expectedChecksum: string | null;
         checksumMatch: boolean | null;
       }[]
-    >("scan_downloads_now"),
+    >("Scanning Downloads folder", "/download-shield", "scan_downloads_now"),
 
   verifyDownloadChecksum: (eventId: string, expectedChecksum: string) =>
     invoke<{
@@ -3466,6 +3473,21 @@ export const api = {
     }>("verify_download_checksum", { eventId, expectedChecksum }),
 
   clearDownloadShieldEvents: () => invoke<void>("clear_download_shield_events"),
+
+  // LAN Device & Port Scanner
+  getLanScannerStatus: () => invoke<unknown>("get_lan_scanner_status"),
+  scanLanDevices: () =>
+    tracked<unknown>("Sweeping LAN devices", "/lan-scanner", "scan_lan_devices"),
+  setLanMonitor: (enabled: boolean) => invoke<boolean>("set_lan_monitor", { enabled }),
+  trustLanDevice: (mac: string, trusted: boolean, label?: string | null) =>
+    invoke<unknown>("trust_lan_device", { mac, trusted, label: label ?? null }),
+  trustAllLanDevices: () => invoke<unknown>("trust_all_lan_devices"),
+  scanLanDevicePorts: (ip: string, mac?: string | null) =>
+    tracked<unknown[]>("Scanning LAN device ports", "/lan-scanner", "scan_lan_device_ports", {
+      ip,
+      mac: mac ?? null,
+    }),
+  clearLanAlerts: () => invoke<void>("clear_lan_alerts"),
 };
 
 export function formatBytes(bytes: number): string {

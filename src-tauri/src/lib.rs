@@ -100,6 +100,7 @@ pub mod webdav_mount;
 pub mod shell_history;
 pub mod rfc3161;
 pub mod download_shield;
+pub mod lan_scanner;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -323,6 +324,9 @@ pub fn run() {
             let dl_shield = download_shield::DownloadShieldState::load(app_data_dir.clone());
             dl_shield.start_watcher(app.handle().clone());
             app.manage(dl_shield);
+            let lan_scan = lan_scanner::LanScannerState::load(app_data_dir.clone());
+            lan_scan.start_monitor(app.handle().clone());
+            app.manage(lan_scan);
             usb_guard::spawn_monitor(app.handle().clone());
             app.manage(secret_runner::SecretRunnerState::default());
             app.manage(ai_privacy::PromptMapStore::default());
@@ -969,6 +973,13 @@ pub fn run() {
             download_shield::scan_downloads_now,
             download_shield::verify_download_checksum,
             download_shield::clear_download_shield_events,
+            lan_scanner::get_lan_scanner_status,
+            lan_scanner::scan_lan_devices,
+            lan_scanner::set_lan_monitor,
+            lan_scanner::trust_lan_device,
+            lan_scanner::trust_all_lan_devices,
+            lan_scanner::scan_lan_device_ports,
+            lan_scanner::clear_lan_alerts,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

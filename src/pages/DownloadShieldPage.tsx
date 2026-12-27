@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/tauri";
+import { trackTask } from "../lib/bgTasks";
 
 interface DownloadShieldEvent {
   id: string;
@@ -125,7 +126,9 @@ export function DownloadShieldPage() {
       const found =
         typeof api.scanDownloadsNow === "function"
           ? await api.scanDownloadsNow()
-          : await invoke<DownloadShieldEvent[]>("scan_downloads_now");
+          : await trackTask("Scanning Downloads folder", "/download-shield", () =>
+              invoke<DownloadShieldEvent[]>("scan_downloads_now")
+            );
       await loadStatus();
       setNotice(
         found.length > 0
