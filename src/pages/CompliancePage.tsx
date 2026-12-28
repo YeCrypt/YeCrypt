@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
+  FileText,
   RefreshCw,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import Select from "../components/Select";
+import { trackTask } from "../lib/bgTasks";
 import { api } from "../lib/tauri";
+import type { SigningKeySummary } from "../types/crypto";
 
 type ComplianceReport = Awaited<ReturnType<typeof api.evaluateComplianceScorecards>>;
 
@@ -18,6 +24,24 @@ export function CompliancePage() {
   const [reqFim, setReqFim] = useState(true);
   const [reqSinkhole, setReqSinkhole] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [orgName, setOrgName] = useState("");
+  const [signingKeys, setSigningKeys] = useState<SigningKeySummary[]>([]);
+  const [signingKeyId, setSigningKeyId] = useState("");
+  const [keyPassphrase, setKeyPassphrase] = useState("");
+  const [attachRfc3161, setAttachRfc3161] = useState(true);
+  const [tsaUrl, setTsaUrl] = useState("http://timestamp.digicert.com");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportResult, setExportResult] = useState<{
+    htmlPath: string;
+    signaturePath: string | null;
+    sha256: string;
+    blake3: string;
+    overallScore: number;
+    rfc3161StampedAt: string | null;
+    rfc3161TsaUrl: string | null;
+    timestampWarning: string | null;
+  } | null>(null);
 
   const apply = (r: ComplianceReport) => {
     setReport(r);
@@ -31,7 +55,43 @@ export function CompliancePage() {
 
   useEffect(() => {
     api.evaluateComplianceScorecards().then(apply).catch(() => {});
+    api.listSigningKeys().then(setSigningKeys).catch(() => {});
   }, []);
+
+  const handleExportExecutive = async () => {
+    setExportError(null);
+    const dest = await save({
+      defaultPath: "yecrypt-compliance-report.html",
+      filters: [{ name: "HTML Report (Print to PDF)", extensions: ["html"] }],
+    });
+    if (!dest) return;
+    setExporting(true);
+    try {
+      const payload = {
+        outputPath: dest,
+        organization: orgName.trim() || null,
+        signingKeyId: signingKeyId || null,
+        keyPassphrase: keyPassphrase || null,
+        attachRfc3161: Boolean(signingKeyId && attachRfc3161),
+        tsaUrl: tsaUrl.trim() || null,
+      };
+      const res =
+        typeof api.exportExecutiveComplianceReport === "function"
+          ? await api.exportExecutiveComplianceReport(payload)
+          : await trackTask("Generating signed executive compliance report", "/compliance", () =>
+              invoke<NonNullable<typeof exportResult>>(
+                "export_executive_compliance_report",
+                payload
+              )
+            );
+      setExportResult(res);
+      setNotice("Executive Compliance Report exported successfully.");
+    } catch (e) {
+      setExportError(String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const savePolicy = async () => {
     const r = await api.setGovernancePolicy({
@@ -215,6 +275,132 @@ export function CompliancePage() {
                 className="rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-cyan-400 cursor-pointer"
               >
                 Save &amp; Apply Governance Policy
+              </button>
+            </div>
+          </section>
+
+          <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Executive Compliance Report (HTML / Print-to-PDF + ML-DSA-87 + RFC 3161)
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Generates a self-contained executive report with LGPD, GDPR, SOC 2, and ISO 27001
+                scorecards, live watchdog status (FIM, Download Shield, LAN Scanner, Sinkhole), and
+                optional ML-DSA-87 signature + RFC 3161 timestamp for audits or clients.
+              </p>
+            </div>
+
+            {exportError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                {exportError}
+              </div>
+            )}
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  Organization / Client Name
+                </label>
+                <input
+                  type="text"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="Acme Corp (optional)"
+                  className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  ML-DSA-87 Signing Key
+                </label>
+                <Select
+                  value={signingKeyId}
+                  onChange={(e) => setSigningKeyId(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="">Unsigned (HTML only)</option>
+                  {signingKeys.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  Signing Key Passphrase (if protected)
+                </label>
+                <input
+                  type="password"
+                  value={keyPassphrase}
+                  onChange={(e) => setKeyPassphrase(e.target.value)}
+                  disabled={!signingKeyId}
+                  placeholder="Optional key passphrase"
+                  className="w-full rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none disabled:opacity-40"
+                />
+              </div>
+            </div>
+
+            {signingKeyId && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800/70 bg-black/40 p-3">
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={attachRfc3161}
+                    onChange={(e) => setAttachRfc3161(e.target.checked)}
+                    className="accent-cyan-500"
+                  />
+                  Attach RFC 3161 Timestamp (.yesig)
+                </label>
+                {attachRfc3161 && (
+                  <input
+                    type="url"
+                    value={tsaUrl}
+                    onChange={(e) => setTsaUrl(e.target.value)}
+                    placeholder="TSA URL"
+                    className="min-w-60 flex-1 rounded-lg border border-zinc-800 bg-black px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 focus:border-cyan-500 focus:outline-none"
+                  />
+                )}
+              </div>
+            )}
+
+            {exportResult && (
+              <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200">
+                <p className="font-semibold">
+                  Report generated (Overall Readiness: {exportResult.overallScore}%)
+                </p>
+                <p className="break-all font-mono text-[11px]">HTML: {exportResult.htmlPath}</p>
+                {exportResult.signaturePath && (
+                  <p className="break-all font-mono text-[11px]">
+                    Signature: {exportResult.signaturePath}
+                  </p>
+                )}
+                {exportResult.rfc3161StampedAt && (
+                  <p className="font-mono text-[11px] text-cyan-200">
+                    RFC 3161 Stamped: {exportResult.rfc3161StampedAt} ({exportResult.rfc3161TsaUrl})
+                  </p>
+                )}
+                {exportResult.timestampWarning && (
+                  <p className="text-[11px] text-amber-300">{exportResult.timestampWarning}</p>
+                )}
+                <p className="break-all font-mono text-[11px] text-zinc-300">
+                  BLAKE3: {exportResult.blake3}
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleExportExecutive()}
+                className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-40"
+              >
+                <FileText className="h-4 w-4" />
+                {exporting ? "Exporting Report..." : "Export Signed Executive Report (.html)"}
               </button>
             </div>
           </section>

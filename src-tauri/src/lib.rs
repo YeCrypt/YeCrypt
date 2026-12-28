@@ -980,6 +980,7 @@ pub fn run() {
             lan_scanner::trust_all_lan_devices,
             lan_scanner::scan_lan_device_ports,
             lan_scanner::clear_lan_alerts,
+            compliance::export_executive_compliance_report,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

@@ -3488,6 +3488,31 @@ export const api = {
       mac: mac ?? null,
     }),
   clearLanAlerts: () => invoke<void>("clear_lan_alerts"),
+
+  // Executive Compliance Report (HTML/PDF + ML-DSA-87 + RFC 3161)
+  exportExecutiveComplianceReport: (params: {
+    outputPath: string;
+    organization?: string | null;
+    signingKeyId?: string | null;
+    keyPassphrase?: string | null;
+    attachRfc3161: boolean;
+    tsaUrl?: string | null;
+  }) =>
+    tracked<{
+      htmlPath: string;
+      signaturePath: string | null;
+      sha256: string;
+      blake3: string;
+      overallScore: number;
+      rfc3161StampedAt: string | null;
+      rfc3161TsaUrl: string | null;
+      timestampWarning: string | null;
+    }>(
+      "Generating signed executive compliance report",
+      "/compliance",
+      "export_executive_compliance_report",
+      params
+    ),
 };
 
 export function formatBytes(bytes: number): string {
