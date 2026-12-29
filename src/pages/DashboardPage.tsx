@@ -39,6 +39,7 @@ import {
   Rocket,
   Gauge,
   Globe,
+  GlobeLock,
   HardDrive,
   HardDriveDownload,
   Hash,
@@ -605,6 +606,13 @@ const quickActionGroups = [
         desc: "Rogue MACs, vendors & open ports",
         icon: Radar,
         accent: "text-amber-400 bg-amber-500/10",
+      },
+      {
+        to: "/dns-guard",
+        title: "Domain & DNS Guard",
+        desc: "DNSSEC, SPF, DMARC & hijack",
+        icon: GlobeLock,
+        accent: "text-cyan-400 bg-cyan-500/10",
       },
       {
         to: "/vpn-guard",

@@ -91,6 +91,7 @@ const DownloadShieldPage = lazy(() => import("./pages/DownloadShieldPage").then(
 const UsbGuardPage = lazy(() => import("./pages/UsbGuardPage").then((m) => ({ default: m.UsbGuardPage })));
 const SecretRunnerPage = lazy(() => import("./pages/SecretRunnerPage").then((m) => ({ default: m.SecretRunnerPage })));
 const CertInspectorPage = lazy(() => import("./pages/CertInspectorPage").then((m) => ({ default: m.CertInspectorPage })));
+const DnsGuardPage = lazy(() => import("./pages/DnsGuardPage").then((m) => ({ default: m.DnsGuardPage })));
 const VpnGuardPage = lazy(() => import("./pages/VpnGuardPage").then((m) => ({ default: m.VpnGuardPage })));
 const BurnSharePage = lazy(() => import("./pages/BurnSharePage").then((m) => ({ default: m.BurnSharePage })));
 const ReleaseChecksumsPage = lazy(() => import("./pages/ReleaseChecksumsPage").then((m) => ({ default: m.ReleaseChecksumsPage })));
@@ -337,6 +338,7 @@ function AppShell() {
           <Route path="usb-guard" element={<UsbGuardPage />} />
           <Route path="secret-runner" element={<SecretRunnerPage />} />
           <Route path="certs" element={<CertInspectorPage />} />
+          <Route path="dns-guard" element={<DnsGuardPage />} />
           <Route path="vpn-guard" element={<VpnGuardPage />} />
           <Route path="burn-share" element={<BurnSharePage />} />
           <Route path="release-checksums" element={<ReleaseChecksumsPage />} />

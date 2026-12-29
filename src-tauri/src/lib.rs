@@ -101,6 +101,7 @@ pub mod shell_history;
 pub mod rfc3161;
 pub mod download_shield;
 pub mod lan_scanner;
+pub mod dns_guard;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -338,6 +339,8 @@ pub fn run() {
             app.manage(cicd_sync::CicdState::load(app_data_dir.clone()));
             app.manage(cert_guard::CertGuardState::load(app_data_dir.clone()));
             cert_guard::spawn_monitor(app.handle().clone());
+            app.manage(dns_guard::DnsGuardState::load(app_data_dir.clone()));
+            dns_guard::spawn_monitor(app.handle().clone());
             app.manage(vpn_guard::VpnGuardState::load(app_data_dir.clone()));
             vpn_guard::spawn_monitor(app.handle().clone());
             app.manage(browser_scanner::BrowserScanScheduler::load());
@@ -981,6 +984,14 @@ pub fn run() {
             lan_scanner::scan_lan_device_ports,
             lan_scanner::clear_lan_alerts,
             compliance::export_executive_compliance_report,
+            dns_guard::inspect_domain_dns,
+            dns_guard::get_dns_guard_status,
+            dns_guard::add_monitored_domain,
+            dns_guard::remove_monitored_domain,
+            dns_guard::accept_dns_baseline,
+            dns_guard::check_monitored_domains,
+            dns_guard::set_dns_monitor_enabled,
+            dns_guard::clear_dns_alerts,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

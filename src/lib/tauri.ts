@@ -3513,6 +3513,22 @@ export const api = {
       "export_executive_compliance_report",
       params
     ),
+
+  // Domain & DNS Security Guard
+  inspectDomainDns: (domain: string) =>
+    tracked<unknown>("Inspecting DNS", "/dns-guard", "inspect_domain_dns", { domain }),
+  getDnsGuardStatus: () => invoke<unknown>("get_dns_guard_status"),
+  addMonitoredDomain: (domain: string) =>
+    tracked<unknown>("Pinning DNS baseline", "/dns-guard", "add_monitored_domain", { domain }),
+  removeMonitoredDomain: (domain: string) =>
+    invoke<unknown>("remove_monitored_domain", { domain }),
+  acceptDnsBaseline: (domain: string) =>
+    invoke<unknown>("accept_dns_baseline", { domain }),
+  checkMonitoredDomains: () =>
+    tracked<unknown>("Checking monitored DNS", "/dns-guard", "check_monitored_domains"),
+  setDnsMonitorEnabled: (enabled: boolean) =>
+    invoke<boolean>("set_dns_monitor_enabled", { enabled }),
+  clearDnsAlerts: () => invoke<void>("clear_dns_alerts"),
 };
 
 export function formatBytes(bytes: number): string {
