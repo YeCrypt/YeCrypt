@@ -772,7 +772,9 @@ export const api = {
       enabled: boolean;
       autoClearSeconds: number;
       notify: boolean;
+      clearWinHistory: boolean;
       alertsCount: number;
+      winHistoryClears: number;
       pendingAlert: {
         id: string;
         kind: string;
@@ -782,12 +784,19 @@ export const api = {
         cleared: boolean;
       } | null;
     }>("clipboard_guard_status"),
-  clipboardGuardConfigure: (enabled: boolean, autoClearSeconds: number, notify: boolean) =>
+  clipboardGuardConfigure: (
+    enabled: boolean,
+    autoClearSeconds: number,
+    notify: boolean,
+    clearWinHistory?: boolean
+  ) =>
     invoke<{
       enabled: boolean;
       autoClearSeconds: number;
       notify: boolean;
+      clearWinHistory: boolean;
       alertsCount: number;
+      winHistoryClears: number;
       pendingAlert: {
         id: string;
         kind: string;
@@ -796,15 +805,32 @@ export const api = {
         autoClearSeconds: number;
         cleared: boolean;
       } | null;
-    }>("clipboard_guard_configure", { enabled, autoClearSeconds, notify }),
+    }>("clipboard_guard_configure", {
+      enabled,
+      autoClearSeconds,
+      notify,
+      clearWinHistory: clearWinHistory ?? null,
+    }),
   clipboardGuardDismiss: (clearClipboard: boolean) =>
     invoke<{
       enabled: boolean;
       autoClearSeconds: number;
       notify: boolean;
+      clearWinHistory: boolean;
       alertsCount: number;
+      winHistoryClears: number;
       pendingAlert: null;
     }>("clipboard_guard_dismiss", { clearClipboard }),
+  clipboardGuardClearNow: () =>
+    invoke<{
+      enabled: boolean;
+      autoClearSeconds: number;
+      notify: boolean;
+      clearWinHistory: boolean;
+      alertsCount: number;
+      winHistoryClears: number;
+      pendingAlert: null;
+    }>("clipboard_guard_clear_now"),
   clipboardGuardTakePendingSecret: () =>
     invoke<[string, string] | null>("clipboard_guard_take_pending_secret"),
   getDeadMansSwitchStatus: () =>

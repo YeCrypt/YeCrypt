@@ -35,7 +35,9 @@ pub struct ClipboardGuardStatus {
     pub enabled: bool,
     pub auto_clear_seconds: u64,
     pub notify: bool,
+    pub clear_win_history: bool,
     pub alerts_count: u64,
+    pub win_history_clears: u64,
     pub pending_alert: Option<ClipboardGuardAlert>,
 }
 
@@ -43,7 +45,9 @@ struct GuardInner {
     enabled: bool,
     auto_clear_seconds: u64,
     notify: bool,
+    clear_win_history: bool,
     alerts_count: u64,
+    win_history_clears: u64,
     pending_alert: Option<ClipboardGuardAlert>,
     pending_secret: Option<Zeroizing<String>>,
     pending_detected_instant: Option<Instant>,
@@ -58,7 +62,9 @@ impl Default for GuardInner {
             enabled: false,
             auto_clear_seconds: 30,
             notify: true,
+            clear_win_history: true,
             alerts_count: 0,
+            win_history_clears: 0,
             pending_alert: None,
             pending_secret: None,
             pending_detected_instant: None,
@@ -69,12 +75,18 @@ impl Default for GuardInner {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PersistedClipboardGuardConfig {
     enabled: bool,
     auto_clear_seconds: u64,
     notify: bool,
+    #[serde(default = "default_true")]
+    clear_win_history: bool,
 }
 
 #[derive(Clone)]
@@ -94,6 +106,7 @@ impl ClipboardGuardState {
                     initial.enabled = persisted.enabled;
                     initial.auto_clear_seconds = persisted.auto_clear_seconds;
                     initial.notify = persisted.notify;
+                    initial.clear_win_history = persisted.clear_win_history;
                 }
             }
         }
@@ -133,6 +146,16 @@ impl ClipboardGuardState {
                     if let Some(cur) = read_clipboard_text() {
                         if *cur == exp {
                             let _ = clear_system_clipboard();
+                            let clear_hist = inner_ref
+                                .lock()
+                                .map(|g| g.clear_win_history)
+                                .unwrap_or(true);
+                            if clear_hist {
+                                clear_windows_clipboard_history();
+                                if let Ok(mut g) = inner_ref.lock() {
+                                    g.win_history_clears += 1;
+                                }
+                            }
                         }
                     }
                 }
@@ -265,6 +288,13 @@ impl ClipboardGuardState {
                         .title("YeCrypt Clipboard Guard")
                         .body(&body)
                         .show();
+                    crate::notify::notify(
+                        &app,
+                        crate::notify::Category::UnusualAccess,
+                        &format!("clipguard:{}", alert.id),
+                        "Sensitive Data in Clipboard",
+                        &body,
+                    );
                 }
             }
         });
@@ -293,7 +323,9 @@ impl ClipboardGuardState {
             enabled: guard.enabled,
             auto_clear_seconds: guard.auto_clear_seconds,
             notify: guard.notify,
+            clear_win_history: guard.clear_win_history,
             alerts_count: guard.alerts_count,
+            win_history_clears: guard.win_history_clears,
             pending_alert: guard.pending_alert.clone(),
         })
     }
@@ -303,6 +335,7 @@ impl ClipboardGuardState {
         enabled: bool,
         auto_clear_seconds: u64,
         notify: bool,
+        clear_win_history: Option<bool>,
     ) -> Result<ClipboardGuardStatus> {
         let mut guard = self
             .inner
@@ -311,11 +344,15 @@ impl ClipboardGuardState {
         guard.enabled = enabled;
         guard.auto_clear_seconds = auto_clear_seconds;
         guard.notify = notify;
+        if let Some(cwh) = clear_win_history {
+            guard.clear_win_history = cwh;
+        }
         guard.last_seq = current_clipboard_seq();
         let persisted = PersistedClipboardGuardConfig {
             enabled,
             auto_clear_seconds,
             notify,
+            clear_win_history: guard.clear_win_history,
         };
         if let Ok(json) = serde_json::to_string_pretty(&persisted) {
             let _ = std::fs::write(&self.config_file, json);
@@ -324,19 +361,32 @@ impl ClipboardGuardState {
             enabled: guard.enabled,
             auto_clear_seconds: guard.auto_clear_seconds,
             notify: guard.notify,
+            clear_win_history: guard.clear_win_history,
             alerts_count: guard.alerts_count,
+            win_history_clears: guard.win_history_clears,
             pending_alert: guard.pending_alert.clone(),
         })
     }
 
     pub fn dismiss(&self, clear_clipboard: bool) -> Result<ClipboardGuardStatus> {
+        let should_clear_hist = self
+            .inner
+            .lock()
+            .map(|g| g.clear_win_history)
+            .unwrap_or(true);
         if clear_clipboard {
             let _ = clear_system_clipboard();
+            if should_clear_hist {
+                clear_windows_clipboard_history();
+            }
         }
         let mut guard = self
             .inner
             .lock()
             .map_err(|_| YeCryptError::PqcError("Clipboard guard lock poisoned".into()))?;
+        if clear_clipboard && should_clear_hist {
+            guard.win_history_clears += 1;
+        }
         guard.pending_alert = None;
         guard.pending_secret = None;
         guard.pending_detected_instant = None;
@@ -345,7 +395,32 @@ impl ClipboardGuardState {
             enabled: guard.enabled,
             auto_clear_seconds: guard.auto_clear_seconds,
             notify: guard.notify,
+            clear_win_history: guard.clear_win_history,
             alerts_count: guard.alerts_count,
+            win_history_clears: guard.win_history_clears,
+            pending_alert: None,
+        })
+    }
+
+    pub fn clear_now(&self) -> Result<ClipboardGuardStatus> {
+        let _ = clear_system_clipboard();
+        clear_windows_clipboard_history();
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| YeCryptError::PqcError("Clipboard guard lock poisoned".into()))?;
+        guard.win_history_clears += 1;
+        guard.pending_alert = None;
+        guard.pending_secret = None;
+        guard.pending_detected_instant = None;
+        guard.last_seq = current_clipboard_seq();
+        Ok(ClipboardGuardStatus {
+            enabled: guard.enabled,
+            auto_clear_seconds: guard.auto_clear_seconds,
+            notify: guard.notify,
+            clear_win_history: guard.clear_win_history,
+            alerts_count: guard.alerts_count,
+            win_history_clears: guard.win_history_clears,
             pending_alert: None,
         })
     }
@@ -692,8 +767,14 @@ pub fn clipboard_guard_configure(
     enabled: bool,
     auto_clear_seconds: u64,
     notify: bool,
+    clear_win_history: Option<bool>,
 ) -> Result<ClipboardGuardStatus> {
-    guard.configure(enabled, auto_clear_seconds, notify)
+    guard.configure(enabled, auto_clear_seconds, notify, clear_win_history)
+}
+
+#[tauri::command]
+pub fn clipboard_guard_clear_now(guard: State<'_, ClipboardGuardState>) -> Result<ClipboardGuardStatus> {
+    guard.clear_now()
 }
 
 #[tauri::command]
@@ -710,6 +791,22 @@ pub fn clipboard_guard_take_pending_secret(
 ) -> Result<Option<(String, String)>> {
     guard.take_pending_secret()
 }
+
+#[cfg(windows)]
+fn clear_windows_clipboard_history() {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-Command",
+        "[Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime] | Out-Null; [Windows.ApplicationModel.DataTransfer.Clipboard]::ClearHistory() | Out-Null",
+    ]);
+    cmd.creation_flags(0x08000000);
+    let _ = cmd.output();
+}
+
+#[cfg(not(windows))]
+fn clear_windows_clipboard_history() {}
 
 #[cfg(test)]
 mod tests {

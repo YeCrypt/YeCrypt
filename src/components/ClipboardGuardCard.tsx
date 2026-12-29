@@ -13,10 +13,30 @@ export function ClipboardGuardCard() {
     void api.clipboardGuardStatus().then(setStatus).catch(() => {});
   }, []);
 
-  const update = async (enabled: boolean, autoClearSeconds: number, notify: boolean) => {
+  const update = async (
+    enabled: boolean,
+    autoClearSeconds: number,
+    notify: boolean,
+    clearWinHistory = status?.clearWinHistory ?? true
+  ) => {
     setBusy(true);
     try {
-      const next = await api.clipboardGuardConfigure(enabled, autoClearSeconds, notify);
+      const next = await api.clipboardGuardConfigure(
+        enabled,
+        autoClearSeconds,
+        notify,
+        clearWinHistory
+      );
+      setStatus(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearNow = async () => {
+    setBusy(true);
+    try {
+      const next = await api.clipboardGuardClearNow();
       setStatus(next);
     } finally {
       setBusy(false);
@@ -81,10 +101,39 @@ export function ClipboardGuardCard() {
             />
             Windows notifications
           </label>
+          <label className="flex items-center gap-2 text-zinc-300">
+            <input
+              type="checkbox"
+              checked={status.clearWinHistory}
+              disabled={busy}
+              onChange={(e) =>
+                void update(
+                  status.enabled,
+                  status.autoClearSeconds,
+                  status.notify,
+                  e.target.checked
+                )
+              }
+              className="accent-cyan-400"
+            />
+            Clear Win+V history
+          </label>
         </div>
-        <span className="text-[11px] text-zinc-500">
-          Detections this session: <strong className="text-zinc-300">{status.alertsCount}</strong>
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[11px] text-zinc-500">
+            Detections: <strong className="text-zinc-300">{status.alertsCount}</strong> &bull;
+            Win+V clears: <strong className="text-zinc-300">{status.winHistoryClears}</strong>
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void clearNow()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-rose-500/40 hover:text-rose-300"
+          >
+            <Trash2 className="h-3 w-3" />
+            Clear Clipboard &amp; Win+V
+          </button>
+        </div>
       </div>
 
       {status.pendingAlert && (

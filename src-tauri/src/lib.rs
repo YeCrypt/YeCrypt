@@ -735,6 +735,7 @@ pub fn run() {
             clipboard_guard::clipboard_guard_configure,
             clipboard_guard::clipboard_guard_dismiss,
             clipboard_guard::clipboard_guard_take_pending_secret,
+            clipboard_guard::clipboard_guard_clear_now,
             dead_mans_switch::get_dead_mans_switch_status,
             dead_mans_switch::configure_dead_mans_switch,
             dead_mans_switch::checkin_dead_mans_switch,
