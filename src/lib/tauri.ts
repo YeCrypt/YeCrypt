@@ -3529,6 +3529,14 @@ export const api = {
   setDnsMonitorEnabled: (enabled: boolean) =>
     invoke<boolean>("set_dns_monitor_enabled", { enabled }),
   clearDnsAlerts: () => invoke<void>("clear_dns_alerts"),
+
+  // ~/.ssh & Key Permissions Auditor
+  auditSshDirectory: (customDir?: string | null) =>
+    tracked<unknown>("Auditing ~/.ssh directory", "/ssh-audit", "audit_ssh_directory", {
+      customDir: customDir ?? null,
+    }),
+  hardenSshKeyPermissions: (filePath: string) =>
+    invoke<string>("harden_ssh_key_permissions", { filePath }),
 };
 
 export function formatBytes(bytes: number): string {

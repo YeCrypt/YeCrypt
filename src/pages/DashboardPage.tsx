@@ -359,6 +359,13 @@ const quickActionGroups = [
         accent: "text-emerald-400 bg-emerald-500/10",
       },
       {
+        to: "/ssh-audit",
+        title: "~/.ssh Auditor",
+        desc: "Passphrases, algos, ACLs & PQC",
+        icon: ShieldCheck,
+        accent: "text-cyan-400 bg-cyan-500/10",
+      },
+      {
         to: "/release-checksums",
         title: "Release Checksums",
         desc: "Signed SHA-256 + BLAKE3 verify",

@@ -162,6 +162,7 @@ const navSections: NavSection[] = [
       { to: "/git-audit", label: "Git History Audit", icon: GitBranch },
       { to: "/vuln-scan", label: "Dependency Scanner", icon: PackageSearch },
       { to: "/ssh", label: "SSH Keys", icon: Terminal },
+      { to: "/ssh-audit", label: "~/.ssh Auditor", icon: ShieldCheck },
       { to: "/jwt", label: "JWT Studio", icon: BadgeCheck },
       { to: "/certs", label: "TLS / SSL Inspector", icon: ShieldCheck },
       { to: "/release-checksums", label: "Release Checksums", icon: FileCheck2 },

@@ -102,6 +102,7 @@ pub mod rfc3161;
 pub mod download_shield;
 pub mod lan_scanner;
 pub mod dns_guard;
+pub mod ssh_audit;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -992,6 +993,8 @@ pub fn run() {
             dns_guard::check_monitored_domains,
             dns_guard::set_dns_monitor_enabled,
             dns_guard::clear_dns_alerts,
+            ssh_audit::audit_ssh_directory,
+            ssh_audit::harden_ssh_key_permissions,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");
