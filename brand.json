@@ -1,0 +1,17 @@
+{
+  "productName": "YeCrypt",
+  "version": "0.1.0",
+  "identifier": "com.yecrypt.app",
+  "publisher": "YeDawa",
+  "copyright": "Copyright © YeDawa",
+  "tagline": "Post-Quantum Vault & Endpoint Security",
+  "accentHex": "#06b6d4",
+  "secondaryHex": "#6366f1",
+  "supportUrl": "https://yecrypt.app/support",
+  "docsUrl": "https://yecrypt.app/docs",
+  "supportEmail": "security@yecrypt.app",
+  "logoPath": "src/assets/yecrypt-logo.png",
+  "iconPath": "src/assets/yecrypt-icon.png",
+  "tauriIconPng": "src-tauri/icons/icon.png",
+  "tauriIconIco": "src-tauri/icons/icon.ico"
+}

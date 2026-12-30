@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "pack:extension": "node scripts/pack-extension.mjs"
+    "pack:extension": "node scripts/pack-extension.mjs",
+    "brand:apply": "node scripts/apply-brand.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
