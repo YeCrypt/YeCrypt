@@ -661,6 +661,15 @@ pub async fn apply_sinkhole(
 
 #[tauri::command]
 pub async fn rollback_sinkhole(app: AppHandle) -> Result<SinkholeStatus> {
+    if app
+        .try_state::<crate::compliance::GovernanceState>()
+        .map(|g| g.is_control_locked("sinkhole"))
+        .unwrap_or(false)
+    {
+        return Err(YeCryptError::InvalidKey(
+            "Sinkhole cannot be rolled back: locked by Administrator Governance Policy.".into(),
+        ));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app
             .try_state::<SinkholeState>()

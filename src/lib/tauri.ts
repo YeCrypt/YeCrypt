@@ -3563,6 +3563,37 @@ export const api = {
     }),
   hardenSshKeyPermissions: (filePath: string) =>
     invoke<string>("harden_ssh_key_permissions", { filePath }),
+
+  // Admin Policy Lock & Signed Policy Bundle
+  getAdminPolicyLock: () => invoke<unknown>("get_admin_policy_lock"),
+  lockAdminPolicy: (params: {
+    adminPin: string;
+    lockedBy?: string | null;
+    lockFim: boolean;
+    lockDownloadShield: boolean;
+    lockMasterLock: boolean;
+    lockSinkhole: boolean;
+  }) => invoke<unknown>("lock_admin_policy", params),
+  unlockAdminPolicy: (adminPin: string) =>
+    invoke<unknown>("unlock_admin_policy", { adminPin }),
+  exportSignedPolicyBundle: (params: {
+    outputPath: string;
+    signingKeyId: string;
+    keyPassphrase?: string | null;
+  }) =>
+    tracked<string>(
+      "Exporting signed admin policy bundle",
+      "/compliance",
+      "export_signed_policy_bundle",
+      params
+    ),
+  importSignedPolicyBundle: (bundlePath: string, sigPath?: string | null) =>
+    tracked<unknown>(
+      "Verifying & applying signed admin policy",
+      "/compliance",
+      "import_signed_policy_bundle",
+      { bundlePath, sigPath: sigPath ?? null }
+    ),
 };
 
 export function formatBytes(bytes: number): string {

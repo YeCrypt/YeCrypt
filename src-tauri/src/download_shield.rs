@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{Result, YeCryptError};
 use crate::startup_audit::batch_authenticode;
@@ -448,10 +448,22 @@ pub fn get_download_shield_status(state: State<'_, DownloadShieldState>) -> Resu
 
 #[tauri::command]
 pub fn set_download_shield_config(
+    app: AppHandle,
     state: State<'_, DownloadShieldState>,
     enabled: bool,
     watched_folders: Option<Vec<String>>,
 ) -> Result<DownloadShieldStatus> {
+    if !enabled
+        && app
+            .try_state::<crate::compliance::GovernanceState>()
+            .map(|g| g.is_control_locked("download_shield"))
+            .unwrap_or(false)
+    {
+        return Err(YeCryptError::InvalidKey(
+            "Download Shield cannot be disabled: locked by Administrator Governance Policy."
+                .into(),
+        ));
+    }
     let mut g = state
         .inner
         .lock()

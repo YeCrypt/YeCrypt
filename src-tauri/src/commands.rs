@@ -999,10 +999,20 @@ pub fn update_lock_policy(
 
 #[tauri::command]
 pub fn disable_master_lock(
+    app: AppHandle,
     paths: State<'_, ActiveVaultPaths>,
     lock: State<'_, MasterLockState>,
     passphrase: String,
 ) -> Result<LockConfigPublic> {
+    if app
+        .try_state::<crate::compliance::GovernanceState>()
+        .map(|g| g.is_control_locked("master_lock"))
+        .unwrap_or(false)
+    {
+        return Err(YeCryptError::InvalidKey(
+            "Master Lock cannot be disabled: locked by Administrator Governance Policy.".into(),
+        ));
+    }
     if crate::at_rest::is_enabled(&paths.active_dir) {
         return Err(YeCryptError::InvalidKey(
             "Turn off encryption at rest first: the Master Lock protects the vault key.".into(),

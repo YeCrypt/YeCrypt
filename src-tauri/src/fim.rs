@@ -367,6 +367,16 @@ pub async fn set_fim_config(
     interval_seconds: u64,
     folders: Vec<String>,
 ) -> Result<FimStatus> {
+    if !enabled
+        && app
+            .try_state::<crate::compliance::GovernanceState>()
+            .map(|g| g.is_control_locked("fim"))
+            .unwrap_or(false)
+    {
+        return Err(YeCryptError::InvalidKey(
+            "FIM cannot be disabled: locked by Administrator Governance Policy.".into(),
+        ));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app
             .try_state::<FimState>()

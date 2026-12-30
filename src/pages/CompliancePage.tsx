@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   CheckCircle2,
   FileText,
+  Lock,
   RefreshCw,
   ShieldCheck,
+  Unlock,
+  Upload,
   XCircle,
 } from "lucide-react";
 import Select from "../components/Select";
@@ -43,6 +46,24 @@ export function CompliancePage() {
     timestampWarning: string | null;
   } | null>(null);
 
+  // Admin Policy Lock state
+  const [adminLock, setAdminLock] = useState<{
+    locked: boolean;
+    lockedAt: string | null;
+    lockedBy: string | null;
+    lockFim: boolean;
+    lockDownloadShield: boolean;
+    lockMasterLock: boolean;
+    lockSinkhole: boolean;
+  } | null>(null);
+  const [adminPin, setAdminPin] = useState("");
+  const [lockedBy, setLockedBy] = useState("");
+  const [lockFim, setLockFim] = useState(true);
+  const [lockDlShield, setLockDlShield] = useState(true);
+  const [lockMasterLock, setLockMasterLock] = useState(true);
+  const [lockSinkhole, setLockSinkhole] = useState(true);
+  const [policyLockError, setPolicyLockError] = useState<string | null>(null);
+
   const apply = (r: ComplianceReport) => {
     setReport(r);
     setMaxAutolock(r.policy.maxAutolockMinutes);
@@ -56,7 +77,98 @@ export function CompliancePage() {
   useEffect(() => {
     api.evaluateComplianceScorecards().then(apply).catch(() => {});
     api.listSigningKeys().then(setSigningKeys).catch(() => {});
+    invoke<NonNullable<typeof adminLock>>("get_admin_policy_lock")
+      .then((st) => {
+        setAdminLock(st);
+        setLockFim(st.lockFim);
+        setLockDlShield(st.lockDownloadShield);
+        setLockMasterLock(st.lockMasterLock);
+        setLockSinkhole(st.lockSinkhole);
+      })
+      .catch(() => {});
   }, []);
+
+  const handleLockAdminPolicy = async () => {
+    setPolicyLockError(null);
+    try {
+      const st = await invoke<NonNullable<typeof adminLock>>("lock_admin_policy", {
+        adminPin,
+        lockedBy: lockedBy.trim() || null,
+        lockFim,
+        lockDownloadShield: lockDlShield,
+        lockMasterLock,
+        lockSinkhole,
+      });
+      setAdminLock(st);
+      setAdminPin("");
+      setNotice("Administrator Policy Lock armed.");
+    } catch (e) {
+      setPolicyLockError(String(e));
+    }
+  };
+
+  const handleUnlockAdminPolicy = async () => {
+    setPolicyLockError(null);
+    try {
+      const st = await invoke<NonNullable<typeof adminLock>>("unlock_admin_policy", {
+        adminPin,
+      });
+      setAdminLock(st);
+      setAdminPin("");
+      setNotice("Administrator Policy Lock unlocked.");
+    } catch (e) {
+      setPolicyLockError(String(e));
+    }
+  };
+
+  const handleExportPolicyBundle = async () => {
+    setPolicyLockError(null);
+    if (!signingKeyId) {
+      setPolicyLockError("Select an ML-DSA-87 Signing Key in the report section below first.");
+      return;
+    }
+    const dest = await save({
+      defaultPath: "yecrypt-admin-policy.yecpolicy",
+      filters: [{ name: "YeCrypt Admin Policy", extensions: ["yecpolicy"] }],
+    });
+    if (!dest) return;
+    try {
+      const sigPath = await trackTask("Exporting signed admin policy bundle", "/compliance", () =>
+        invoke<string>("export_signed_policy_bundle", {
+          outputPath: dest,
+          signingKeyId,
+          keyPassphrase: keyPassphrase || null,
+        })
+      );
+      setNotice(`Signed policy bundle exported (${sigPath}).`);
+    } catch (e) {
+      setPolicyLockError(String(e));
+    }
+  };
+
+  const handleImportPolicyBundle = async () => {
+    setPolicyLockError(null);
+    const sel = await open({
+      directory: false,
+      multiple: false,
+      filters: [{ name: "YeCrypt Admin Policy", extensions: ["yecpolicy", "json"] }],
+    });
+    if (!sel || Array.isArray(sel)) return;
+    try {
+      const st = await trackTask("Verifying & applying signed admin policy", "/compliance", () =>
+        invoke<NonNullable<typeof adminLock>>("import_signed_policy_bundle", {
+          bundlePath: sel,
+          sigPath: null,
+        })
+      );
+      setAdminLock(st);
+      const refreshed = await api.evaluateComplianceScorecards();
+      apply(refreshed);
+      setNotice("Verified ML-DSA-87 signature and enforced signed Admin Policy.");
+    } catch (e) {
+      setPolicyLockError(String(e));
+    }
+  };
 
   const handleExportExecutive = async () => {
     setExportError(null);
@@ -275,6 +387,144 @@ export function CompliancePage() {
                 className="rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-cyan-400 cursor-pointer"
               >
                 Save &amp; Apply Governance Policy
+              </button>
+            </div>
+          </section>
+
+          {/* Administrator Policy Lock */}
+          <section className="space-y-4 rounded-2xl border border-zinc-800/80 bg-[#09090d] p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Administrator Policy Lock (Tamper-Resistant Controls)
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Prevents standard users from disabling FIM, Download Shield, Master Lock, or Hosts
+                  Sinkhole without the Admin PIN, and supports ML-DSA-87 signed{" "}
+                  <span className="font-mono text-zinc-300">.yecpolicy</span> deployment across
+                  endpoints.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                  adminLock?.locked
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                {adminLock?.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                {adminLock?.locked
+                  ? `Locked${adminLock.lockedBy ? ` by ${adminLock.lockedBy}` : ""}`
+                  : "Unlocked"}
+              </span>
+            </div>
+
+            {policyLockError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                {policyLockError}
+              </div>
+            )}
+
+            <div className="grid gap-2 text-xs text-zinc-300 md:grid-cols-4">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={lockFim}
+                  disabled={adminLock?.locked}
+                  onChange={(e) => setLockFim(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                Lock FIM Watchdog
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={lockDlShield}
+                  disabled={adminLock?.locked}
+                  onChange={(e) => setLockDlShield(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                Lock Download Shield
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={lockMasterLock}
+                  disabled={adminLock?.locked}
+                  onChange={(e) => setLockMasterLock(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                Lock Master Lock
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={lockSinkhole}
+                  disabled={adminLock?.locked}
+                  onChange={(e) => setLockSinkhole(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                Lock Sinkhole
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!adminLock?.locked && (
+                <input
+                  type="text"
+                  value={lockedBy}
+                  onChange={(e) => setLockedBy(e.target.value)}
+                  placeholder="Admin / IT Team label (optional)"
+                  className="w-52 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+                />
+              )}
+              <input
+                type="password"
+                value={adminPin}
+                onChange={(e) => setAdminPin(e.target.value)}
+                placeholder={
+                  adminLock?.locked
+                    ? "Enter Admin PIN to unlock..."
+                    : "Set Admin PIN (min 6 chars)..."
+                }
+                className="min-w-56 flex-1 rounded-xl border border-zinc-800 bg-black px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+              />
+              {adminLock?.locked ? (
+                <button
+                  type="button"
+                  disabled={adminPin.length < 4}
+                  onClick={() => void handleUnlockAdminPolicy()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  <Unlock className="h-3.5 w-3.5" />
+                  Unlock Policy
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={adminPin.trim().length < 6}
+                  onClick={() => void handleLockAdminPolicy()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Lock Policy
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleExportPolicyBundle()}
+                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+              >
+                Export Signed .yecpolicy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleImportPolicyBundle()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+              >
+                <Upload className="h-3.5 w-3.5 text-cyan-400" />
+                Apply Signed .yecpolicy
               </button>
             </div>
           </section>

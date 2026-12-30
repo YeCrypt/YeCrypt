@@ -17,6 +17,7 @@ use crate::vault::KeyVault;
 use crate::MasterLockState;
 
 const POLICY_FILE: &str = "governance_policy.json";
+const ADMIN_LOCK_FILE: &str = "admin_policy_lock.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +43,46 @@ impl Default for GovernancePolicy {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPolicyLockPublic {
+    pub locked: bool,
+    pub locked_at: Option<String>,
+    pub locked_by: Option<String>,
+    pub lock_fim: bool,
+    pub lock_download_shield: bool,
+    pub lock_master_lock: bool,
+    pub lock_sinkhole: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct AdminPolicyLockStored {
+    locked: bool,
+    locked_at: Option<String>,
+    locked_by: Option<String>,
+    pin_salt_hex: Option<String>,
+    pin_hash_hex: Option<String>,
+    lock_fim: bool,
+    lock_download_shield: bool,
+    lock_master_lock: bool,
+    lock_sinkhole: bool,
+}
+
 pub struct GovernanceState {
     dir: PathBuf,
     policy: Mutex<GovernancePolicy>,
+    admin_lock: Mutex<AdminPolicyLockStored>,
+}
+
+fn hash_admin_pin(salt_hex: &str, pin: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"YeCryptAdminPolicyLockV1:");
+    h.update(salt_hex.as_bytes());
+    h.update(b":");
+    h.update(pin.as_bytes());
+    hex::encode(h.finalize())
 }
 
 impl GovernanceState {
@@ -54,9 +92,15 @@ impl GovernanceState {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        let lock_path = dir.join(ADMIN_LOCK_FILE);
+        let admin_lock = fs::read_to_string(&lock_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         Self {
             dir,
             policy: Mutex::new(policy),
+            admin_lock: Mutex::new(admin_lock),
         }
     }
 
@@ -70,6 +114,39 @@ impl GovernanceState {
         }
         *self.policy.lock().unwrap() = policy.clone();
         policy
+    }
+
+    fn save_admin_lock(&self, st: &AdminPolicyLockStored) {
+        if let Ok(json) = serde_json::to_string_pretty(st) {
+            let _ = fs::write(self.dir.join(ADMIN_LOCK_FILE), json);
+        }
+    }
+
+    pub fn admin_lock_status(&self) -> AdminPolicyLockPublic {
+        let g = self.admin_lock.lock().unwrap();
+        AdminPolicyLockPublic {
+            locked: g.locked,
+            locked_at: g.locked_at.clone(),
+            locked_by: g.locked_by.clone(),
+            lock_fim: g.lock_fim,
+            lock_download_shield: g.lock_download_shield,
+            lock_master_lock: g.lock_master_lock,
+            lock_sinkhole: g.lock_sinkhole,
+        }
+    }
+
+    pub fn is_control_locked(&self, control: &str) -> bool {
+        let g = self.admin_lock.lock().unwrap();
+        if !g.locked {
+            return false;
+        }
+        match control {
+            "fim" => g.lock_fim,
+            "download_shield" => g.lock_download_shield,
+            "master_lock" => g.lock_master_lock,
+            "sinkhole" => g.lock_sinkhole,
+            _ => false,
+        }
     }
 }
 
@@ -274,9 +351,180 @@ pub fn set_governance_policy(
     app: AppHandle,
     state: tauri::State<'_, GovernanceState>,
     policy: GovernancePolicy,
-) -> ComplianceReport {
+) -> crate::error::Result<ComplianceReport> {
+    if state.admin_lock_status().locked {
+        return Err(crate::error::YeCryptError::InvalidKey(
+            "Governance policy is locked by Administrator. Unlock with Admin PIN first.".into(),
+        ));
+    }
     state.set(policy);
-    evaluate_compliance_scorecards(app)
+    Ok(evaluate_compliance_scorecards(app))
+}
+
+#[tauri::command]
+pub fn get_admin_policy_lock(state: tauri::State<'_, GovernanceState>) -> AdminPolicyLockPublic {
+    state.admin_lock_status()
+}
+
+#[tauri::command]
+pub fn lock_admin_policy(
+    state: tauri::State<'_, GovernanceState>,
+    admin_pin: String,
+    locked_by: Option<String>,
+    lock_fim: bool,
+    lock_download_shield: bool,
+    lock_master_lock: bool,
+    lock_sinkhole: bool,
+) -> crate::error::Result<AdminPolicyLockPublic> {
+    let pin = admin_pin.trim();
+    if pin.len() < 6 {
+        return Err(crate::error::YeCryptError::InvalidKey(
+            "Admin PIN / passphrase must be at least 6 characters.".into(),
+        ));
+    }
+    let mut salt = [0u8; 16];
+    rand_core::Rng::fill_bytes(&mut rand_core::UnwrapErr(rand::rngs::SysRng), &mut salt);
+    let salt_hex = hex::encode(salt);
+    let hash_hex = hash_admin_pin(&salt_hex, pin);
+
+    let mut g = state.admin_lock.lock().unwrap();
+    g.locked = true;
+    g.locked_at = Some(chrono::Utc::now().to_rfc3339());
+    g.locked_by = locked_by
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    g.pin_salt_hex = Some(salt_hex);
+    g.pin_hash_hex = Some(hash_hex);
+    g.lock_fim = lock_fim;
+    g.lock_download_shield = lock_download_shield;
+    g.lock_master_lock = lock_master_lock;
+    g.lock_sinkhole = lock_sinkhole;
+    state.save_admin_lock(&g);
+    drop(g);
+    Ok(state.admin_lock_status())
+}
+
+#[tauri::command]
+pub fn unlock_admin_policy(
+    state: tauri::State<'_, GovernanceState>,
+    admin_pin: String,
+) -> crate::error::Result<AdminPolicyLockPublic> {
+    let mut g = state.admin_lock.lock().unwrap();
+    if !g.locked {
+        return Ok(AdminPolicyLockPublic {
+            locked: false,
+            locked_at: g.locked_at.clone(),
+            locked_by: g.locked_by.clone(),
+            lock_fim: g.lock_fim,
+            lock_download_shield: g.lock_download_shield,
+            lock_master_lock: g.lock_master_lock,
+            lock_sinkhole: g.lock_sinkhole,
+        });
+    }
+    let (Some(salt), Some(expected)) = (&g.pin_salt_hex, &g.pin_hash_hex) else {
+        return Err(crate::error::YeCryptError::AuthenticationFailed);
+    };
+    let actual = hash_admin_pin(salt, admin_pin.trim());
+    let mut diff = 0u8;
+    for (a, b) in actual.bytes().zip(expected.bytes()) {
+        diff |= a ^ b;
+    }
+    if diff != 0 || actual.len() != expected.len() {
+        return Err(crate::error::YeCryptError::AuthenticationFailed);
+    }
+    g.locked = false;
+    state.save_admin_lock(&g);
+    drop(g);
+    Ok(state.admin_lock_status())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignedPolicyBundle {
+    version: u8,
+    exported_at: String,
+    policy: GovernancePolicy,
+    admin_lock: AdminPolicyLockStored,
+}
+
+#[tauri::command]
+pub async fn export_signed_policy_bundle(
+    state: tauri::State<'_, GovernanceState>,
+    signing_vault: tauri::State<'_, crate::crypto::signatures::SigningVault>,
+    output_path: String,
+    signing_key_id: String,
+    key_passphrase: Option<String>,
+) -> crate::error::Result<String> {
+    let policy = state.get();
+    let admin_lock = state.admin_lock.lock().unwrap().clone();
+    let bundle = SignedPolicyBundle {
+        version: 1,
+        exported_at: chrono::Utc::now().to_rfc3339(),
+        policy,
+        admin_lock,
+    };
+    let json = serde_json::to_string_pretty(&bundle)
+        .map_err(|e| crate::error::YeCryptError::Serialization(e.to_string()))?;
+    fs::write(&output_path, json.as_bytes())?;
+
+    let record = signing_vault.get(&signing_key_id)?;
+    let sig_path = format!("{output_path}.yesig");
+    let out_c = output_path.clone();
+    let sig_c = sig_path.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::crypto::signatures::sign_file_hybrid(
+            &out_c,
+            &sig_c,
+            &record,
+            key_passphrase.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| crate::error::YeCryptError::PqcError(e.to_string()))??;
+
+    Ok(sig_path)
+}
+
+#[tauri::command]
+pub async fn import_signed_policy_bundle(
+    state: tauri::State<'_, GovernanceState>,
+    bundle_path: String,
+    sig_path: Option<String>,
+) -> crate::error::Result<AdminPolicyLockPublic> {
+    let resolved_sig = sig_path
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("{bundle_path}.yesig"));
+
+    if !std::path::Path::new(&resolved_sig).exists() {
+        return Err(crate::error::YeCryptError::InvalidPath(format!(
+            "Detached ML-DSA-87 signature (.yesig) required to apply Admin Policy: {resolved_sig}"
+        )));
+    }
+
+    let bp = bundle_path.clone();
+    let sp = resolved_sig.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        crate::crypto::signatures::verify_file_hybrid(&bp, &sp)
+    })
+    .await
+    .map_err(|e| crate::error::YeCryptError::PqcError(e.to_string()))??;
+
+    if !report.valid {
+        return Err(crate::error::YeCryptError::AuthenticationFailed);
+    }
+
+    let raw = fs::read_to_string(&bundle_path)?;
+    let bundle: SignedPolicyBundle = serde_json::from_str(&raw)
+        .map_err(|e| crate::error::YeCryptError::Serialization(e.to_string()))?;
+
+    state.set(bundle.policy);
+    {
+        let mut g = state.admin_lock.lock().unwrap();
+        *g = bundle.admin_lock;
+        state.save_admin_lock(&g);
+    }
+    Ok(state.admin_lock_status())
 }
 
 #[derive(Debug, Clone, Serialize)]
