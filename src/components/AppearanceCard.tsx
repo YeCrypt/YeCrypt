@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { CheckCircle2, Download, Image, Palette, RotateCcw, Upload } from "lucide-react";
+import { CheckCircle2, Download, FolderOpen, Image, Palette, RotateCcw, Upload } from "lucide-react";
 import {
+  applyInstalledThemePayload,
   DEFAULT_BRAND,
   getActiveBrand,
-  resetBrandOverride,
-  saveBrandOverride,
+  resetToDefaultBrand,
   type BrandColors,
 } from "../lib/brand";
 
@@ -26,10 +26,7 @@ const COLOR_FIELDS: { key: keyof BrandColors; label: string; group: string }[] =
 ];
 
 const PRESETS: { name: string; colors: Partial<BrandColors> }[] = [
-  {
-    name: "YeCrypt Cyan (Default)",
-    colors: DEFAULT_BRAND.colors,
-  },
+  { name: "YeCrypt Cyan (Default)", colors: DEFAULT_BRAND.colors },
   {
     name: "Emerald Matrix",
     colors: {
@@ -64,48 +61,13 @@ const PRESETS: { name: string; colors: Partial<BrandColors> }[] = [
 
 export function AppearanceCard() {
   const active = getActiveBrand();
+  const [themeDir, setThemeDir] = useState<string | null>(active.themeDir ?? null);
   const [colors, setColors] = useState<BrandColors>(active.colors);
-  const [logoPath, setLogoPath] = useState(active.logoPath);
-  const [iconPath, setIconPath] = useState(active.iconPath);
   const [logoPreview, setLogoPreview] = useState(active.logoSrc);
   const [iconPreview, setIconPreview] = useState(active.iconSrc);
+  const [logoUploadData, setLogoUploadData] = useState<string | null>(null);
+  const [iconUploadData, setIconUploadData] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-
-  const handleApply = () => {
-    const next = saveBrandOverride(colors, logoPath, iconPath);
-    setLogoPreview(next.logoSrc);
-    setIconPreview(next.iconSrc);
-    setSavedMsg("Appearance saved & applied across the app.");
-    setTimeout(() => setSavedMsg(null), 4000);
-  };
-
-  const handleReset = () => {
-    const def = resetBrandOverride();
-    setColors(def.colors);
-    setLogoPath(def.logoPath);
-    setIconPath(def.iconPath);
-    setLogoPreview(def.logoSrc);
-    setIconPreview(def.iconSrc);
-    setSavedMsg("Restored default brand.json appearance.");
-    setTimeout(() => setSavedMsg(null), 4000);
-  };
-
-  const handleImageUpload = (file: File | undefined, target: "logo" | "icon") => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result ?? "");
-      if (!dataUrl) return;
-      if (target === "logo") {
-        setLogoPath(dataUrl);
-        setLogoPreview(dataUrl);
-      } else {
-        setIconPath(dataUrl);
-        setIconPreview(dataUrl);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
 
   const toDataUrl = async (src: string): Promise<string | null> => {
     if (!src) return null;
@@ -122,6 +84,59 @@ export function AppearanceCard() {
     } catch {
       return null;
     }
+  };
+
+  const handleApply = async () => {
+    const installed = await invoke<{
+      themeDir: string | null;
+      colors: Partial<BrandColors>;
+      logoPath: string;
+      iconPath: string;
+      logoDataUrl: string | null;
+      iconDataUrl: string | null;
+    }>("save_installed_theme", {
+      colorsJson: JSON.stringify(colors),
+      logoDataUrl: logoUploadData,
+      iconDataUrl: iconUploadData,
+    });
+    const next = applyInstalledThemePayload(installed);
+    setThemeDir(next.themeDir ?? null);
+    setLogoPreview(next.logoSrc);
+    setIconPreview(next.iconSrc);
+    setLogoUploadData(null);
+    setIconUploadData(null);
+    setSavedMsg(`Theme saved to ${installed.themeDir} & applied.`);
+    setTimeout(() => setSavedMsg(null), 4000);
+  };
+
+  const handleReset = async () => {
+    await invoke("reset_installed_theme");
+    const def = resetToDefaultBrand();
+    setThemeDir(null);
+    setColors(def.colors);
+    setLogoPreview(def.logoSrc);
+    setIconPreview(def.iconSrc);
+    setLogoUploadData(null);
+    setIconUploadData(null);
+    setSavedMsg("Removed installed theme folder and restored default brand.json.");
+    setTimeout(() => setSavedMsg(null), 4000);
+  };
+
+  const handleImageUpload = (file: File | undefined, target: "logo" | "icon") => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? "");
+      if (!dataUrl) return;
+      if (target === "logo") {
+        setLogoUploadData(dataUrl);
+        setLogoPreview(dataUrl);
+      } else {
+        setIconUploadData(dataUrl);
+        setIconPreview(dataUrl);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleExportThemeBundle = async () => {
@@ -153,6 +168,7 @@ export function AppearanceCard() {
     if (!sel || Array.isArray(sel)) return;
     try {
       const res = await invoke<{
+        themeDir: string | null;
         colors: Partial<BrandColors>;
         logoPath: string;
         iconPath: string;
@@ -160,20 +176,15 @@ export function AppearanceCard() {
         iconDataUrl: string | null;
       }>("import_theme_bundle", { bundlePath: sel });
 
-      const nextColors: BrandColors = {
-        ...DEFAULT_BRAND.colors,
-        ...(res.colors ?? {}),
-      };
-      const nextLogo = res.logoDataUrl ?? res.logoPath ?? logoPath;
-      const nextIcon = res.iconDataUrl ?? res.iconPath ?? iconPath;
-      const applied = saveBrandOverride(nextColors, nextLogo, nextIcon);
+      const applied = applyInstalledThemePayload(res);
+      setThemeDir(applied.themeDir ?? null);
       setColors(applied.colors);
-      setLogoPath(applied.logoPath);
-      setIconPath(applied.iconPath);
       setLogoPreview(applied.logoSrc);
       setIconPreview(applied.iconSrc);
-      setSavedMsg("Imported theme bundle (brand.json + images) & applied.");
-      setTimeout(() => setSavedMsg(null), 4000);
+      setLogoUploadData(null);
+      setIconUploadData(null);
+      setSavedMsg(`Installed theme into ${res.themeDir} & loaded from folder.`);
+      setTimeout(() => setSavedMsg(null), 5000);
     } catch (err) {
       setSavedMsg(`Failed to import theme bundle: ${String(err)}`);
       setTimeout(() => setSavedMsg(null), 5000);
@@ -186,6 +197,15 @@ export function AppearanceCard() {
         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{savedMsg}</span>
+        </div>
+      )}
+
+      {themeDir && (
+        <div className="flex items-center gap-2 rounded-xl border border-zinc-800/80 bg-[#09090d] px-4 py-2.5 text-xs text-zinc-300">
+          <FolderOpen className="h-4 w-4 shrink-0 text-cyan-400" />
+          <span className="truncate font-mono text-[11px]">
+            Active theme folder: {themeDir}
+          </span>
         </div>
       )}
 
@@ -297,7 +317,7 @@ export function AppearanceCard() {
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-4">
           <button
             type="button"
-            onClick={handleReset}
+            onClick={() => void handleReset()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-rose-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -309,7 +329,7 @@ export function AppearanceCard() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
           >
             <Upload className="h-3.5 w-3.5 text-cyan-400" />
-            Import Theme Bundle (.zip)
+            Install Theme Bundle (.zip)
           </button>
           <button
             type="button"
@@ -321,7 +341,7 @@ export function AppearanceCard() {
           </button>
           <button
             type="button"
-            onClick={handleApply}
+            onClick={() => void handleApply()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-cyan-400 to-indigo-500 px-4 py-2 text-xs font-semibold text-black hover:brightness-110"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />

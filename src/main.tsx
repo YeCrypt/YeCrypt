@@ -2,9 +2,10 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
-import { applyBrandTheme } from "./lib/brand";
+import { applyBrandTheme, initBrandThemeFromDisk } from "./lib/brand";
 
 applyBrandTheme();
+void initBrandThemeFromDisk();
 
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();

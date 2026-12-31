@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import brandConfig from "../../brand.json";
 
 export interface BrandColors {
@@ -17,6 +18,7 @@ export interface BrandColors {
 }
 
 export interface BrandConfig {
+  themeDir?: string | null;
   colors: BrandColors;
   logoPath: string;
   iconPath: string;
@@ -24,7 +26,6 @@ export interface BrandConfig {
   iconSrc: string;
 }
 
-const OVERRIDE_KEY = "yecrypt_appearance_override";
 const BRAND_EVENT = "yecrypt:brand-changed";
 
 const bundledAssets = import.meta.glob<string>("../assets/*", {
@@ -46,40 +47,24 @@ function resolveBrandAsset(configuredPath: string, fallbackFile: string): string
 }
 
 export const DEFAULT_BRAND: BrandConfig = {
+  themeDir: null,
   ...brandConfig,
   logoSrc: resolveBrandAsset(brandConfig.logoPath, "yecrypt-logo.png"),
   iconSrc: resolveBrandAsset(brandConfig.iconPath, "yecrypt-icon.png"),
 };
 
+let currentBrand: BrandConfig = DEFAULT_BRAND;
+
 export function getActiveBrand(): BrandConfig {
-  if (typeof localStorage === "undefined") return DEFAULT_BRAND;
-  try {
-    const raw = localStorage.getItem(OVERRIDE_KEY);
-    if (!raw) return DEFAULT_BRAND;
-    const parsed = JSON.parse(raw) as Partial<BrandConfig>;
-    const colors: BrandColors = {
-      ...DEFAULT_BRAND.colors,
-      ...(parsed.colors ?? {}),
-    };
-    const logoPath = parsed.logoPath ?? DEFAULT_BRAND.logoPath;
-    const iconPath = parsed.iconPath ?? DEFAULT_BRAND.iconPath;
-    return {
-      colors,
-      logoPath,
-      iconPath,
-      logoSrc: resolveBrandAsset(logoPath, "yecrypt-logo.png"),
-      iconSrc: resolveBrandAsset(iconPath, "yecrypt-icon.png"),
-    };
-  } catch {
-    return DEFAULT_BRAND;
-  }
+  return currentBrand;
 }
 
-export const BRAND: BrandConfig = getActiveBrand();
+export const BRAND: BrandConfig = DEFAULT_BRAND;
 
 export function applyBrandTheme(override?: BrandConfig): void {
+  const active = override ?? currentBrand;
+  currentBrand = active;
   if (typeof document === "undefined") return;
-  const active = override ?? getActiveBrand();
   const root = document.documentElement;
   const c = active.colors;
 
@@ -109,19 +94,59 @@ export function applyBrandTheme(override?: BrandConfig): void {
   root.style.setProperty("--color-zinc-400", c.textMuted);
 }
 
-export function saveBrandOverride(colors: BrandColors, logoPath: string, iconPath: string): BrandConfig {
-  const payload = { colors, logoPath, iconPath };
-  localStorage.setItem(OVERRIDE_KEY, JSON.stringify(payload));
-  const next = getActiveBrand();
+export function applyInstalledThemePayload(payload: {
+  themeDir?: string | null;
+  colors?: Partial<BrandColors>;
+  logoPath?: string;
+  iconPath?: string;
+  logoDataUrl?: string | null;
+  iconDataUrl?: string | null;
+}): BrandConfig {
+  const colors: BrandColors = {
+    ...DEFAULT_BRAND.colors,
+    ...(payload.colors ?? {}),
+  };
+  const logoPath = payload.logoPath ?? DEFAULT_BRAND.logoPath;
+  const iconPath = payload.iconPath ?? DEFAULT_BRAND.iconPath;
+  const next: BrandConfig = {
+    themeDir: payload.themeDir ?? null,
+    colors,
+    logoPath,
+    iconPath,
+    logoSrc: payload.logoDataUrl ?? resolveBrandAsset(logoPath, "yecrypt-logo.png"),
+    iconSrc: payload.iconDataUrl ?? resolveBrandAsset(iconPath, "yecrypt-icon.png"),
+  };
   applyBrandTheme(next);
-  window.dispatchEvent(new Event(BRAND_EVENT));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(BRAND_EVENT));
+  }
   return next;
 }
 
-export function resetBrandOverride(): BrandConfig {
-  localStorage.removeItem(OVERRIDE_KEY);
+export async function initBrandThemeFromDisk(): Promise<void> {
   applyBrandTheme(DEFAULT_BRAND);
-  window.dispatchEvent(new Event(BRAND_EVENT));
+  try {
+    const installed = await invoke<{
+      themeDir: string | null;
+      colors: Partial<BrandColors>;
+      logoPath: string;
+      iconPath: string;
+      logoDataUrl: string | null;
+      iconDataUrl: string | null;
+    } | null>("get_installed_theme");
+    if (installed) {
+      applyInstalledThemePayload(installed);
+    }
+  } catch {
+    // Fallback silently to default brand.json when running outside Tauri
+  }
+}
+
+export function resetToDefaultBrand(): BrandConfig {
+  applyBrandTheme(DEFAULT_BRAND);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(BRAND_EVENT));
+  }
   return DEFAULT_BRAND;
 }
 
