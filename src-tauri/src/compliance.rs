@@ -317,12 +317,12 @@ pub fn evaluate_compliance_scorecards(app: AppHandle) -> ComplianceReport {
     let frameworks = vec![
         make_framework(
             "lgpd",
-            "LGPD (Art. 46 — Security & Confidentiality)",
+            "LGPD (Article 46 — Security & Confidentiality)",
             vec![policy_checks[1].clone(), policy_checks[0].clone(), policy_checks[2].clone(), c_pqc.clone()],
         ),
         make_framework(
             "gdpr",
-            "GDPR (Art. 32 — Data Protection)",
+            "GDPR (Article 32 — Data Protection)",
             vec![policy_checks[1].clone(), c_pqc.clone(), policy_checks[2].clone(), c_notify.clone()],
         ),
         make_framework(
