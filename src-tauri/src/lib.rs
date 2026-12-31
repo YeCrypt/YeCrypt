@@ -103,6 +103,7 @@ pub mod download_shield;
 pub mod lan_scanner;
 pub mod dns_guard;
 pub mod ssh_audit;
+pub mod brand_bundle;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -1001,6 +1002,8 @@ pub fn run() {
             dns_guard::clear_dns_alerts,
             ssh_audit::audit_ssh_directory,
             ssh_audit::harden_ssh_key_permissions,
+            brand_bundle::export_theme_bundle,
+            brand_bundle::import_theme_bundle,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");

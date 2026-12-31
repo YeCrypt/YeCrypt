@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { CheckCircle2, Download, Image, Palette, RotateCcw, Upload } from "lucide-react";
 import {
   DEFAULT_BRAND,
@@ -106,62 +107,77 @@ export function AppearanceCard() {
     reader.readAsDataURL(file);
   };
 
-  const handleExportBrandJson = async () => {
+  const toDataUrl = async (src: string): Promise<string | null> => {
+    if (!src) return null;
+    if (src.startsWith("data:")) return src;
+    try {
+      const resp = await fetch(src);
+      const blob = await resp.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Failed to read asset"));
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const handleExportThemeBundle = async () => {
     const dest = await save({
-      defaultPath: "brand.json",
-      filters: [{ name: "JSON", extensions: ["json"] }],
+      defaultPath: "yecrypt-theme-bundle.zip",
+      filters: [{ name: "YeCrypt Theme Bundle (.zip)", extensions: ["zip"] }],
     });
     if (!dest) return;
-    const content = JSON.stringify(
-      {
-        colors,
-        logoPath: logoPath.startsWith("data:") ? "src/assets/yecrypt-logo.png" : logoPath,
-        iconPath: iconPath.startsWith("data:") ? "src/assets/yecrypt-icon.png" : iconPath,
-      },
-      null,
-      2
-    );
-    const blob = new Blob([content], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "brand.json";
-    a.click();
-    URL.revokeObjectURL(url);
-    setSavedMsg("Exported brand.json configuration.");
+    const [logoDataUrl, iconDataUrl] = await Promise.all([
+      toDataUrl(logoPreview),
+      toDataUrl(iconPreview),
+    ]);
+    await invoke<string>("export_theme_bundle", {
+      destPath: dest,
+      colorsJson: JSON.stringify(colors),
+      logoDataUrl,
+      iconDataUrl,
+    });
+    setSavedMsg(`Exported theme bundle (${dest}) with brand.json + images.`);
     setTimeout(() => setSavedMsg(null), 4000);
   };
 
-  const handleImportBrandJson = (file: File | undefined) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result ?? "{}")) as {
-          colors?: Partial<BrandColors>;
-          logoPath?: string;
-          iconPath?: string;
-        };
-        const nextColors: BrandColors = {
-          ...DEFAULT_BRAND.colors,
-          ...(parsed.colors ?? {}),
-        };
-        const nextLogo = parsed.logoPath ?? logoPath;
-        const nextIcon = parsed.iconPath ?? iconPath;
-        const applied = saveBrandOverride(nextColors, nextLogo, nextIcon);
-        setColors(applied.colors);
-        setLogoPath(applied.logoPath);
-        setIconPath(applied.iconPath);
-        setLogoPreview(applied.logoSrc);
-        setIconPreview(applied.iconSrc);
-        setSavedMsg("Imported brand.json & applied theme.");
-        setTimeout(() => setSavedMsg(null), 4000);
-      } catch {
-        setSavedMsg("Invalid brand.json file.");
-        setTimeout(() => setSavedMsg(null), 4000);
-      }
-    };
-    reader.readAsText(file);
+  const handleImportThemeBundle = async () => {
+    const sel = await open({
+      directory: false,
+      multiple: false,
+      filters: [{ name: "Theme Bundle (.zip / brand.json)", extensions: ["zip", "json"] }],
+    });
+    if (!sel || Array.isArray(sel)) return;
+    try {
+      const res = await invoke<{
+        colors: Partial<BrandColors>;
+        logoPath: string;
+        iconPath: string;
+        logoDataUrl: string | null;
+        iconDataUrl: string | null;
+      }>("import_theme_bundle", { bundlePath: sel });
+
+      const nextColors: BrandColors = {
+        ...DEFAULT_BRAND.colors,
+        ...(res.colors ?? {}),
+      };
+      const nextLogo = res.logoDataUrl ?? res.logoPath ?? logoPath;
+      const nextIcon = res.iconDataUrl ?? res.iconPath ?? iconPath;
+      const applied = saveBrandOverride(nextColors, nextLogo, nextIcon);
+      setColors(applied.colors);
+      setLogoPath(applied.logoPath);
+      setIconPath(applied.iconPath);
+      setLogoPreview(applied.logoSrc);
+      setIconPreview(applied.iconSrc);
+      setSavedMsg("Imported theme bundle (brand.json + images) & applied.");
+      setTimeout(() => setSavedMsg(null), 4000);
+    } catch (err) {
+      setSavedMsg(`Failed to import theme bundle: ${String(err)}`);
+      setTimeout(() => setSavedMsg(null), 5000);
+    }
   };
 
   return (
@@ -287,26 +303,21 @@ export function AppearanceCard() {
             <RotateCcw className="h-3.5 w-3.5" />
             Reset to Default
           </button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40">
-            <Upload className="h-3.5 w-3.5 text-cyan-400" />
-            Import brand.json
-            <input
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                handleImportBrandJson(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </label>
           <button
             type="button"
-            onClick={() => void handleExportBrandJson()}
+            onClick={() => void handleImportThemeBundle()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
+          >
+            <Upload className="h-3.5 w-3.5 text-cyan-400" />
+            Import Theme Bundle (.zip)
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportThemeBundle()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-cyan-500/40"
           >
             <Download className="h-3.5 w-3.5 text-cyan-400" />
-            Export brand.json
+            Export Theme Bundle (.zip)
           </button>
           <button
             type="button"
