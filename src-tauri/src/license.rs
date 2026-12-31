@@ -50,6 +50,10 @@ pub struct LicensePayload {
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
     pub issuer: String,
+    #[serde(default)]
+    pub theme_bundle_url: Option<String>,
+    #[serde(default)]
+    pub corporate_portal_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +70,8 @@ pub struct LicenseStatus {
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
     pub issuer: String,
+    pub theme_bundle_url: Option<String>,
+    pub corporate_portal_url: Option<String>,
     pub error: Option<String>,
 }
 
@@ -83,6 +89,8 @@ impl LicenseStatus {
             issued_at_unix: 0,
             expires_at_unix: 0,
             issuer: "YeDawa".into(),
+            theme_bundle_url: None,
+            corporate_portal_url: None,
             error: None,
         }
     }
@@ -145,6 +153,8 @@ impl LicenseStore {
                 issued_at_unix: 0,
                 expires_at_unix: 0,
                 issuer: "YeDawa".into(),
+                theme_bundle_url: None,
+                corporate_portal_url: None,
                 error: Some(e.to_string()),
             }),
         }
@@ -262,6 +272,8 @@ pub fn issue_signed_license(
         issued_at_unix: now_unix,
         expires_at_unix,
         issuer: vk_file.issuer,
+        theme_bundle_url: None,
+        corporate_portal_url: None,
     };
 
     let payload_json = serde_json::to_vec(&payload)
@@ -336,6 +348,8 @@ pub fn verify_license_token(
         issued_at_unix: payload.issued_at_unix,
         expires_at_unix: payload.expires_at_unix,
         issuer: payload.issuer,
+        theme_bundle_url: payload.theme_bundle_url,
+        corporate_portal_url: payload.corporate_portal_url,
         error: if expired {
             Some("License has expired".into())
         } else {

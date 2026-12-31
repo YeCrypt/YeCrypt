@@ -2459,12 +2459,47 @@ pub fn get_license_status(lic: State<'_, LicenseStore>) -> Result<LicenseStatus>
 }
 
 #[tauri::command]
-pub fn activate_license(
+pub async fn activate_license(
+    app: AppHandle,
     lic: State<'_, LicenseStore>,
     history: State<'_, OperationHistory>,
     token: String,
+    portal_url: Option<String>,
 ) -> Result<LicenseStatus> {
     let status = lic.activate(&token)?;
+    let theme_url = portal_url
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .map(|base| {
+            if base.ends_with(".zip") || base.ends_with(".json") {
+                base
+            } else if let Some(lid) = &status.license_id {
+                format!("{base}/api/licenses/{lid}/theme.zip")
+            } else {
+                format!("{base}/api/theme.zip")
+            }
+        })
+        .or_else(|| status.theme_bundle_url.clone())
+        .or_else(|| {
+            status.corporate_portal_url.as_ref().map(|base| {
+                let b = base.trim_end_matches('/');
+                if let Some(lid) = &status.license_id {
+                    format!("{b}/api/licenses/{lid}/theme.zip")
+                } else {
+                    format!("{b}/api/theme.zip")
+                }
+            })
+        });
+
+    if let Some(url) = theme_url {
+        let app_c = app.clone();
+        let tok_c = token.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::brand_bundle::download_and_install_theme_from_url(&app_c, &url, Some(&tok_c))
+        })
+        .await;
+    }
+
     history.record(
         "Activate License",
         status.license_id.as_deref().unwrap_or("YeDawa License"),
@@ -2483,7 +2518,8 @@ pub fn activate_license(
 }
 
 #[tauri::command]
-pub fn clear_license(lic: State<'_, LicenseStore>) -> Result<()> {
+pub fn clear_license(app: AppHandle, lic: State<'_, LicenseStore>) -> Result<()> {
+    let _ = crate::brand_bundle::clear_installed_theme_dir(&app);
     lic.clear()
 }
 

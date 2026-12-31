@@ -123,6 +123,230 @@ pub fn get_installed_theme(app: AppHandle) -> Result<Option<ImportedThemeBundle>
     load_theme_from_dir(&tdir)
 }
 
+pub fn clear_installed_theme_dir(app: &AppHandle) -> Result<()> {
+    let tdir = theme_folder(app)?;
+    if tdir.exists() {
+        fs::remove_dir_all(&tdir)?;
+    }
+    Ok(())
+}
+
+pub fn download_and_install_theme_from_url(
+    app: &AppHandle,
+    url: &str,
+    license_token: Option<&str>,
+) -> Result<ImportedThemeBundle> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| YeCryptError::Network(e.to_string()))?;
+
+    let mut req = client.get(url);
+    if let Some(tok) = license_token.filter(|s| !s.trim().is_empty()) {
+        req = req.header("Authorization", format!("Bearer {}", tok.trim()));
+    }
+    let resp = req
+        .send()
+        .map_err(|e| YeCryptError::Network(format!("Failed to download corporate theme: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Err(YeCryptError::Network(format!(
+            "Corporate theme server returned HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let bytes = resp
+        .bytes()
+        .map_err(|e| YeCryptError::Network(e.to_string()))?
+        .to_vec();
+
+    let tmp_dir = std::env::temp_dir();
+    let is_json = url.to_ascii_lowercase().ends_with(".json")
+        || bytes.first().copied() == Some(b'{');
+    let tmp_path = tmp_dir.join(format!(
+        "yecrypt_corp_theme_{}.{}",
+        chrono::Utc::now().timestamp_millis(),
+        if is_json { "json" } else { "zip" }
+    ));
+    fs::write(&tmp_path, &bytes)?;
+    let res = install_bundle_path(app, &tmp_path);
+    let _ = fs::remove_file(&tmp_path);
+    res
+}
+
+fn install_bundle_path(app: &AppHandle, path: &Path) -> Result<ImportedThemeBundle> {
+    if !path.is_file() {
+        return Err(YeCryptError::InvalidPath(format!(
+            "Theme bundle not found: {}",
+            path.display()
+        )));
+    }
+
+    let tdir = theme_folder(app)?;
+    if tdir.exists() {
+        let _ = fs::remove_dir_all(&tdir);
+    }
+    let assets_dir = tdir.join("assets");
+    fs::create_dir_all(&assets_dir)?;
+
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("json"))
+        .unwrap_or(false)
+    {
+        let raw = fs::read_to_string(path)?;
+        let parsed: Value = serde_json::from_str(&raw)
+            .map_err(|e| YeCryptError::Serialization(format!("Invalid brand.json: {e}")))?;
+        fs::write(
+            tdir.join("brand.json"),
+            serde_json::to_string_pretty(&parsed)
+                .map_err(|e| YeCryptError::Serialization(e.to_string()))?,
+        )?;
+        return load_theme_from_dir(&tdir)?.ok_or_else(|| {
+            YeCryptError::InvalidPath("Failed to load installed brand.json".into())
+        });
+    }
+
+    let file = File::open(path)?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|e| YeCryptError::InvalidFormat(format!("Invalid ZIP theme bundle: {e}")))?;
+
+    let mut brand_raw: Option<String> = None;
+    let mut entry_names: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?;
+        let name = entry
+            .name()
+            .map_err(|e| YeCryptError::InvalidFormat(e.to_string()))?
+            .replace('\\', "/");
+        if name.ends_with("brand.json") && brand_raw.is_none() {
+            let mut s = String::new();
+            entry.read_to_string(&mut s)?;
+            brand_raw = Some(s);
+        }
+        entry_names.push(name);
+    }
+
+    let raw = brand_raw.ok_or_else(|| {
+        YeCryptError::InvalidFormat("Theme bundle .zip does not contain brand.json".into())
+    })?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| YeCryptError::Serialization(format!("Invalid brand.json in bundle: {e}")))?;
+    let colors = parsed
+        .get("colors")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let logo_hint = parsed
+        .get("logoPath")
+        .and_then(|v| v.as_str())
+        .unwrap_or("assets/logo.png");
+    let icon_hint = parsed
+        .get("iconPath")
+        .and_then(|v| v.as_str())
+        .unwrap_or("assets/icon.png");
+
+    let mut extract_zip_image = |target_rel: &str, kind: &str| -> Option<String> {
+        let norm = target_rel.replace('\\', "/").trim_start_matches("./").to_string();
+        let file_only = norm.split('/').last().unwrap_or("").to_ascii_lowercase();
+        let matched = entry_names
+            .iter()
+            .find(|n| n.eq_ignore_ascii_case(&norm))
+            .or_else(|| {
+                entry_names.iter().find(|n| {
+                    n.to_ascii_lowercase().ends_with(&format!("/{file_only}"))
+                        || n.eq_ignore_ascii_case(&file_only)
+                })
+            })
+            .or_else(|| {
+                entry_names
+                    .iter()
+                    .find(|n| n.to_ascii_lowercase().contains(kind) && !n.ends_with('/'))
+            })?
+            .clone();
+
+        let mut entry = archive.by_name(&matched).ok()?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).ok()?;
+        let ext = Path::new(&matched)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png");
+        let rel_out = format!("assets/{kind}.{ext}");
+        fs::write(tdir.join(&rel_out), &bytes).ok()?;
+        Some(rel_out)
+    };
+
+    let logo_rel = extract_zip_image(logo_hint, "logo")
+        .unwrap_or_else(|| "assets/logo.png".to_string());
+    let icon_rel = extract_zip_image(icon_hint, "icon")
+        .unwrap_or_else(|| "assets/icon.png".to_string());
+
+    let installed_brand = serde_json::json!({
+        "colors": colors,
+        "logoPath": logo_rel,
+        "iconPath": icon_rel,
+    });
+    fs::write(
+        tdir.join("brand.json"),
+        serde_json::to_string_pretty(&installed_brand)
+            .map_err(|e| YeCryptError::Serialization(e.to_string()))?,
+    )?;
+
+    load_theme_from_dir(&tdir)?.ok_or_else(|| {
+        YeCryptError::InvalidPath("Failed to load extracted theme".into())
+    })
+}
+
+#[tauri::command]
+pub async fn sync_corporate_theme(
+    app: AppHandle,
+    lic: tauri::State<'_, crate::license::LicenseStore>,
+    portal_url: Option<String>,
+) -> Result<Option<ImportedThemeBundle>> {
+    let status = lic.status()?;
+    if !status.activated || !status.valid {
+        return Err(YeCryptError::InvalidKey(
+            "An active corporate license is required to sync the corporate theme.".into(),
+        ));
+    }
+    let resolved_url = portal_url
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .map(|base| {
+            if base.ends_with(".zip") || base.ends_with(".json") {
+                base
+            } else if let Some(lid) = &status.license_id {
+                format!("{base}/api/licenses/{lid}/theme.zip")
+            } else {
+                format!("{base}/api/theme.zip")
+            }
+        })
+        .or(status.theme_bundle_url.clone())
+        .or_else(|| {
+            status.corporate_portal_url.as_ref().map(|base| {
+                let b = base.trim_end_matches('/');
+                if let Some(lid) = &status.license_id {
+                    format!("{b}/api/licenses/{lid}/theme.zip")
+                } else {
+                    format!("{b}/api/theme.zip")
+                }
+            })
+        });
+
+    let Some(url) = resolved_url else {
+        return Ok(load_theme_from_dir(&theme_folder(&app)?)?);
+    };
+
+    tokio::task::spawn_blocking(move || download_and_install_theme_from_url(&app, &url, None))
+        .await
+        .map_err(|e| YeCryptError::Network(e.to_string()))
+        .and_then(|r| r.map(Some))
+}
+
 #[tauri::command]
 pub fn reset_installed_theme(app: AppHandle) -> Result<()> {
     let tdir = theme_folder(&app)?;

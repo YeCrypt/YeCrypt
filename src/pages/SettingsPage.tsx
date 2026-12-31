@@ -34,6 +34,7 @@ import { BrowserExtensionCard } from "../components/BrowserExtensionCard";
 import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
+import { initBrandThemeFromDisk, resetToDefaultBrand } from "../lib/brand";
 import { ClipboardGuardCard } from "../components/ClipboardGuardCard";
 import { AppearanceCard } from "../components/AppearanceCard";
 import { DeadMansSwitchCard } from "../components/DeadMansSwitchCard";
@@ -673,7 +674,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
           </button>
           <nav
             ref={navRef}
-            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto scrollbar-width:none [&::-webkit-scrollbar]:hidden"
           >
           {navGroups.flatMap((g) =>
             g.tabs
@@ -1730,6 +1731,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
                 onClick={async () => {
                   if (!(await confirmMaster({ title: "Remove license?", description: "The YeDawa license will be removed from this device.", confirmLabel: "Remove" }))) return;
                   await api.clearLicense();
+                  resetToDefaultBrand();
                   setLicenseStatus(await api.getLicenseStatus());
                   setMessage("License removed.");
                 }}
@@ -1757,6 +1759,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
               setBusy(true);
               try {
                 const st = await api.activateLicense(licenseInput.trim());
+                await initBrandThemeFromDisk();
                 setLicenseStatus(st);
                 setLicenseInput("");
                 setMessage(`Activated YeDawa ${st.tier} license for ${st.holderName}!`);

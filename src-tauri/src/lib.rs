@@ -1002,11 +1002,8 @@ pub fn run() {
             dns_guard::clear_dns_alerts,
             ssh_audit::audit_ssh_directory,
             ssh_audit::harden_ssh_key_permissions,
-            brand_bundle::export_theme_bundle,
-            brand_bundle::import_theme_bundle,
             brand_bundle::get_installed_theme,
-            brand_bundle::save_installed_theme,
-            brand_bundle::reset_installed_theme,
+            brand_bundle::sync_corporate_theme,
         ]))
         .run(tauri::generate_context!())
         .expect("error while running YeCrypt Tauri application");
