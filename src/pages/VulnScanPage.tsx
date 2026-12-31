@@ -12,6 +12,7 @@ import {
   Globe,
   Loader2,
   PackageSearch,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -386,10 +387,10 @@ export function VulnScanPage() {
             type="button"
             disabled={busy !== null}
             onClick={() => setShowRemote((v) => !v)}
-            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition disabled:opacity-40 ${
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:opacity-40 ${
               showRemote
                 ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
-                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-cyan-500/40 hover:text-white"
             }`}
           >
             <Globe className="h-3.5 w-3.5 text-cyan-400" />
@@ -408,32 +409,40 @@ export function VulnScanPage() {
                     void runScan(root, online);
                   }
                 }}
-                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-cyan-500/40 hover:text-white disabled:opacity-40"
               >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-cyan-400 ${busy === "scan" ? "animate-spin" : ""}`}
+                />
                 Scan again
               </button>
               <button
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void exportReport()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-cyan-500/40 hover:text-white disabled:opacity-40"
               >
-                <FileDown className="h-3.5 w-3.5" /> Export report
+                <FileDown className="h-3.5 w-3.5 text-cyan-400" />
+                Export report
               </button>
               {!remoteProvider && (
                 <button
                   type="button"
                   onClick={() => void toggleWatch()}
                   title="Re-scan this project in the background and notify about new serious findings"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs disabled:opacity-40 ${
-                  isWatched
-                    ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
-                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
-                }`}
-              >
-                {isWatched ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                {isWatched ? "Stop watching" : "Watch project"}
-              </button>
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:opacity-40 ${
+                    isWatched
+                      ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-cyan-500/40 hover:text-white"
+                  }`}
+                >
+                  {isWatched ? (
+                    <EyeOff className="h-3.5 w-3.5 text-cyan-400" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5 text-cyan-400" />
+                  )}
+                  {isWatched ? "Stop watching" : "Watch project"}
+                </button>
               )}
             </>
           )}
