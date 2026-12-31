@@ -317,7 +317,7 @@ pub fn evaluate_compliance_scorecards(app: AppHandle) -> ComplianceReport {
     let frameworks = vec![
         make_framework(
             "lgpd",
-            "LGPD (Art. 46 — Segurança & Sigilo)",
+            "LGPD (Art. 46 — Security & Confidentiality)",
             vec![policy_checks[1].clone(), policy_checks[0].clone(), policy_checks[2].clone(), c_pqc.clone()],
         ),
         make_framework(
