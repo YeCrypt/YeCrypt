@@ -80,7 +80,6 @@ import {
   Unlock,
 } from "lucide-react";
 import yecryptIcon from "../assets/yecrypt-icon.png";
-import { BRAND } from "../lib/brand";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { useVaultSession } from "../lib/session";
 import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
@@ -525,7 +524,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
         <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
           <img
             src={sidebarHidden ? yecryptIcon : yecryptLogo}
-            alt={BRAND.productName}
+            alt="YeCrypt"
             className={`select-none object-contain ${
               sidebarHidden ? "h-8 w-8" : "h-auto w-32"
             }`}

@@ -74,7 +74,6 @@ import {
   Wifi,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import { BRAND } from "../lib/brand";
 import type {
   AccessReport,
   AtRestStatus,
@@ -989,7 +988,7 @@ export function DashboardPage() {
 
             <div>
               <h2 className="text-2xl font-bold tracking-tight text-white">
-                {BRAND.productName} Dashboard
+                YeCrypt Dashboard
               </h2>
               <p className="mt-1 text-xs text-zinc-400">
                 Live vault status &amp; watchdogs · Press{" "}

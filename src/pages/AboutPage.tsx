@@ -14,7 +14,6 @@ import {
 import { Link } from "react-router";
 import yecryptLogo from "../assets/yecrypt-logo.png";
 import { api } from "../lib/tauri";
-import { BRAND } from "../lib/brand";
 import type { LicenseStatus } from "../types/crypto";
 
 type StackPillar = "All" | "Cryptography" | "Vault & Dev" | "Audit & Watchdogs" | "Privacy & Backups";
@@ -155,16 +154,16 @@ export function AboutPage() {
           <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border border-zinc-800/80 bg-zinc-950/80 p-3">
             <img
               src={yecryptLogo}
-              alt={BRAND.productName}
+              alt="YeCrypt"
               className="h-full w-full select-none object-contain"
             />
           </div>
 
           <div className="flex-1 space-y-2.5">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-              <h2 className="text-2xl font-bold tracking-tight text-white">{BRAND.productName}</h2>
+              <h2 className="text-2xl font-bold tracking-tight text-white">YeCrypt</h2>
               <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-cyan-300">
-                v{BRAND.version}
+                v0.1.0
               </span>
               <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
                 NIST FIPS 203 · 204
