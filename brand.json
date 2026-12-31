@@ -1,6 +1,18 @@
 {
-  "accentHex": "#06b6d4",
-  "secondaryHex": "#6366f1",
+  "colors": {
+    "bgPrimary": "#030305",
+    "bgSurface": "#09090d",
+    "bgSidebar": "#070709",
+    "bgInput": "#000000",
+    "borderColor": "#27272a",
+    "textPrimary": "#f4f4f5",
+    "textMuted": "#a1a1aa",
+    "accentHex": "#06b6d4",
+    "secondaryHex": "#6366f1",
+    "successHex": "#10b981",
+    "warningHex": "#f59e0b",
+    "dangerHex": "#f43f5e"
+  },
   "logoPath": "src/assets/yecrypt-logo.png",
   "iconPath": "src/assets/yecrypt-icon.png"
 }

@@ -16,9 +16,26 @@ if (!fs.existsSync(sourceBrandPath)) {
 }
 
 const raw = JSON.parse(fs.readFileSync(sourceBrandPath, "utf8"));
+const defaults = {
+  bgPrimary: "#030305",
+  bgSurface: "#09090d",
+  bgSidebar: "#070709",
+  bgInput: "#000000",
+  borderColor: "#27272a",
+  textPrimary: "#f4f4f5",
+  textMuted: "#a1a1aa",
+  accentHex: "#06b6d4",
+  secondaryHex: "#6366f1",
+  successHex: "#10b981",
+  warningHex: "#f59e0b",
+  dangerHex: "#f43f5e",
+};
+
 const brand = {
-  accentHex: raw.accentHex || "#06b6d4",
-  secondaryHex: raw.secondaryHex || "#6366f1",
+  colors: {
+    ...defaults,
+    ...(raw.colors ?? {}),
+  },
   logoPath: raw.logoPath || "src/assets/yecrypt-logo.png",
   iconPath: raw.iconPath || "src/assets/yecrypt-icon.png",
 };
@@ -41,5 +58,5 @@ copyIfDifferent(brand.logoPath, "src/assets/yecrypt-logo.png");
 copyIfDifferent(brand.iconPath, "src/assets/yecrypt-icon.png");
 
 console.log(
-  `Applied White-Label theme colors (${brand.accentHex} / ${brand.secondaryHex}) and UI logos (taskbar icon preserved).`
+  `Applied White-Label theme (${Object.keys(brand.colors).length} colors) and UI logos (taskbar icon preserved).`
 );

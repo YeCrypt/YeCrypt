@@ -1,6 +1,25 @@
 @import "tailwindcss";
 
+:root {
+  --brand-bg-primary: #030305;
+  --brand-bg-surface: #09090d;
+  --brand-bg-sidebar: #070709;
+  --brand-bg-input: #000000;
+  --brand-border: #27272a;
+  --brand-text-primary: #f4f4f5;
+  --brand-text-muted: #a1a1aa;
+  --brand-accent: #06b6d4;
+  --brand-secondary: #6366f1;
+  --brand-success: #10b981;
+  --brand-warning: #f59e0b;
+  --brand-danger: #f43f5e;
+}
+
 @layer base {
+  body {
+    background-color: var(--brand-bg-primary);
+    color: var(--brand-text-primary);
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   a[href],
