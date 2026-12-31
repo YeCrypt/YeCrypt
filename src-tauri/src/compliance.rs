@@ -673,7 +673,8 @@ pub async fn export_executive_compliance_report(
   .sub {{ color:var(--muted); font-size:13px; margin-top:4px; }}
   .overall {{ text-align:right; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 18px; }}
   .overall .num {{ font-size:28px; font-weight:800; color:var(--accent); }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-bottom:24px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-bottom:24px; }}
+  @media (max-width:640px) {{ .grid {{ grid-template-columns:1fr; }} }}
   .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }}
   .card-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }}
   .card-head h3 {{ margin:0; font-size:15px; }}
