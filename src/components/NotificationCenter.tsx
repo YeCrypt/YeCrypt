@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { Bell, CheckCheck, Trash2, X } from "lucide-react";
 import { api } from "../lib/tauri";
@@ -168,35 +169,37 @@ export function NotificationCenter() {
         )}
       </div>
 
-      {toast && (
-        <div className="fixed bottom-4 left-4 z-50 max-w-sm rounded-2xl border border-cyan-500/40 bg-[#0b0b12]/95 p-3.5 text-xs shadow-2xl backdrop-blur">
-          <div className="flex items-start justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const route = toast.route;
-                setToast(null);
-                navigate(route);
-              }}
-              className="text-left flex-1 cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <Bell className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                <span className="font-semibold text-zinc-100">{toast.title}</span>
-              </div>
-              <p className="mt-1 text-[11px] text-zinc-400">{toast.body}</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss notification"
-              className="rounded p-0.5 text-zinc-500 hover:text-zinc-200 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      {toast &&
+        createPortal(
+          <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-cyan-500/40 bg-[#0b0b12]/95 p-3.5 text-xs shadow-2xl backdrop-blur">
+            <div className="flex items-start justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const route = toast.route;
+                  setToast(null);
+                  navigate(route);
+                }}
+                className="text-left flex-1 cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <Bell className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                  <span className="font-semibold text-zinc-100">{toast.title}</span>
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-400">{toast.body}</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss notification"
+                className="rounded p-0.5 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }
