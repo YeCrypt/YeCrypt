@@ -79,7 +79,7 @@ import {
   StickyNote,
   Unlock,
 } from "lucide-react";
-import { BRAND } from "../lib/brand";
+import { useBrand } from "../lib/brand";
 import { useVaultSession } from "../lib/session";
 import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
 import { api } from "../lib/tauri";
@@ -255,6 +255,7 @@ interface LayoutProps {
 }
 
 export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) {
+  const brand = useBrand();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
@@ -522,7 +523,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
       >
         <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
           <img
-            src={sidebarHidden ? BRAND.iconSrc : BRAND.logoSrc}
+            src={sidebarHidden ? brand.iconSrc : brand.logoSrc}
             alt="YeCrypt"
             className={`select-none object-contain ${
               sidebarHidden ? "h-8 w-8" : "h-auto w-32"

@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   Monitor,
+  Palette,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -34,6 +35,7 @@ import { DecoyHealthCard } from "../components/DecoyHealthCard";
 import { BiometricUnlockCard } from "../components/BiometricUnlockCard";
 import { ContextLockCard } from "../components/ContextLockCard";
 import { ClipboardGuardCard } from "../components/ClipboardGuardCard";
+import { AppearanceCard } from "../components/AppearanceCard";
 import { DeadMansSwitchCard } from "../components/DeadMansSwitchCard";
 import { PanicHotkeyCard } from "../components/PanicHotkeyCard";
 import { MiniVaultHotkeyCard } from "../components/MiniVaultHotkeyCard";
@@ -81,6 +83,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     | "extension"
     | "backups"
     | "vault"
+    | "appearance"
     | "license"
   >(
     initialTab === "vault" ||
@@ -88,6 +91,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       initialTab === "desktop" ||
       initialTab === "notifications" ||
       initialTab === "extension" ||
+      initialTab === "appearance" ||
       initialTab === "license" ||
       initialTab === "protection" ||
       initialTab === "hotkeys" ||
@@ -154,6 +158,7 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     "extension",
     "backups",
     "vault",
+    "appearance",
     "license",
   ] as const;
   const activeIndex = tabOrder.indexOf(activeTab);
@@ -572,6 +577,14 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
     {
       group: "Application",
       tabs: [
+        {
+          id: "appearance" as const,
+          label: "Appearance",
+          desc: "White-label colors & logos",
+          keywords: "theme colors logo white-label appearance brand",
+          icon: Palette,
+          badge: undefined,
+        },
         {
           id: "license" as const,
           label: "Updates & License",
@@ -1655,6 +1668,8 @@ export function SettingsPage({ onLockChanged, onLockNow }: SettingsPageProps) {
       </section>
         </>
       )}
+
+      {activeTab === "appearance" && <AppearanceCard />}
 
       {activeTab === "license" && (
         <>
