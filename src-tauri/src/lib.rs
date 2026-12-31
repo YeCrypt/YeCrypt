@@ -177,6 +177,7 @@ fn parse_launch_action() -> Option<LaunchAction> {
                 "yecrypt-key" => "keyvault",
                 "yecsig" | "yesig" => "signatures",
                 "yes" => "yescript",
+                "yecpolicy" => "yecpolicy",
                 _ => "encrypt",
             };
             return Some(LaunchAction {

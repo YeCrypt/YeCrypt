@@ -177,6 +177,8 @@ function AppShell() {
           navigate("/signatures");
         } else if (launch.action === "yescript") {
           navigate(`/yes-recipes?file=${encodeURIComponent(launch.path)}`);
+        } else if (launch.action === "yecpolicy") {
+          navigate(`/compliance?policy=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "sign") {
           navigate(`/signatures?target=${encodeURIComponent(launch.path)}`);
         } else if (launch.action === "metadata") {

@@ -1193,6 +1193,11 @@ const YECRYPT_FILE_ASSOCS: &[(&str, &str, &str)] = &[
         "YeCrypt Shared Encrypted Item",
     ),
     (
+        ".yecpolicy",
+        "YeCrypt.AdminPolicy",
+        "YeCrypt Signed Corporate Governance Policy",
+    ),
+    (
         ".yes",
         "YeCrypt.YeScript",
         "YeScript Declarative Encryption Recipe",

@@ -107,6 +107,14 @@
         "name": "YeScript Recipe",
         "description": "YeCrypt Declarative Encryption Recipe",
         "mimeType": "application/x-yecrypt-yescript"
+      },
+      {
+        "ext": [
+          "yecpolicy"
+        ],
+        "name": "YeCrypt Admin Policy",
+        "description": "YeCrypt Signed Corporate Governance Policy",
+        "mimeType": "application/x-yecrypt-policy"
       }
     ],
     "createUpdaterArtifacts": false
