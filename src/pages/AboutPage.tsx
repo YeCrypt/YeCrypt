@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link } from "react-router";
-import yecryptLogo from "../assets/yecrypt-logo.png";
+import { BRAND } from "../lib/brand";
 import { api } from "../lib/tauri";
 import type { LicenseStatus } from "../types/crypto";
 
@@ -153,7 +153,7 @@ export function AboutPage() {
         <div className="relative flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left">
           <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border border-zinc-800/80 bg-zinc-950/80 p-3">
             <img
-              src={yecryptLogo}
+              src={BRAND.logoSrc}
               alt="YeCrypt"
               className="h-full w-full select-none object-contain"
             />

@@ -79,8 +79,7 @@ import {
   StickyNote,
   Unlock,
 } from "lucide-react";
-import yecryptIcon from "../assets/yecrypt-icon.png";
-import yecryptLogo from "../assets/yecrypt-logo.png";
+import { BRAND } from "../lib/brand";
 import { useVaultSession } from "../lib/session";
 import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
 import { api } from "../lib/tauri";
@@ -523,7 +522,7 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
       >
         <div className="mb-2 flex items-center justify-center px-5 pt-4 pb-1">
           <img
-            src={sidebarHidden ? yecryptIcon : yecryptLogo}
+            src={sidebarHidden ? BRAND.iconSrc : BRAND.logoSrc}
             alt="YeCrypt"
             className={`select-none object-contain ${
               sidebarHidden ? "h-8 w-8" : "h-auto w-32"

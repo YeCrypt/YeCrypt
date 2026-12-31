@@ -19,9 +19,33 @@ export interface BrandConfig {
   colors: BrandColors;
   logoPath: string;
   iconPath: string;
+  logoSrc: string;
+  iconSrc: string;
 }
 
-export const BRAND: BrandConfig = brandConfig;
+const bundledAssets = import.meta.glob<string>("../assets/*", {
+  eager: true,
+  import: "default",
+});
+
+function resolveBrandAsset(configuredPath: string, fallbackFile: string): string {
+  if (/^(https?:|data:|\/)/i.test(configuredPath)) {
+    return configuredPath;
+  }
+  const normalized = configuredPath.replace(/\\/g, "/");
+  const fileName = normalized.split("/").pop() ?? fallbackFile;
+  const directKey = `../assets/${fileName}`;
+  if (bundledAssets[directKey]) {
+    return bundledAssets[directKey];
+  }
+  return bundledAssets[`../assets/${fallbackFile}`] ?? configuredPath;
+}
+
+export const BRAND: BrandConfig = {
+  ...brandConfig,
+  logoSrc: resolveBrandAsset(brandConfig.logoPath, "yecrypt-logo.png"),
+  iconSrc: resolveBrandAsset(brandConfig.iconPath, "yecrypt-icon.png"),
+};
 
 export function applyBrandTheme(): void {
   if (typeof document === "undefined") return;
@@ -40,4 +64,17 @@ export function applyBrandTheme(): void {
   root.style.setProperty("--brand-success", c.successHex);
   root.style.setProperty("--brand-warning", c.warningHex);
   root.style.setProperty("--brand-danger", c.dangerHex);
+
+  // Sync Tailwind v4 theme tokens so utility classes pull live from brand.json
+  root.style.setProperty("--color-cyan-400", c.accentHex);
+  root.style.setProperty("--color-cyan-500", c.accentHex);
+  root.style.setProperty("--color-indigo-500", c.secondaryHex);
+  root.style.setProperty("--color-emerald-400", c.successHex);
+  root.style.setProperty("--color-emerald-500", c.successHex);
+  root.style.setProperty("--color-amber-400", c.warningHex);
+  root.style.setProperty("--color-amber-500", c.warningHex);
+  root.style.setProperty("--color-rose-400", c.dangerHex);
+  root.style.setProperty("--color-rose-500", c.dangerHex);
+  root.style.setProperty("--color-zinc-800", c.borderColor);
+  root.style.setProperty("--color-zinc-400", c.textMuted);
 }

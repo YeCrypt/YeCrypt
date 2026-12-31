@@ -20,7 +20,7 @@ import { listen } from "@tauri-apps/api/event";
 import { decodeQrFromImageFile } from "../lib/qrImage";
 import { api } from "../lib/tauri";
 import { useAutoDismiss } from "../lib/useAutoDismiss";
-import yecryptLogo from "../assets/yecrypt-logo.png";
+import { BRAND } from "../lib/brand";
 import { PassphraseRuleHint } from "./PassphraseRuleHint";
 import { masterPassphraseProblem } from "../lib/passphrasePolicy";
 
@@ -344,7 +344,7 @@ export function LockScreen({
         <div className="pointer-events-none absolute -left-24 top-1/4 h-105 w-105 rounded-full bg-cyan-500/20 blur-[140px]" />
         <div className="pointer-events-none absolute -bottom-32 right-[-20%] h-95 w-95 rounded-full bg-indigo-500/25 blur-[140px]" />
 
-        <img src={yecryptLogo} alt="YeCrypt" className="relative h-9 w-auto self-start select-none object-contain" />
+        <img src={BRAND.logoSrc} alt="YeCrypt" className="relative h-9 w-auto self-start select-none object-contain" />
 
         <div className="relative">
           <div className="lock-rise relative mb-8 flex h-28 w-28 items-center justify-center rounded-4xl border border-cyan-400/30 bg-linear-to-br from-cyan-400/15 to-indigo-500/10 shadow-[0_0_80px_rgba(34,211,238,0.25)]">
@@ -390,7 +390,7 @@ export function LockScreen({
       <main className="relative flex flex-1 items-center justify-center p-6">
         <div className="pointer-events-none absolute left-1/2 top-1/3 h-80 w-80 -translate-x-1/2 rounded-full bg-cyan-500/6 blur-[120px] lg:hidden" />
         <div className="relative w-full max-w-95">
-          <img src={yecryptLogo} alt="YeCrypt" className="mb-8 h-8 w-auto select-none object-contain lg:hidden" />
+          <img src={BRAND.logoSrc} alt="YeCrypt" className="mb-8 h-8 w-auto select-none object-contain lg:hidden" />
 
           <p className="lock-rise text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-400/80">
             Session locked

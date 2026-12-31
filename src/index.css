@@ -20,6 +20,16 @@
     background-color: var(--brand-bg-primary);
     color: var(--brand-text-primary);
   }
+
+  .bg-\[\#030305\] {
+    background-color: var(--brand-bg-primary) !important;
+  }
+  .bg-\[\#09090d\] {
+    background-color: var(--brand-bg-surface) !important;
+  }
+  .bg-\[\#070709\] {
+    background-color: var(--brand-bg-sidebar) !important;
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   a[href],
