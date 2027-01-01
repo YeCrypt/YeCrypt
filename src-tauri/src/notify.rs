@@ -195,23 +195,23 @@ fn show(app: &AppHandle, title: &str, body: &str) {
 pub fn ensure_notify_icon(app: &AppHandle) -> Option<String> {
     let dir = app.path().app_data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
-    let png_path = dir.join("yecrypt-notify-icon.png");
-    if !png_path.exists() {
-        let bytes = include_bytes!("../icons/icon.png");
+    let png_path = dir.join("yecrypt-notify-icon-v3.png");
+    let bytes = include_bytes!("../icons/icon.png");
+    if let Ok(img) = image::load_from_memory(bytes) {
+        let mut rgba = img.to_rgba8();
+        for px in rgba.pixels_mut() {
+            px.0.swap(0, 2);
+        }
+        let _ = rgba.save(&png_path);
+    } else {
         let _ = std::fs::write(&png_path, bytes);
     }
-    let ico_path = dir.join("yecrypt-notify-icon.ico");
-    if !ico_path.exists() {
-        let bytes = include_bytes!("../icons/icon.ico");
-        let _ = std::fs::write(&ico_path, bytes);
-    }
     let png_str = png_path.to_string_lossy().to_string();
-    let ico_str = ico_path.to_string_lossy().to_string();
 
     #[cfg(windows)]
     {
         static REG_INIT: std::sync::Once = std::sync::Once::new();
-        let reg_icon = ico_str.clone();
+        let reg_icon = png_str.clone();
         REG_INIT.call_once(|| {
             use std::os::windows::process::CommandExt;
             for aumid in ["com.yecrypt.app", "YeCrypt"] {
@@ -219,13 +219,16 @@ pub fn ensure_notify_icon(app: &AppHandle) -> Option<String> {
                 for (name, data) in [
                     ("DisplayName", "YeCrypt"),
                     ("IconUri", reg_icon.as_str()),
-                    ("IconBackgroundColor", "0"),
                 ] {
                     let mut cmd = std::process::Command::new("reg");
                     cmd.args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", data, "/f"]);
                     cmd.creation_flags(0x08000000);
                     let _ = cmd.output();
                 }
+                let mut del_bg = std::process::Command::new("reg");
+                del_bg.args(["delete", &key, "/v", "IconBackgroundColor", "/f"]);
+                del_bg.creation_flags(0x08000000);
+                let _ = del_bg.output();
             }
         });
     }
@@ -234,11 +237,13 @@ pub fn ensure_notify_icon(app: &AppHandle) -> Option<String> {
 }
 
 fn try_show(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
-    let mut builder = app.notification().builder().title(title).body(body);
-    if let Some(icon) = ensure_notify_icon(app) {
-        builder = builder.icon(&icon);
-    }
-    builder.show().map_err(|e| e.to_string())
+    let _ = ensure_notify_icon(app);
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
 }
 
 /// Records an in-app notification for the desktop UI (always, even when the window is focused)

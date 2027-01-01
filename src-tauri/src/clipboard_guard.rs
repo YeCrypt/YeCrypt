@@ -282,15 +282,13 @@ impl ClipboardGuardState {
                             alert.kind, alert.preview
                         )
                     };
-                    let mut builder = app
+                    let _ = crate::notify::ensure_notify_icon(&app);
+                    let _ = app
                         .notification()
                         .builder()
                         .title("YeCrypt Clipboard Guard")
-                        .body(&body);
-                    if let Some(icon) = crate::notify::ensure_notify_icon(&app) {
-                        builder = builder.icon(&icon);
-                    }
-                    let _ = builder.show();
+                        .body(&body)
+                        .show();
                     crate::notify::notify(
                         &app,
                         crate::notify::Category::UnusualAccess,

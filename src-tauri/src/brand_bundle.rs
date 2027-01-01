@@ -94,12 +94,12 @@ fn seal_theme_to_dir(app: &AppHandle, tdir: &Path, payload: &SealedThemePayload)
     let cipher = XChaCha20Poly1305::new((&key).into());
     let mut nonce_bytes = [0u8; 24];
     UnwrapErr(SysRng).fill_bytes(&mut nonce_bytes);
-    let nonce = XNonce::from_slice(&nonce_bytes);
+    let nonce = XNonce::from(nonce_bytes);
 
     let pt = serde_json::to_vec(payload)
         .map_err(|e| YeCryptError::Serialization(e.to_string()))?;
     let ct = cipher
-        .encrypt(nonce, pt.as_ref())
+        .encrypt(&nonce, pt.as_ref())
         .map_err(|_| YeCryptError::AuthenticationFailed)?;
 
     let mut out = Vec::with_capacity(SEAL_MAGIC.len() + 24 + ct.len());
@@ -122,13 +122,16 @@ fn unseal_theme_from_dir(app: &AppHandle, tdir: &Path) -> Result<Option<Imported
     if raw.len() < SEAL_MAGIC.len() + 24 + 16 || &raw[..SEAL_MAGIC.len()] != SEAL_MAGIC {
         return Err(YeCryptError::AuthenticationFailed);
     }
-    let nonce = XNonce::from_slice(&raw[SEAL_MAGIC.len()..SEAL_MAGIC.len() + 24]);
+    let nonce_arr: [u8; 24] = raw[SEAL_MAGIC.len()..SEAL_MAGIC.len() + 24]
+        .try_into()
+        .map_err(|_| YeCryptError::AuthenticationFailed)?;
+    let nonce = XNonce::from(nonce_arr);
     let ct = &raw[SEAL_MAGIC.len() + 24..];
 
     let key = derive_theme_seal_key(app);
     let cipher = XChaCha20Poly1305::new((&key).into());
     let pt = cipher
-        .decrypt(nonce, ct)
+        .decrypt(&nonce, ct)
         .map_err(|_| YeCryptError::AuthenticationFailed)?;
 
     let payload: SealedThemePayload = serde_json::from_slice(&pt)
