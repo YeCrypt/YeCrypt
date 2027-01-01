@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isScreenShareGuardActive } from "./screenShareGuard";
 
 /** Kinds of copied data, each with its own auto-clear delay. */
 export type ClipboardKind = "password" | "totp" | "note" | "env" | "key" | "other";
@@ -115,6 +116,14 @@ export function useClipboardAutoClear(defaultKind: ClipboardKind = "password") {
 
   const copy = useCallback(
     async (id: string, text: string, kind: ClipboardKind = defaultKind) => {
+      if (isScreenShareGuardActive()) {
+        window.dispatchEvent(
+          new CustomEvent("yecrypt:screen-share-blocked", {
+            detail: "Copy blocked while Screen-Share Guard is active.",
+          })
+        );
+        return;
+      }
       await navigator.clipboard.writeText(text);
       const seconds = getClipboardSeconds(kind);
       scheduleClipboardClear(text, seconds);

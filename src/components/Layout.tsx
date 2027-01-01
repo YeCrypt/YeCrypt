@@ -63,6 +63,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
+  ScreenShare,
+  ScreenShareOff,
   Scissors,
   Search,
   Settings,
@@ -80,6 +82,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { useBrand } from "../lib/brand";
+import { toggleScreenShareGuard, useScreenShareGuard } from "../lib/screenShareGuard";
 import { useVaultSession } from "../lib/session";
 import { matchesShortcut, useAppHotkeys } from "../lib/hotkeys";
 import { api } from "../lib/tauri";
@@ -256,6 +259,18 @@ interface LayoutProps {
 
 export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) {
   const brand = useBrand();
+  const screenShareGuard = useScreenShareGuard();
+  const [shareBlockMsg, setShareBlockMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onBlocked = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      setShareBlockMsg(detail || "Blocked by Screen-Share Guard.");
+      window.setTimeout(() => setShareBlockMsg(null), 2600);
+    };
+    window.addEventListener("yecrypt:screen-share-blocked", onBlocked);
+    return () => window.removeEventListener("yecrypt:screen-share-blocked", onBlocked);
+  }, []);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { manualPrivacy, privacyBlur, toggleManualPrivacy } = useVaultSession();
@@ -812,6 +827,24 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
             </div>
             <button
               type="button"
+              data-screen-share-toggle="true"
+              onClick={() => toggleScreenShareGuard()}
+              aria-label="Screen-Share Guard"
+              title={`Screen-Share Guard (${screenShareGuard ? "ON — Secrets Masked & Reveal/Copy Blocked" : "OFF"})`}
+              className={`relative flex items-center justify-center rounded-lg border p-1.5 transition ${
+                screenShareGuard
+                  ? "border-rose-500/45 bg-rose-500/15 text-rose-300"
+                  : "border-zinc-800/80 bg-zinc-950/90 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+              }`}
+            >
+              {screenShareGuard ? (
+                <ScreenShareOff className="h-3.5 w-3.5" />
+              ) : (
+                <ScreenShare className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={toggleManualPrivacy}
               aria-label="Privacy Blur"
               title={`Privacy Screen Blur (${manualPrivacy ? "ON" : "OFF"})`}
@@ -842,6 +875,31 @@ export function Layout({ lockEnabled, onLockNow, locked = false }: LayoutProps) 
             <StatusCenter />
           </div>
         </header>
+
+        {screenShareGuard && (
+          <div className="flex items-center justify-between gap-3 border-b border-rose-500/30 bg-rose-500/10 px-6 py-2 text-xs text-rose-100">
+            <span className="flex items-center gap-2">
+              <ScreenShareOff className="h-3.5 w-3.5 text-rose-300" />
+              <span>
+                <strong>Screen-Share Guard Active:</strong> secrets, TOTP codes, IPs, paths, and
+                Reveal/Copy actions are masked.
+              </span>
+              {shareBlockMsg && (
+                <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-200">
+                  {shareBlockMsg}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              data-screen-share-toggle="true"
+              onClick={() => toggleScreenShareGuard()}
+              className="rounded-md border border-rose-500/40 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-500/15"
+            >
+              Turn off
+            </button>
+          </div>
+        )}
 
         {readOnly && (
           <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2 text-xs text-amber-100">
