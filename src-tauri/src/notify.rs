@@ -192,13 +192,53 @@ fn show(app: &AppHandle, title: &str, body: &str) {
     }
 }
 
+pub fn ensure_notify_icon(app: &AppHandle) -> Option<String> {
+    let dir = app.path().app_data_dir().ok()?;
+    let _ = std::fs::create_dir_all(&dir);
+    let png_path = dir.join("yecrypt-notify-icon.png");
+    if !png_path.exists() {
+        let bytes = include_bytes!("../icons/icon.png");
+        let _ = std::fs::write(&png_path, bytes);
+    }
+    let ico_path = dir.join("yecrypt-notify-icon.ico");
+    if !ico_path.exists() {
+        let bytes = include_bytes!("../icons/icon.ico");
+        let _ = std::fs::write(&ico_path, bytes);
+    }
+    let png_str = png_path.to_string_lossy().to_string();
+    let ico_str = ico_path.to_string_lossy().to_string();
+
+    #[cfg(windows)]
+    {
+        static REG_INIT: std::sync::Once = std::sync::Once::new();
+        let reg_icon = ico_str.clone();
+        REG_INIT.call_once(|| {
+            use std::os::windows::process::CommandExt;
+            for aumid in ["com.yecrypt.app", "YeCrypt"] {
+                let key = format!(r"HKCU\Software\Classes\AppUserModelId\{aumid}");
+                for (name, data) in [
+                    ("DisplayName", "YeCrypt"),
+                    ("IconUri", reg_icon.as_str()),
+                    ("IconBackgroundColor", "0"),
+                ] {
+                    let mut cmd = std::process::Command::new("reg");
+                    cmd.args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", data, "/f"]);
+                    cmd.creation_flags(0x08000000);
+                    let _ = cmd.output();
+                }
+            }
+        });
+    }
+
+    Some(png_str)
+}
+
 fn try_show(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|e| e.to_string())
+    let mut builder = app.notification().builder().title(title).body(body);
+    if let Some(icon) = ensure_notify_icon(app) {
+        builder = builder.icon(&icon);
+    }
+    builder.show().map_err(|e| e.to_string())
 }
 
 /// Records an in-app notification for the desktop UI (always, even when the window is focused)
@@ -248,6 +288,7 @@ pub fn decoy_opened(app: &AppHandle, label: &str) {
 
 /// Background checks that need no event to trigger them.
 pub fn spawn_checker(app: AppHandle) {
+    let _ = ensure_notify_icon(&app);
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(60));
         loop {
