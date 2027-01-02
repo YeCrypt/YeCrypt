@@ -235,6 +235,7 @@ const navSections: NavSection[] = [
       { to: "/browser-scan", label: "Browser Threat Scan", icon: Globe },
       { to: "/fim", label: "File Integrity Monitor", icon: FileCheck2 },
       { to: "/health", label: "Password Health", icon: HeartPulse },
+      { to: "/breach-radar", label: "Breach Radar", icon: Radar },
       { to: "/rotation", label: "Rotation Reminders", icon: CalendarClock },
       { to: "/checker", label: "Password Checker", icon: ShieldQuestion },
       { to: "/integrity", label: "Vault Integrity", icon: FileSearch },

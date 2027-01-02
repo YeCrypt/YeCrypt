@@ -1826,3 +1826,76 @@ export interface LanguageCoverage {
   managers: string;
   note: string;
 }
+
+export interface BreachSourceInfo {
+  id: string;
+  name: string;
+  kind: string;
+  entryCount: number;
+  importedAt: string;
+}
+
+export interface BreachRadarDbStatus {
+  passwordHashCount: number;
+  emailCount: number;
+  domainCount: number;
+  sources: BreachSourceInfo[];
+  lastScanAt: string | null;
+}
+
+export interface BreachImportResult {
+  source: BreachSourceInfo;
+  addedHashes: number;
+  addedEmails: number;
+  addedDomains: number;
+  skippedLines: number;
+  status: BreachRadarDbStatus;
+}
+
+export interface BreachRadarFinding {
+  id: string;
+  service: string;
+  username: string;
+  url: string;
+  updatedAt: string;
+  ageDays: number;
+  hibpCount: number;
+  offlinePasswordSource: string | null;
+  offlineEmailSource: string | null;
+  offlineDomainSource: string | null;
+  isCommonPattern: boolean;
+  reuseCount: number;
+  passwordScore: number;
+  priority: "critical" | "high" | "medium" | "low";
+  priorityScore: number;
+  reasons: string[];
+  recommendedAction: string;
+}
+
+export interface BreachRadarReport {
+  totalEntries: number;
+  analyzed: number;
+  skipped: number;
+  hibpEnabled: boolean;
+  hibpChecked: number;
+  hibpFailed: number;
+  hibpError: string | null;
+  criticalCount: number;
+  highCount: number;
+  mediumCount: number;
+  breachedPasswordsCount: number;
+  breachedEmailsCount: number;
+  reusedCompromisedCount: number;
+  scannedAt: string;
+  queue: BreachRadarFinding[];
+}
+
+export interface SingleBreachCheckResult {
+  kind: "password" | "email";
+  hibpCount: number;
+  hibpChecked: boolean;
+  hibpError: string | null;
+  offlineSource: string | null;
+  isCommonPattern: boolean;
+  passwordScore: number | null;
+}

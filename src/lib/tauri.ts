@@ -152,6 +152,10 @@ import type {
   WatchRuleStatus,
   WatchStatus,
   WindowsIntegrationStatus,
+  BreachImportResult,
+  BreachRadarDbStatus,
+  BreachRadarReport,
+  SingleBreachCheckResult,
 } from "../types/crypto";
 
 export const api = {
@@ -3594,6 +3598,55 @@ export const api = {
       "import_signed_policy_bundle",
       { bundlePath, sigPath: sigPath ?? null }
     ),
+  getBreachRadarStatus: () =>
+    invoke<BreachRadarDbStatus>("get_breach_radar_status"),
+  importBreachList: (params: {
+    sourceName: string;
+    mode: string;
+    filePath?: string | null;
+    rawText?: string | null;
+  }) =>
+    tracked<BreachImportResult>(
+      "Importing offline breach list",
+      "/breach-radar",
+      "import_breach_list",
+      {
+        sourceName: params.sourceName,
+        mode: params.mode,
+        filePath: params.filePath ?? null,
+        rawText: params.rawText ?? null,
+      }
+    ),
+  clearBreachRadarDb: () =>
+    invoke<BreachRadarDbStatus>("clear_breach_radar_db"),
+  scanBreachRadar: (
+    keyPassphrases: Record<string, string>,
+    entryPassphrase: string,
+    useHibpOnline: boolean
+  ) =>
+    tracked<BreachRadarReport>(
+      "Scanning vault with Breach Radar",
+      "/breach-radar",
+      "scan_breach_radar",
+      {
+        keyPassphrases,
+        entryPassphrase,
+        useHibpOnline,
+      }
+    ),
+  onBreachRadarProgress: (
+    cb: (p: { done: number; total: number; phase: string }) => void
+  ): Promise<UnlistenFn> =>
+    listen<{ done: number; total: number; phase: string }>(
+      "breach-radar://progress",
+      (event) => cb(event.payload)
+    ),
+  checkBreachSingle: (value: string, kind: "password" | "email", useHibpOnline: boolean) =>
+    invoke<SingleBreachCheckResult>("check_breach_single", {
+      value,
+      kind,
+      useHibpOnline,
+    }),
 };
 
 export function formatBytes(bytes: number): string {

@@ -104,6 +104,7 @@ pub mod lan_scanner;
 pub mod dns_guard;
 pub mod ssh_audit;
 pub mod brand_bundle;
+pub mod breach_radar;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -953,6 +954,11 @@ pub fn run() {
             commands::configure_auto_sync,
             commands::clear_auto_sync_session,
             password_health::analyze_password_health,
+            breach_radar::get_breach_radar_status,
+            breach_radar::import_breach_list,
+            breach_radar::clear_breach_radar_db,
+            breach_radar::scan_breach_radar,
+            breach_radar::check_breach_single,
             recovery::generate_recovery_key,
             recovery::recover_master_lock,
             recovery::revoke_recovery_key,
