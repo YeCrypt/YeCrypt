@@ -1,5 +1,5 @@
 import Select from "../components/Select";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Check,
@@ -655,12 +655,10 @@ export function EnvVaultPage() {
           />
         </div>
 
-        <textarea
-          rows={14}
+        <EnvSyntaxEditor
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={setContent}
           placeholder={"DATABASE_URL=postgres://...\nSTRIPE_SECRET_KEY=sk_live_...\nJWT_SECRET=..."}
-          className="min-h-64 w-full resize-none rounded-xl border border-zinc-800/80 bg-black p-3.5 font-mono text-xs text-cyan-200 focus:border-cyan-500 focus:outline-none"
         />
 
         <div className="flex justify-end">
@@ -936,6 +934,107 @@ export function EnvVaultPage() {
         busy={busy}
         onCancel={() => setConfirmClear(false)}
         onConfirm={() => void handleClearVault()}
+      />
+    </div>
+  );
+}
+
+function renderEnvLine(line: string, idx: number) {
+  const trimmed = line.trimStart();
+  if (trimmed.startsWith("#")) {
+    return (
+      <span key={idx} className="text-zinc-500 italic">
+        {line}
+      </span>
+    );
+  }
+  const eqIdx = line.indexOf("=");
+  if (eqIdx === -1) {
+    return (
+      <span key={idx} className="text-zinc-300">
+        {line}
+      </span>
+    );
+  }
+  const rawKey = line.slice(0, eqIdx);
+  const val = line.slice(eqIdx + 1);
+  const exportMatch = rawKey.match(/^(\s*export\s+)(.*)$/);
+  const valTrim = val.trim();
+  const isQuoted =
+    (valTrim.startsWith('"') && valTrim.endsWith('"')) ||
+    (valTrim.startsWith("'") && valTrim.endsWith("'"));
+  const isBoolOrNum = /^(true|false|null|\d+(\.\d+)?)$/i.test(valTrim);
+  const valClass = isQuoted
+    ? "text-emerald-300"
+    : isBoolOrNum
+      ? "text-amber-300"
+      : "text-zinc-200";
+
+  return (
+    <span key={idx}>
+      {exportMatch ? (
+        <>
+          <span className="text-purple-400">{exportMatch[1]}</span>
+          <span className="font-semibold text-cyan-300">{exportMatch[2]}</span>
+        </>
+      ) : (
+        <span className="font-semibold text-cyan-300">{rawKey}</span>
+      )}
+      <span className="text-zinc-500">=</span>
+      <span className={valClass}>{val}</span>
+    </span>
+  );
+}
+
+function EnvSyntaxEditor({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder?: string;
+}) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  const syncScroll = () => {
+    if (preRef.current && taRef.current) {
+      preRef.current.scrollTop = taRef.current.scrollTop;
+      preRef.current.scrollLeft = taRef.current.scrollLeft;
+    }
+  };
+
+  const lines = value.split("\n");
+
+  return (
+    <div className="relative h-72 w-full overflow-hidden rounded-xl border border-zinc-800/80 bg-black focus-within:border-cyan-500">
+      <pre
+        ref={preRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap wrap-break-word p-3.5 font-mono text-xs leading-5"
+      >
+        {value ? (
+          lines.map((line, i) => (
+            <span key={i}>
+              {renderEnvLine(line, i)}
+              {i < lines.length - 1 ? "\n" : ""}
+            </span>
+          ))
+        ) : (
+          <span className="text-zinc-600">{placeholder}</span>
+        )}
+      </pre>
+      <textarea
+        ref={taRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={syncScroll}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        className="relative z-10 h-full w-full resize-none overflow-auto whitespace-pre-wrap wrap-break-word bg-transparent p-3.5 font-mono text-xs leading-5 text-transparent caret-cyan-400 selection:bg-cyan-500/25 focus:outline-none"
       />
     </div>
   );
