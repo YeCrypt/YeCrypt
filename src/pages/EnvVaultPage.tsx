@@ -656,11 +656,11 @@ export function EnvVaultPage() {
         </div>
 
         <textarea
-          rows={5}
+          rows={14}
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder={"DATABASE_URL=postgres://...\nSTRIPE_SECRET_KEY=sk_live_...\nJWT_SECRET=..."}
-          className="w-full resize-none rounded-xl border border-zinc-800/80 bg-black p-3.5 font-mono text-xs text-cyan-200 focus:border-cyan-500 focus:outline-none"
+          className="min-h-64 w-full resize-none rounded-xl border border-zinc-800/80 bg-black p-3.5 font-mono text-xs text-cyan-200 focus:border-cyan-500 focus:outline-none"
         />
 
         <div className="flex justify-end">
